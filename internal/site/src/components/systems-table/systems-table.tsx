@@ -46,7 +46,7 @@ import { DataTablePagination, usePagination } from "@/components/ui/data-table-p
 import { Input } from "@/components/ui/input"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { SystemStatus } from "@/lib/enums"
-import { isAdmin, queueUserSettings } from "@/lib/api"
+import { queueUserSettings } from "@/lib/api"
 import { $downSystems, $pausedSystems, $systems, $systemsLoaded, $upSystems, $userSettings } from "@/lib/stores"
 import { cn, runOnce } from "@/lib/utils"
 import type { SystemRecord } from "@/types"
@@ -55,7 +55,6 @@ import { $router, Link } from "../router"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card"
 import { ActionsButton } from "../system-actions-button"
 import { SystemsTableColumns, IndicatorDot } from "./systems-table-columns"
-import { UpdateOutdatedAgentsButton } from "./agent-update"
 
 type ViewMode = "table" | "grid"
 type StatusFilter = "all" | SystemRecord["status"]
@@ -238,9 +237,8 @@ export default function SystemsTable() {
 						</CardDescription>
 					</div>
 
-					<div className="flex gap-2 ms-auto w-full md:w-auto">
-						{isAdmin() && <UpdateOutdatedAgentsButton />}
-						<div className="relative flex-1 md:w-56 md:flex-none">
+					<div className="flex gap-2 ms-auto w-full md:w-80">
+						<div className="relative flex-1">
 							<Input
 								placeholder={t`Filter...`}
 								onChange={(e) => setFilter(e.target.value)}
