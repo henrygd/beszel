@@ -4,6 +4,7 @@ import { getPagePath } from "@nanostores/router"
 import {
 	BellIcon,
 	CopyIcon,
+	DownloadIcon,
 	MoreHorizontalIcon,
 	PauseCircleIcon,
 	PenBoxIcon,
@@ -34,6 +35,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
+import { AgentUpdateDialog, canUpdateAgent } from "@/components/systems-table/agent-update"
 import { isReadOnlyUser, pb } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
 import { $alerts } from "@/lib/stores"
@@ -71,6 +73,7 @@ type ActionsButtonProps = {
 export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = false }: ActionsButtonProps) => {
 	const [deleteOpen, setDeleteOpen] = useState(false)
 	const [editOpen, setEditOpen] = useState(false)
+	const [updateOpen, setUpdateOpen] = useState(false)
 	const editOpened = useRef(false)
 	const [alertsOpen, setAlertsOpen] = useState(false)
 	const alertsOpened = useRef(false)
@@ -141,6 +144,12 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 							<CopyIcon className="me-2.5 size-4" />
 							<Trans>Copy host</Trans>
 						</DropdownMenuItem>
+						{canUpdateAgent(system) && (
+							<DropdownMenuItem onSelect={() => setUpdateOpen(true)}>
+								<DownloadIcon className="me-2.5 size-4" />
+								<Trans>Update agent</Trans>
+							</DropdownMenuItem>
+						)}
 						<DropdownMenuSeparator className={cn(isReadOnlyUser() && "hidden")} />
 						<DropdownMenuItem className={cn(isReadOnlyUser() && "hidden")} onSelect={() => setDeleteOpen(true)}>
 							<Trash2Icon className="me-2.5 size-4" />
@@ -160,6 +169,8 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 				<Dialog open={editOpen} onOpenChange={setEditOpen}>
 					{editOpened.current && <SystemDialog system={system} setOpen={setEditOpen} />}
 				</Dialog>
+				{/* agent update dialog */}
+				{updateOpen && <AgentUpdateDialog systems={[system]} open={updateOpen} setOpen={setUpdateOpen} />}
 				{/* deletion dialog */}
 				<AlertDialog open={deleteOpen} onOpenChange={(open) => setDeleteOpen(open)}>
 					<AlertDialogContent>
@@ -189,5 +200,5 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 				</AlertDialog>
 			</>
 		)
-	}, [id, status, host, name, system, t, deleteOpen, editOpen, alertsOpen, variant, showAlerts])
+	}, [id, status, host, name, system, t, deleteOpen, editOpen, updateOpen, alertsOpen, variant, showAlerts])
 })
