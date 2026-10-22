@@ -73,7 +73,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	}
 
 	// system info hints let tabs and charts render before stats load, avoiding layout shift
-	const hasContainers = !!system.info.cn?.[0] || containerData.length > 0
+	// cn[1] also counts crashed containers, which can be the only ones left
+	const hasContainers = !!system.info.cn?.[0] || !!system.info.cn?.[1] || containerData.length > 0
 	const maybeHasSmartData = compareSemVer(chartData.agentVersion, SEMVER_0_15_0) >= 0
 	const hasContainersTable = hasContainers && compareSemVer(chartData.agentVersion, SEMVER_0_14_0) >= 0
 	const hasSystemd = system.info.sv
