@@ -72,12 +72,15 @@ function saveSetting(key: SortSettingsKey | ColsSettingsKey, value: SortingState
  */
 export function useTableSettings({
 	colsKey,
+	defaultCols = {},
 	sortKey,
 	defaultSort,
 	onSortingChange,
 }: {
 	/** User settings key for visible columns */
 	colsKey: ColsSettingsKey
+	/** Column visibility before the user changes it. Columns left out are visible. */
+	defaultCols?: VisibilityState
 	/** User settings key for sorting. Use a separate key when the table's columns differ by page. */
 	sortKey: SortSettingsKey
 	defaultSort: SortingState
@@ -85,7 +88,7 @@ export function useTableSettings({
 	onSortingChange?: () => void
 }) {
 	const [sorting, setSorting] = useState<SortingState>(() => readSetting(sortKey) ?? defaultSort)
-	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => readSetting(colsKey) ?? {})
+	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => readSetting(colsKey) ?? defaultCols)
 	const sortingRef = useRef(sorting)
 	const visibilityRef = useRef(columnVisibility)
 	const onSortingChangeRef = useRef(onSortingChange)
@@ -248,7 +251,7 @@ export function TableSettingsSection({
 	)
 }
 
-const sectionGridCols = ["", "", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4"]
+const sectionGridCols = ["", "", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4", "md:grid-cols-5"]
 
 /**
  * Settings button for a data table with "Sort By" and "Visible Fields" sections.

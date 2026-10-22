@@ -17,12 +17,13 @@ import {
 	MemoryStickIcon,
 	PackageIcon,
 	ServerIcon,
+	TagIcon,
 	TerminalSquareIcon,
 	WifiIcon,
 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
 import { BatteryState, ConnectionType, connectionTypeLabels, MeterState, SystemStatus } from "@/lib/enums"
-import { $userSettings } from "@/lib/stores"
+import { $tagsById, $userSettings } from "@/lib/stores"
 import { sortableHeader } from "@/components/ui/data-table-settings"
 import {
 	cn,
@@ -36,6 +37,8 @@ import {
 	secondsToUptimeString,
 } from "@/lib/utils"
 import { batteryStateTranslations } from "@/lib/i18n"
+import { TagBadgeList } from "@/components/tags/tag-badge-list"
+import { useTags } from "@/lib/tag-utils"
 import { connectedWiFi, primaryWiFi, primaryWiFiSignal, wifiNetworkName, wifiSignalState } from "@/lib/wifi"
 import type { SystemRecord, WiFi } from "@/types"
 import AlertButton from "../alerts/alert-button"
@@ -106,15 +109,17 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 					[SystemStatus.Paused]: t`Paused`,
 				} as const
 
-				// match filter value against name, host, agent version, or translated status
+				// match filter value against name, host, agent version, translated status, or tag names
 				return (row, _, filterValue) => {
 					const sys = row.original
+					const tagsById = $tagsById.get()
 					return matchesTableFilter(
 						filterValue,
 						sys.name,
 						sys.host,
 						sys.info.v,
-						statusTranslations[sys.status as keyof typeof statusTranslations]
+						statusTranslations[sys.status as keyof typeof statusTranslations],
+						...(sys.tags ?? []).map((tagId) => tagsById[tagId]?.name)
 					)
 				}
 			})(),
@@ -150,6 +155,14 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				)
 			},
 			header: sortableHeader,
+		},
+		{
+			accessorKey: "tags",
+			id: "tags",
+			meta: { label: () => t`Tags`, Icon: TagIcon, hideSortIcon: true },
+			size: 120,
+			header: sortableHeader,
+			cell: ({ row }) => <SystemTagsCell system={row.original} max={viewMode === "table" ? 1 : 3} />,
 		},
 		{
 			accessorFn: ({ info }) => info.cpu || undefined,
@@ -597,6 +610,22 @@ function issueCountColumn({
 			)
 		},
 	}
+}
+
+function SystemTagsCell({ system, max }: { system: SystemRecord; max: number }) {
+	const tags = useTags(system.tags)
+	if (tags.length === 0) {
+		return null
+	}
+	return (
+		<Link
+			href={getPagePath($router, "system", { id: system.id })}
+			tabIndex={-1}
+			className="flex text-nowrap gap-1 relative z-10"
+		>
+			<TagBadgeList tags={tags} max={max} badgeClassName="px-1.5 py-0" />
+		</Link>
+	)
 }
 
 function TableCellWithMeter(info: CellContext<SystemRecord, unknown>) {

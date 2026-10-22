@@ -15,7 +15,7 @@ import {
 	useReactTable,
 } from "@tanstack/react-table"
 import { EyeIcon, FilterIcon, LayoutGridIcon, LayoutListIcon, LoaderCircleIcon } from "lucide-react"
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
 import {
@@ -28,7 +28,7 @@ import {
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { SystemStatus } from "@/lib/enums"
 import { queueUserSettings } from "@/lib/api"
-import { $downSystems, $pausedSystems, $systems, $systemsLoaded, $upSystems, $userSettings } from "@/lib/stores"
+import { $downSystems, $pausedSystems, $systems, $systemsLoaded, $tagsById, $upSystems, $userSettings } from "@/lib/stores"
 import { cn, runOnce } from "@/lib/utils"
 import type { SystemRecord } from "@/types"
 import AlertButton from "../alerts/alert-button"
@@ -36,6 +36,8 @@ import { $router, Link } from "../router"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card"
 import { ActionsButton } from "../system-actions-button"
 import { SystemsTableColumns, IndicatorDot } from "./systems-table-columns"
+import { TagFilterSection } from "@/components/tags/tag-filter-section"
+import { groupSystemsByTag } from "@/lib/tag-utils"
 
 type ViewMode = "table" | "grid"
 type StatusFilter = "all" | SystemRecord["status"]
@@ -56,10 +58,15 @@ export default function SystemsTable() {
 			(JSON.parse(localStorage.getItem("besz-statusFilter") || "null") as StatusFilter | null) ??
 			"all"
 	)
+	const [tagFilter, setTagFilter] = useState<string[]>([])
+	// ignore tags deleted while selected
+	const tagsById = useStore($tagsById)
+	const selectedTags = useMemo(() => tagFilter.filter((id) => tagsById[id]), [tagFilter, tagsById])
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
 	const tableSettings = useTableSettings({
 		colsKey: "cols",
+		defaultCols: { tags: false },
 		sortKey: "sortMode",
 		defaultSort: [{ id: "system", desc: false }],
 		onSortingChange: resetPageIndex,
@@ -102,19 +109,23 @@ export default function SystemsTable() {
 
 	const locale = i18n.locale
 
-	// Filter data based on status filter
+	// Filter data based on status and tag filters
 	const filteredData = useMemo(() => {
-		if (statusFilter === "all") {
-			return data
-		}
+		let filtered = data
 		if (statusFilter === SystemStatus.Up) {
-			return Object.values(upSystems) ?? []
+			filtered = Object.values(upSystems)
+		} else if (statusFilter === SystemStatus.Down) {
+			filtered = Object.values(downSystems)
+		} else if (statusFilter === SystemStatus.Paused) {
+			filtered = Object.values(pausedSystems)
 		}
-		if (statusFilter === SystemStatus.Down) {
-			return Object.values(downSystems) ?? []
+		if (selectedTags.length) {
+			filtered = filtered.filter((system) => system.tags?.some((id) => selectedTags.includes(id)))
 		}
-		return Object.values(pausedSystems) ?? []
-	}, [data, statusFilter])
+		return filtered
+	}, [data, statusFilter, selectedTags, upSystems, downSystems, pausedSystems])
+
+	const systemsByTag = useMemo(() => groupSystemsByTag(data), [data])
 
 	const [viewMode, setViewMode] = useState<ViewMode>(
 		() =>
@@ -195,6 +206,14 @@ export default function SystemsTable() {
 									</DropdownMenuRadioItem>
 								</DropdownMenuRadioGroup>
 							</TableSettingsSection>
+							<TagFilterSection
+								selected={selectedTags}
+								onChange={(ids) => {
+									setTagFilter(ids)
+									resetPageIndex()
+								}}
+								systemsByTag={systemsByTag}
+							/>
 							<TableSettingsSection Icon={FilterIcon} title={<Trans>Status</Trans>}>
 								<DropdownMenuRadioGroup value={statusFilter} onValueChange={handleStatusFilterChange}>
 									<DropdownMenuRadioItem value="all" onSelect={(e) => e.preventDefault()}>
@@ -223,6 +242,8 @@ export default function SystemsTable() {
 		viewMode,
 		locale,
 		statusFilter,
+		selectedTags,
+		systemsByTag,
 		upSystemsLength,
 		downSystemsLength,
 		pausedSystemsLength,
@@ -392,21 +413,21 @@ const SystemCard = memo(
 								if (!cell) return null
 								const Icon = column.columnDef.meta?.Icon
 								return (
-									<>
-										<div key={`${column.id}-icon`} className="flex items-center">
+									<Fragment key={column.id}>
+										<div className="flex items-center">
 											{column.id === "lastSeen" ? (
 												<EyeIcon className="size-4 text-muted-foreground" />
 											) : (
 												Icon && <Icon className="size-4 text-muted-foreground" />
 											)}
 										</div>
-										<div key={`${column.id}-label`} className="flex items-center text-muted-foreground pr-3">
+										<div className="flex items-center text-muted-foreground pr-3">
 											{getColumnLabel(column)}:
 										</div>
-										<div key={`${column.id}-value`} className="flex items-center min-w-0">
+										<div className="flex items-center min-w-0">
 											{flexRender(cell.column.columnDef.cell, cell.getContext())}
 										</div>
-									</>
+									</Fragment>
 								)
 							})}
 						</div>

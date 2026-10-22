@@ -13,7 +13,7 @@ import { ChartAverage, ChartMax } from "../../ui/icons"
 import type { ChartConfig } from "../../ui/chart"
 import { Input } from "../../ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select"
-import { MultiSelect } from "../../network-monitors-table/monitor-dialog"
+import { MultiSelect } from "@/components/ui/multi-select"
 
 export function FilterBar({ store = $containerFilter }: { store?: typeof $containerFilter }) {
 	const storeValue = useStore(store)

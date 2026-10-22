@@ -47,7 +47,7 @@ import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
 import { GroupRow, isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/use-toast"
-import { isReadOnlyUser, pb, queueUserSettings } from "@/lib/api"
+import { isReadOnlyUser, pb, queueUserSettings, sendInBatches } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
 import { $allSystemsById, $direction, $userSettings, getUserChartTime } from "@/lib/stores"
 import { cn, formatShortDate, matchesTableFilter, parseSemVer } from "@/lib/utils"
@@ -170,26 +170,6 @@ export default function NetworkMonitorsTableNew({
 	const { toast } = useToast()
 	const canManageMonitors = !isReadOnlyUser()
 
-	const runMonitorBatch = useCallback(
-		async (ids: string[], enqueue: (batch: ReturnType<typeof pb.createBatch>, id: string) => void) => {
-			// All batches share one SDK request key, so disable auto-cancel or overlapping batches abort each other.
-			let batch = pb.createBatch()
-			let inBatch = 0
-			for (const id of ids) {
-				enqueue(batch, id)
-				if (++inBatch >= 20) {
-					await batch.send({ requestKey: null })
-					batch = pb.createBatch()
-					inBatch = 0
-				}
-			}
-			if (inBatch) {
-				await batch.send({ requestKey: null })
-			}
-		},
-		[]
-	)
-
 	const handleDeleteRequest = useCallback((monitorsToDelete: NetworkMonitorRecord[]) => {
 		if (!monitorsToDelete.length) {
 			return
@@ -209,7 +189,7 @@ export default function NetworkMonitorsTableNew({
 			if (ids.length === 1) {
 				await pb.collection("network_monitors").delete(ids[0])
 			} else {
-				await runMonitorBatch(ids, (batch, id) => batch.collection("network_monitors").delete(id))
+				await sendInBatches(ids, (batch, id) => batch.collection("network_monitors").delete(id))
 			}
 			setPendingDelete([])
 			setRowSelection({})
@@ -239,7 +219,7 @@ export default function NetworkMonitorsTableNew({
 					await pb.collection("network_monitors").update(pendingUpdates[0].id, { enabled })
 					return
 				}
-				await runMonitorBatch(
+				await sendInBatches(
 					pendingUpdates.map((monitor) => monitor.id),
 					(batch, id) => batch.collection("network_monitors").update(id, { enabled })
 				)
@@ -251,7 +231,7 @@ export default function NetworkMonitorsTableNew({
 				})
 			}
 		},
-		[runMonitorBatch, toast]
+		[toast]
 	)
 
 	const columns = useMemo(() => {
