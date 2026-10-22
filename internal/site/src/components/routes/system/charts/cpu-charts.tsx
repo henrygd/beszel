@@ -17,6 +17,7 @@ export function CpuChart({
 	showMax,
 	isLongerChart,
 	maxValues,
+	cpuMhz,
 }: {
 	chartData: ChartData
 	grid: boolean
@@ -24,6 +25,7 @@ export function CpuChart({
 	showMax: boolean
 	isLongerChart: boolean
 	maxValues: boolean
+	cpuMhz?: number
 }) {
 	const cpuFixed = useStore($userSettings).cpuFixed
 	const maxValSelect = isLongerChart ? <SelectAvgMax max={maxValues} /> : null
@@ -43,6 +45,7 @@ export function CpuChart({
 						grid={grid}
 						maxValues={maxValues}
 						cpuFixed={cpuFixed}
+						cpuMhz={cpuMhz}
 					/>
 				</div>
 			}

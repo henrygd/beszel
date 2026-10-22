@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add per-core CPU frequency chart and base clock on Linux (#2018)
+
 - Add a Swap usage column to the systems overview (#2140)
 
 - Add tags for systems (#87)
