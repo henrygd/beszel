@@ -8,6 +8,9 @@ import type { ChartData, SystemStatsRecord } from "@/types"
 import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
+import MemorySheet from "../memory-sheet"
+import SwapSheet from "../swap-sheet"
+import type { SystemData } from "../use-system-data"
 
 /**
  * Converts deprecated GB memory values from records before 0.21.1 to bytes.
@@ -33,6 +36,7 @@ export function MemoryChart({
 	showMax,
 	isLongerChart,
 	maxValues,
+	systemData,
 }: {
 	chartData: ChartData
 	grid: boolean
@@ -40,11 +44,22 @@ export function MemoryChart({
 	showMax: boolean
 	isLongerChart: boolean
 	maxValues: boolean
+	systemData?: SystemData
 }) {
 	const maxValSelect = isLongerChart ? <SelectAvgMax max={maxValues} /> : null
 	const lastStats = chartData.systemStats.at(-1)?.stats
 	const totalMem = lastStats?.mem?.[0] ?? gbToBytes(lastStats?.m) ?? 0
 	const hasZfsArc = chartData.systemStats.some((record) => record.stats?.mem?.[3] || record.stats?.mz)
+
+	let cornerEl = maxValSelect
+	if (systemData) {
+		cornerEl = (
+			<div className="flex gap-2">
+				{maxValSelect}
+				<MemorySheet systemData={systemData} />
+			</div>
+		)
+	}
 
 	return (
 		<ChartCard
@@ -52,7 +67,7 @@ export function MemoryChart({
 			grid={grid}
 			title={t`Memory Usage`}
 			description={t`Precise utilization at the recorded time`}
-			cornerEl={maxValSelect}
+			cornerEl={cornerEl}
 			legend={true}
 		>
 			<AreaChartDefault
@@ -167,23 +182,28 @@ export function SwapChart({
 	chartData,
 	grid,
 	dataEmpty,
-	systemStats,
+	systemData,
 }: {
 	chartData: ChartData
 	grid: boolean
 	dataEmpty: boolean
-	systemStats: SystemStatsRecord[]
+	systemData?: SystemData
 }) {
-	// const userSettings = useStore($userSettings)
-
-	const lastStats = systemStats.at(-1)?.stats
-	const hasSwapData = (lastStats?.swap?.[1] ?? gbToBytes(lastStats?.su) ?? 0) > 0
-	if (!hasSwapData) {
+	const lastStats = chartData.systemStats.at(-1)?.stats
+	const totalSwap = lastStats?.swap?.[0] ?? gbToBytes(lastStats?.s) ?? 0
+	// show even when swap is unused, but hide if the system has no swap configured
+	if (totalSwap <= 0) {
 		return null
 	}
-	const totalSwap = lastStats?.swap?.[0] ?? gbToBytes(lastStats?.s) ?? 0
+	const cornerEl = systemData ? <SwapSheet systemData={systemData} /> : null
 	return (
-		<ChartCard empty={dataEmpty} grid={grid} title={t`Swap Usage`} description={t`Swap space used by the system`}>
+		<ChartCard
+			empty={dataEmpty}
+			grid={grid}
+			title={t`Swap Usage`}
+			description={t`Swap space used by the system`}
+			cornerEl={cornerEl}
+		>
 			<AreaChartDefault
 				chartData={chartData}
 				domain={[0, totalSwap]}
@@ -192,7 +212,8 @@ export function SwapChart({
 				dataPoints={[
 					{
 						label: t`Used`,
-						dataKey: ({ stats }) => stats?.swap?.[1] ?? gbToBytes(stats?.su),
+						// su is omitted when zero in records before 0.21.1
+						dataKey: ({ stats }) => stats && (stats.swap?.[1] ?? gbToBytes(stats.su ?? 0)),
 						color: 2,
 						opacity: 0.4,
 					},
