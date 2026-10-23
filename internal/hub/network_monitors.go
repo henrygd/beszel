@@ -80,20 +80,8 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 		systemID := e.Record.GetString("system")
 		original := e.Record.Original()
 		if systemID != original.GetString("system") {
-			requestInfo, err := e.RequestInfo()
-			if err != nil {
+			if err := checkTargetSystemAccess(e, systemID); err != nil {
 				return err
-			}
-			targetSystem, err := e.App.FindRecordById("systems", systemID)
-			if err != nil {
-				return e.ForbiddenError("", nil)
-			}
-			canAccess, err := e.App.CanAccessRecord(targetSystem, requestInfo, targetSystem.Collection().UpdateRule)
-			if err != nil {
-				return err
-			}
-			if !canAccess {
-				return e.ForbiddenError("", nil)
 			}
 		} else if e.Record.GetBool("enabled") == original.GetBool("enabled") &&
 			*monitorConfigFromRecord(e.Record) == *monitorConfigFromRecord(original) {
@@ -159,6 +147,27 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 		}
 		return e.Next()
 	})
+}
+
+// checkTargetSystemAccess returns a forbidden error if the user can't update the system a record is
+// being moved to. The collection's update rule is only checked against the record's current system.
+func checkTargetSystemAccess(e *core.RecordRequestEvent, systemID string) error {
+	requestInfo, err := e.RequestInfo()
+	if err != nil {
+		return err
+	}
+	targetSystem, err := e.App.FindRecordById("systems", systemID)
+	if err != nil {
+		return e.ForbiddenError("", nil)
+	}
+	canAccess, err := e.App.CanAccessRecord(targetSystem, requestInfo, targetSystem.Collection().UpdateRule)
+	if err != nil {
+		return err
+	}
+	if !canAccess {
+		return e.ForbiddenError("", nil)
+	}
+	return nil
 }
 
 // validateStatusCodeRanges rejects ranges whose start is greater than their end, such as

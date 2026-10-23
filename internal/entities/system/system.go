@@ -9,6 +9,7 @@ import (
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/henrygd/beszel/internal/entities/proxmox"
+	"github.com/henrygd/beszel/internal/entities/speedtest"
 	"github.com/henrygd/beszel/internal/entities/systemd"
 )
 
@@ -255,5 +256,6 @@ type CombinedData struct {
 	SystemdServicesUpdated bool                      `json:"systemdUpdated,omitzero" cbor:"5,keyasint,omitempty"`
 	Monitors               map[string]monitor.Result `cbor:"6,keyasint"`
 	// Proxmox holds Proxmox VE guests on the agent's node. Only meaningful when Info.Proxmox is set.
-	Proxmox []*proxmox.Guest `json:"-" cbor:"7,keyasint,omitempty"`
+	Proxmox    []*proxmox.Guest            `json:"-" cbor:"7,keyasint,omitempty"`
+	Speedtests map[string]speedtest.Result `cbor:"8,keyasint,omitempty"`
 }
