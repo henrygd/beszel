@@ -1,10 +1,9 @@
 // Package speedtest defines the speedtest configuration and results exchanged between hub and agent.
 package speedtest
 
-import "github.com/henrygd/beszel/internal/entities/monitor"
-
-// MinInterval is the shortest allowed interval between speedtest runs, in minutes.
-const MinInterval = 15
+import (
+	"github.com/henrygd/beszel/internal/entities/monitor"
+)
 
 // ProviderOokla runs speedtests with the Ookla speedtest CLI. It is the default
 // provider, so an empty provider means Ookla.
@@ -24,8 +23,8 @@ type Config struct {
 	ID string `cbor:"0,keyasint"`
 	// ServerID is the Ookla server to test against. Zero selects a server automatically.
 	ServerID uint32 `cbor:"1,keyasint,omitempty"`
-	// Interval is the time between runs in minutes.
-	Interval uint32 `cbor:"2,keyasint"`
+	// Schedule is the cron expression for runs, in the agent's local time.
+	Schedule string `cbor:"2,keyasint"`
 	// Interface is the network interface to bind to. Empty uses the default route.
 	Interface string `cbor:"3,keyasint,omitempty"`
 	// Provider is the tool that runs the speedtest. Empty means ProviderOokla.

@@ -97,12 +97,13 @@ func (sys *System) syncSpeedtests(req speedtest.SyncRequest) error {
 func (sm *SystemManager) GetSpeedtestConfigsForSystem(systemID string) ([]speedtest.Config, error) {
 	var configs []speedtest.Config
 	err := sm.hub.DB().
-		NewQuery("SELECT id, server_id, interval, interface, provider FROM speedtests WHERE system = {:system} AND enabled = true").
+		NewQuery("SELECT id, server_id, schedule, interface, provider FROM speedtests WHERE system = {:system} AND enabled = true").
 		Bind(dbx.Params{"system": systemID}).
 		All(&configs)
 	// Match the configs built from records, so the agent doesn't see a changed config.
 	for i := range configs {
 		configs[i].Provider = speedtest.NormalizeProvider(configs[i].Provider)
+		configs[i].Schedule = speedtest.NormalizeSchedule(configs[i].Schedule)
 	}
 	return configs, err
 }

@@ -26,7 +26,7 @@ func TestSpeedtestManagerRunNowIsAsync(t *testing.T) {
 		})
 		defer sm.Stop()
 
-		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", ServerID: 7, Interval: 60}, true))
+		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", ServerID: 7, Schedule: "0 * * * *"}, true))
 		synctest.Wait()
 		assert.Nil(t, sm.GetResults(), "upsert must return before the run finishes")
 
@@ -58,7 +58,7 @@ func TestSpeedtestManagerSerializesRuns(t *testing.T) {
 		defer sm.Stop()
 
 		for i, id := range []string{"a", "b", "c"} {
-			require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: id, ServerID: uint32(i + 1), Interval: 60}, true))
+			require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: id, ServerID: uint32(i + 1), Schedule: "0 * * * *"}, true))
 		}
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
@@ -73,7 +73,7 @@ func TestSpeedtestManagerRecordsErrors(t *testing.T) {
 			return speedtest.Result{}, errors.New("not installed")
 		})
 		defer sm.Stop()
-		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", ServerID: 3, Interval: 60}, true))
+		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", ServerID: 3, Schedule: "0 * * * *"}, true))
 		synctest.Wait()
 		result := sm.GetResults()["a"]
 		assert.Equal(t, "not installed", result.Error)
@@ -94,10 +94,10 @@ func TestSpeedtestManagerInterfaceChangeReplacesTask(t *testing.T) {
 		})
 		defer sm.Stop()
 
-		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", Interval: 60}, true))
+		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", Schedule: "0 * * * *"}, true))
 		synctest.Wait()
 		previous := sm.tasks["a"]
-		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", Interval: 60, Interface: "eth1"}, true))
+		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", Schedule: "0 * * * *", Interface: "eth1"}, true))
 		synctest.Wait()
 		assert.NotSame(t, previous, sm.tasks["a"], "an interface change must replace the task")
 		mu.Lock()
@@ -118,15 +118,15 @@ func TestSpeedtestManagerSync(t *testing.T) {
 		})
 		defer sm.Stop()
 
-		sm.SyncSpeedtests([]speedtest.Config{{ID: "a", ServerID: 1, Interval: 15}, {ID: "b", ServerID: 2, Interval: 15}, {ID: ""}})
+		sm.SyncSpeedtests([]speedtest.Config{{ID: "a", ServerID: 1, Schedule: "*/15 * * * *"}, {ID: "b", ServerID: 2, Schedule: "*/15 * * * *"}, {ID: ""}})
 		assert.Len(t, sm.tasks, 2)
-		// First runs land on each speedtest's slot within one interval.
+		// First runs happen when the schedule is next due.
 		time.Sleep(15*time.Minute + time.Second)
 		synctest.Wait()
 		assert.Len(t, sm.GetResults(), 2)
 
-		// Changing the interval keeps the latest result; removed speedtests stop.
-		sm.SyncSpeedtests([]speedtest.Config{{ID: "a", ServerID: 1, Interval: 30}})
+		// Changing the schedule keeps the latest result; removed speedtests stop.
+		sm.SyncSpeedtests([]speedtest.Config{{ID: "a", ServerID: 1, Schedule: "*/30 * * * *"}})
 		assert.Len(t, sm.tasks, 1)
 		assert.Contains(t, sm.GetResults(), "a")
 
@@ -165,7 +165,7 @@ func TestSpeedtestManagerSuspend(t *testing.T) {
 		})
 		defer sm.Stop()
 
-		cfg := speedtest.Config{ID: "a", Interval: 15}
+		cfg := speedtest.Config{ID: "a", Schedule: "*/15 * * * *"}
 		require.NoError(t, sm.UpsertSpeedtest(cfg, true))
 		synctest.Wait()
 		require.Equal(t, int32(1), runs.Load())
@@ -190,7 +190,7 @@ func TestSpeedtestManagerSuspend(t *testing.T) {
 	})
 }
 
-func TestSpeedtestManagerSlotSchedule(t *testing.T) {
+func TestSpeedtestManagerCronSchedule(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
 		var runTimes []time.Time
@@ -202,25 +202,59 @@ func TestSpeedtestManagerSlotSchedule(t *testing.T) {
 		})
 		defer sm.Stop()
 
-		// Interval 0 is raised to the minimum.
-		interval := time.Duration(speedtest.MinInterval) * time.Minute
-		offset := speedtestSlotOffset("a", interval)
+		// Start ten minutes before a quarter hour, so runNow lands close to the next due time.
+		time.Sleep(5 * time.Minute)
 		start := time.Now()
-		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", Interval: 0}, true))
-		time.Sleep(10 * interval)
+		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", Schedule: "*/15 * * * *"}, true))
+		time.Sleep(2 * time.Hour)
 		synctest.Wait()
 
 		mu.Lock()
 		defer mu.Unlock()
-		require.GreaterOrEqual(t, len(runTimes), 10)
+		require.Len(t, runTimes, 8, "runNow plus a run every quarter hour, minus the one skipped after runNow")
 		assert.Equal(t, start, runTimes[0], "runNow runs immediately")
-		assert.GreaterOrEqual(t, runTimes[1].Sub(start), interval/2, "no scheduled run right after runNow")
+		assert.Equal(t, 25*time.Minute, runTimes[1].Sub(start), "the due run 10 minutes after runNow is skipped")
 		for i, runAt := range runTimes[1:] {
-			assert.Zero(t, (time.Duration(runAt.UnixNano())-offset)%interval, "run %d is off its slot", i+1)
+			assert.Zero(t, runAt.Minute()%15, "run %d is off schedule", i+1)
+			assert.Zero(t, runAt.Second(), "run %d must start on the minute", i+1)
 			if i > 0 {
-				assert.Equal(t, interval, runAt.Sub(runTimes[i]))
+				assert.Equal(t, 15*time.Minute, runAt.Sub(runTimes[i]))
 			}
 		}
+	})
+}
+
+func TestSpeedtestManagerInvalidScheduleOnlyRunsOnRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		sm := newSpeedtestManagerWithRunner(func(context.Context, speedtest.Config) (speedtest.Result, error) {
+			calls.Add(1)
+			return speedtest.Result{}, nil
+		})
+		defer sm.Stop()
+
+		require.NoError(t, sm.UpsertSpeedtest(speedtest.Config{ID: "a", Schedule: "not cron"}, true))
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+		assert.Equal(t, int32(1), calls.Load())
+	})
+}
+
+func TestSpeedtestManagerClockStopsWithoutTasks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sm := newSpeedtestManagerWithRunner(func(context.Context, speedtest.Config) (speedtest.Result, error) {
+			return speedtest.Result{}, nil
+		})
+		sm.SyncSpeedtests(nil)
+		assert.Nil(t, sm.stopClock, "no clock without speedtests")
+
+		sm.SyncSpeedtests([]speedtest.Config{{ID: "a", Schedule: "*/15 * * * *"}, {ID: "b", Schedule: "0 * * * *"}})
+		assert.NotNil(t, sm.stopClock)
+		sm.DeleteSpeedtest("a")
+		assert.NotNil(t, sm.stopClock, "the clock keeps running while a speedtest is left")
+		sm.SyncSpeedtests(nil)
+		assert.Nil(t, sm.stopClock)
+		// synctest fails the test if the clock goroutine is still running here.
 	})
 }
 
@@ -234,8 +268,8 @@ func TestSpeedtestManagerSkipsScheduledRunsWhileHubIdle(t *testing.T) {
 		defer sm.Stop()
 		a := &Agent{}
 		sm.agent = a
-		interval := time.Duration(speedtest.MinInterval) * time.Minute
-		cfg := speedtest.Config{ID: "a", Interval: speedtest.MinInterval}
+		interval := 15 * time.Minute
+		cfg := speedtest.Config{ID: "a", Schedule: "*/15 * * * *"}
 		// pollFor simulates the hub requesting stats every minute.
 		pollFor := func(d time.Duration) {
 			for range int(d / time.Minute) {
@@ -272,52 +306,27 @@ func TestSpeedtestManagerSkipsScheduledRunsWhileHubIdle(t *testing.T) {
 	})
 }
 
-func TestSpeedtestManagerSlotSurvivesRestart(t *testing.T) {
+func TestSpeedtestManagerScheduleSurvivesRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runAt := make(chan time.Time, 10)
 		runner := func(context.Context, speedtest.Config) (speedtest.Result, error) {
 			runAt <- time.Now()
 			return speedtest.Result{}, nil
 		}
-		cfg := speedtest.Config{ID: "a", Interval: 30}
+		cfg := speedtest.Config{ID: "a", Schedule: "*/30 * * * *"}
 
 		sm := newSpeedtestManagerWithRunner(runner)
 		sm.SyncSpeedtests([]speedtest.Config{cfg})
 		first := <-runAt
 		sm.Stop()
 
-		// Restart partway through the interval: the next run keeps the same slot.
+		// Restart partway through: the next run still follows the wall clock.
 		time.Sleep(7 * time.Minute)
 		sm = newSpeedtestManagerWithRunner(runner)
 		defer sm.Stop()
 		sm.SyncSpeedtests([]speedtest.Config{cfg})
 		assert.Equal(t, 30*time.Minute, (<-runAt).Sub(first))
 	})
-}
-
-func TestSpeedtestSlotOffset(t *testing.T) {
-	interval := 15 * time.Minute
-	offsets := map[time.Duration]bool{}
-	for _, id := range []string{"a", "b", "c", "d", "e"} {
-		offset := speedtestSlotOffset(id, interval)
-		assert.Equal(t, offset, speedtestSlotOffset(id, interval), "offset must be stable")
-		assert.GreaterOrEqual(t, offset, time.Duration(0))
-		assert.Less(t, offset, interval)
-		assert.Zero(t, offset%time.Second)
-		offsets[offset] = true
-	}
-	assert.Greater(t, len(offsets), 1, "different IDs should spread across the interval")
-}
-
-func TestNextSpeedtestSlot(t *testing.T) {
-	interval := 15 * time.Minute
-	offset := 3*time.Minute + 27*time.Second
-	base := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-
-	assert.Equal(t, base.Add(offset), nextSpeedtestSlot(base, interval, offset).UTC())
-	// A time exactly on a slot yields the following slot.
-	assert.Equal(t, base.Add(offset+interval), nextSpeedtestSlot(base.Add(offset), interval, offset).UTC())
-	assert.Equal(t, base.Add(offset+interval), nextSpeedtestSlot(base.Add(offset+time.Second), interval, offset).UTC())
 }
 
 func TestRunSpeedtestRejectsUnsupportedProvider(t *testing.T) {

@@ -25,7 +25,7 @@ func init() {
 			&core.SelectField{Id: "st_provider", Name: "provider", Values: []string{speedtest.ProviderOokla}, MaxSelect: 1, Help: "Tool that runs the speedtest; empty means ookla"},
 			&core.NumberField{Id: "st_server_id", Name: "server_id", OnlyInt: true, Min: types.Pointer(0.0), Help: "Ookla server ID; empty selects a server automatically"},
 			&core.TextField{Id: "st_interface", Name: "interface", Max: 100, Help: "Network interface to bind to; empty uses the default route"},
-			&core.NumberField{Id: "st_interval", Name: "interval", OnlyInt: true, Min: types.Pointer(float64(speedtest.MinInterval)), Max: types.Pointer(10080.0), Required: true, Help: "Minutes between runs"},
+			&core.TextField{Id: "st_schedule", Name: "schedule", Max: 100, Required: true, Help: "Cron expression in the agent's local time, e.g. 0 */6 * * *; runs at least 15 minutes apart"},
 			&core.BoolField{Id: "st_enabled", Name: "enabled"},
 			&core.NumberField{Id: "st_download", Name: "download", Help: "Bytes per second"},
 			&core.NumberField{Id: "st_upload", Name: "upload", Help: "Bytes per second"},

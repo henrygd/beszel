@@ -20,7 +20,7 @@ func TestUpdateSpeedtestRecords(t *testing.T) {
 	record := core.NewRecord(col)
 	record.Id = "speedtest1"
 	record.Set("system", sys.Id)
-	record.Set("interval", 60)
+	record.Set("schedule", "0 * * * *")
 	record.Set("enabled", true)
 	require.NoError(t, app.SaveNoValidate(record))
 
@@ -114,7 +114,7 @@ func TestSpeedtestResultOwnership(t *testing.T) {
 	for id, systemID := range map[string]string{"owned": sys.Id, "foreign": foreignSystem.Id} {
 		record := core.NewRecord(col)
 		record.Id = id
-		record.Load(map[string]any{"system": systemID, "interval": 60, "enabled": true})
+		record.Load(map[string]any{"system": systemID, "schedule": "0 * * * *", "enabled": true})
 		require.NoError(t, app.SaveNoValidate(record))
 	}
 	report := func(runAt int64) {
@@ -159,9 +159,9 @@ func TestGetSpeedtestConfigsForSystem(t *testing.T) {
 	col, err := app.FindCachedCollectionByNameOrId("speedtests")
 	require.NoError(t, err)
 	for _, data := range []map[string]any{
-		{"id": "enabled1", "server_id": 42, "interval": 60, "enabled": true},
-		{"id": "auto1", "interval": 30, "enabled": true},
-		{"id": "paused1", "interval": 60, "enabled": false},
+		{"id": "enabled1", "server_id": 42, "schedule": "0 * * * *", "enabled": true},
+		{"id": "auto1", "schedule": "*/30 * * * *", "enabled": true},
+		{"id": "paused1", "schedule": "0 * * * *", "enabled": false},
 	} {
 		record := core.NewRecord(col)
 		record.Load(data)
@@ -172,7 +172,7 @@ func TestGetSpeedtestConfigsForSystem(t *testing.T) {
 	require.NoError(t, err)
 	// Records without a provider get the default, matching configs built from records.
 	assert.ElementsMatch(t, []speedtest.Config{
-		{ID: "enabled1", ServerID: 42, Interval: 60, Provider: speedtest.ProviderOokla},
-		{ID: "auto1", Interval: 30, Provider: speedtest.ProviderOokla},
+		{ID: "enabled1", ServerID: 42, Schedule: "0 * * * *", Provider: speedtest.ProviderOokla},
+		{ID: "auto1", Schedule: "*/30 * * * *", Provider: speedtest.ProviderOokla},
 	}, configs)
 }

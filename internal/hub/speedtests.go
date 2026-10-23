@@ -27,6 +27,14 @@ func generateSpeedtestID(systemID string, config speedtest.Config) string {
 // errDuplicateSpeedtest is returned when a system already has a speedtest for the chosen provider, server and interface.
 const errDuplicateSpeedtest = "This system already has a speedtest for this server and interface."
 
+// validateSpeedtestSchedule returns a bad request error if the record's schedule is invalid.
+func validateSpeedtestSchedule(e *core.RecordRequestEvent) error {
+	if err := speedtest.ValidateSchedule(e.Record.GetString("schedule")); err != nil {
+		return e.BadRequestError("Invalid schedule: "+err.Error()+".", nil)
+	}
+	return nil
+}
+
 // speedtestExists reports whether a speedtest record with the given ID exists.
 func speedtestExists(app core.App, id string) bool {
 	_, err := app.FindRecordById("speedtests", id)
@@ -35,17 +43,21 @@ func speedtestExists(app core.App, id string) bool {
 
 // bindSpeedtestsEvents keeps speedtest records and agent speedtest state in sync.
 func bindSpeedtestsEvents(hub *Hub) {
-	// on create, normalize the provider and interface and make sure the id is set to a stable hash
+	// on create, normalize the provider, interface and schedule and make sure the id is set to a stable hash
 	hub.OnRecordCreate("speedtests").BindFunc(func(e *core.RecordEvent) error {
 		config := speedtestConfigFromRecord(e.Record)
 		e.Record.Set("provider", config.Provider)
 		e.Record.Set("interface", config.Interface)
+		e.Record.Set("schedule", config.Schedule)
 		e.Record.Set("id", generateSpeedtestID(e.Record.GetString("system"), config))
 		return e.Next()
 	})
 
-	// reject API creates that duplicate an existing speedtest with a clear message
+	// reject API creates with an invalid schedule or that duplicate an existing speedtest with a clear message
 	hub.OnRecordCreateRequest("speedtests").BindFunc(func(e *core.RecordRequestEvent) error {
+		if err := validateSpeedtestSchedule(e); err != nil {
+			return err
+		}
 		ID := generateSpeedtestID(e.Record.GetString("system"), speedtestConfigFromRecord(e.Record))
 		if speedtestExists(e.App, ID) {
 			return e.BadRequestError(errDuplicateSpeedtest, nil)
@@ -53,7 +65,8 @@ func bindSpeedtestsEvents(hub *Hub) {
 		return e.Next()
 	})
 
-	// sync speedtest to agent on creation and start a first run
+	// sync speedtest to agent on creation. It first runs when its schedule is due,
+	// not right away, so a schedule like "15 1 * * *" only ever runs at 01:15.
 	hub.OnRecordAfterCreateSuccess("speedtests").BindFunc(func(e *core.RecordEvent) error {
 		if err := e.Next(); err != nil {
 			return err
@@ -65,7 +78,7 @@ func bindSpeedtestsEvents(hub *Hub) {
 		system, err := hub.sm.GetSystem(e.Record.GetString("system"))
 		if err == nil && system.GetStatus() == "up" {
 			go func() {
-				if err := hub.upsertSpeedtest(e.Record, true); err != nil {
+				if err := hub.upsertSpeedtest(e.Record, false); err != nil {
 					hub.Logger().Warn("failed to sync new speedtest", "system", system.Id, "speedtest", e.Record.Id, "err", err)
 				}
 			}()
@@ -76,10 +89,14 @@ func bindSpeedtestsEvents(hub *Hub) {
 	// On API update requests, if the provider, server or interface changed, replace the
 	// record so its ID stays a stable hash. Otherwise, update the speedtest on the agent.
 	hub.OnRecordUpdateRequest("speedtests").BindFunc(func(e *core.RecordRequestEvent) error {
+		if err := validateSpeedtestSchedule(e); err != nil {
+			return err
+		}
 		systemID := e.Record.GetString("system")
 		config := speedtestConfigFromRecord(e.Record)
 		e.Record.Set("provider", config.Provider)
 		e.Record.Set("interface", config.Interface)
+		e.Record.Set("schedule", config.Schedule)
 		ID := generateSpeedtestID(systemID, config)
 		if ID != e.Record.Id {
 			if speedtestExists(e.App, ID) {
@@ -95,8 +112,8 @@ func bindSpeedtestsEvents(hub *Hub) {
 		}
 		var err error
 		if e.Record.GetBool("enabled") {
-			runNow := !e.Record.Original().GetBool("enabled")
-			err = hub.upsertSpeedtest(e.Record, runNow)
+			// Resuming a paused speedtest waits for its schedule too.
+			err = hub.upsertSpeedtest(e.Record, false)
 		} else {
 			err = hub.deleteSpeedtest(e.Record)
 		}
@@ -120,7 +137,7 @@ func speedtestConfigFromRecord(record *core.Record) speedtest.Config {
 	return speedtest.Config{
 		ID:        record.Id,
 		ServerID:  uint32(max(record.GetInt("server_id"), 0)),
-		Interval:  uint32(max(record.GetInt("interval"), speedtest.MinInterval)),
+		Schedule:  speedtest.NormalizeSchedule(record.GetString("schedule")),
 		Interface: strings.TrimSpace(record.GetString("interface")),
 		Provider:  speedtest.NormalizeProvider(record.GetString("provider")),
 	}
@@ -131,7 +148,7 @@ func speedtestConfigFromRecord(record *core.Record) speedtest.Config {
 func copySpeedtestToNewRecord(oldRecord *core.Record, newID string) *core.Record {
 	newRecord := core.NewRecord(oldRecord.Collection())
 	newRecord.Id = newID
-	for _, field := range []string{"system", "provider", "server_id", "server_name", "server_location", "interface", "interval", "enabled"} {
+	for _, field := range []string{"system", "provider", "server_id", "server_name", "server_location", "interface", "schedule", "enabled"} {
 		newRecord.Set(field, oldRecord.Get(field))
 	}
 	return newRecord
