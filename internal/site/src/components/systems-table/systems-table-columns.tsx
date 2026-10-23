@@ -3,11 +3,13 @@ import { plural, t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import { getPagePath } from "@nanostores/router"
+import { atom, onMount } from "nanostores"
 import type { CellContext, ColumnDef, Row } from "@tanstack/react-table"
 import type { ClassValue } from "clsx"
 import {
 	ChevronRightSquareIcon,
 	ClockArrowUp,
+	ClockIcon,
 	ContainerIcon,
 	CpuIcon,
 	HardDriveIcon,
@@ -26,6 +28,8 @@ import {
 	cn,
 	decimalString,
 	formatBytes,
+	formatRelativeTime,
+	formatShortDate,
 	formatTemperature,
 	matchesTableFilter,
 	parseSemVer,
@@ -69,6 +73,17 @@ function getUpdatesRank(pu: SystemRecord["info"]["pu"]): number {
 function getMeterStateByThresholds(value: number, warn = 65, crit = 90): MeterState {
 	return value >= crit ? MeterState.Crit : value >= warn ? MeterState.Warn : MeterState.Good
 }
+
+/** Data younger than two hub update intervals (60s each) counts as current */
+const lastSeenFreshSeconds = 120
+
+/** Current time, updated every 30 seconds while a component is subscribed */
+const $now = atom(Date.now())
+onMount($now, () => {
+	$now.set(Date.now())
+	const id = setInterval(() => $now.set(Date.now()), 30_000)
+	return () => clearInterval(id)
+})
 
 /**
  * @param viewMode - "table" or "grid"
@@ -423,6 +438,35 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 					return null
 				}
 				return <span className="tabular-nums whitespace-nowrap">{secondsToUptimeString(uptime)}</span>
+			},
+		},
+		{
+			accessorFn: ({ info }) => info.ls || undefined,
+			id: "lastSeen",
+			meta: { label: () => t`Last Seen`, Icon: ClockIcon, hideSortIcon: true },
+			size: 50,
+			header: sortableHeader,
+			cell(info) {
+				const lastSeen = info.getValue() as number | undefined
+				// Re-render on a timer so the relative time keeps counting up when no new data arrives
+				const now = useStore($now)
+				if (!lastSeen) {
+					return null
+				}
+				const ageSeconds = Math.max(0, Math.floor(now / 1000) - lastSeen)
+				const fresh = ageSeconds < lastSeenFreshSeconds
+				return (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<span className="relative z-10 tabular-nums whitespace-nowrap cursor-default">
+								{formatRelativeTime(fresh ? 0 : ageSeconds)}
+							</span>
+						</TooltipTrigger>
+						<TooltipContent>
+							<p>{formatShortDate(new Date(lastSeen * 1000).toISOString())}</p>
+						</TooltipContent>
+					</Tooltip>
+				)
 			},
 		},
 		{
