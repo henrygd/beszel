@@ -623,7 +623,7 @@ func TestMcpToolsList(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{
 		"list_systems", "get_system", "get_system_stats", "get_container_stats", "list_containers", "list_alerts",
-		"list_alert_events", "list_services", "get_disk_health", "list_network_monitors",
+		"list_alert_events", "list_services", "get_disk_health", "list_network_monitors", "list_speedtests",
 	}, names)
 }
 
@@ -1155,6 +1155,50 @@ func TestMcpTruncatedNetworkMonitors(t *testing.T) {
 	data := callTool(t, session, "list_network_monitors", map[string]any{"system": "user-system-1"})
 	require.Equal(t, float64(200), data["count"])
 	require.Equal(t, true, data["truncated"])
+}
+
+func TestMcpSpeedtests(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	lastRun := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, fields := range []map[string]any{
+		{
+			"system": userSystem.Id, "server_id": 42, "server_name": "Odido", "server_location": "Amsterdam, Netherlands",
+			"schedule": "0 * * * *", "enabled": true, "isp": "Example ISP", "last_run": lastRun.UnixMilli(),
+			// speeds are stored in bytes per second
+			"download": 12_500_000, "upload": 2_500_000, "ping": 8.5, "jitter": 0.5, "loss": 0,
+		},
+		{"system": findSystemByName(t, hub, "user-system-2").Id, "schedule": "0 1 * * *", "enabled": true, "server_name": "Auto server", "download": 25_000_000, "loss": -1},
+		{"system": userSystem.Id, "server_id": 43, "server_name": "Failing", "schedule": "0 2 * * *", "enabled": true, "error": "no route", "last_run": lastRun.UnixMilli()},
+		{"system": findSystemByName(t, hub, "other-system").Id, "server_id": 44, "schedule": "0 3 * * *", "enabled": true},
+	} {
+		_, err := beszelTests.CreateRecord(hub, "speedtests", fields)
+		require.NoError(t, err)
+	}
+	session := mcpClient(t, server.URL, user.Token)
+
+	// one system
+	data := callTool(t, session, "list_speedtests", map[string]any{"system": "user-system-1"})
+	require.Equal(t, "user-system-1", data["system"])
+	speedtests := data["speedtests"].([]any)
+	require.Len(t, speedtests, 2)
+	require.Equal(t, map[string]any{
+		"server_id": float64(43), "server": "Failing", "schedule": "0 2 * * *", "enabled": true,
+		"error": "no route", "last_run": "2026-01-02T03:04:05Z",
+	}, speedtests[0], "failed runs have no measurements")
+	require.Equal(t, map[string]any{
+		"server_id": float64(42), "server": "Odido", "location": "Amsterdam, Netherlands",
+		"schedule": "0 * * * *", "enabled": true, "isp": "Example ISP", "last_run": "2026-01-02T03:04:05Z",
+		"download_mbps": float64(100), "upload_mbps": float64(20), "ping_ms": 8.5, "jitter_ms": 0.5, "loss_pct": float64(0),
+	}, speedtests[1])
+
+	// fastest across all visible systems; other users' systems stay hidden
+	data = callTool(t, session, "list_speedtests", map[string]any{"sort": "download"})
+	speedtests = data["speedtests"].([]any)
+	require.Len(t, speedtests, 3)
+	fastest := speedtests[0].(map[string]any)
+	require.Equal(t, "user-system-2", fastest["system"])
+	require.Equal(t, float64(200), fastest["download_mbps"])
+	require.NotContains(t, fastest, "loss_pct", "unknown packet loss")
 }
 
 func TestMcpListAlertEvents(t *testing.T) {

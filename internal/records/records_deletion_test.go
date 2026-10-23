@@ -491,7 +491,7 @@ func TestDeleteOldSpeedtestStats(t *testing.T) {
 
 	speedtest, err := tests.CreateRecord(hub, "speedtests", map[string]any{
 		"system":   system.Id,
-		"interval": 60,
+		"schedule": "0 * * * *",
 	})
 	require.NoError(t, err)
 

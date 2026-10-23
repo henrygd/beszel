@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from "react"
-import { CartesianGrid, Line, LineChart, YAxis } from "recharts"
+import { CartesianGrid, Line, LineChart, ReferenceLine, YAxis } from "recharts"
 import {
 	ChartContainer,
 	ChartLegend,
@@ -19,6 +19,8 @@ import type { AxisDomain } from "recharts/types/util/types"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 
 export type DataPoint<T = SystemStatsRecord> = {
+	/** Unique key when several data points share a label, e.g. segments of one line */
+	id?: string
 	label: string
 	dataKey: (data: T) => number | null | undefined
 	color: number | string
@@ -30,6 +32,8 @@ export type DataPoint<T = SystemStatsRecord> = {
 	/** Which Y axis this series plots against. Defaults to "left". */
 	yAxisId?: "left" | "right"
 	strokeDasharray?: string
+	/** Set to false to leave the data point out of the legend, e.g. later segments of one line */
+	legend?: boolean
 }
 
 export default function LineChartDefault({
@@ -54,6 +58,8 @@ export default function LineChartDefault({
 	truncate = false,
 	chartProps,
 	connectNulls,
+	markers,
+	tooltipNote,
 }: {
 	chartData: ChartOptions & { systemStats?: SystemStatsRecord[] }
 	// biome-ignore lint/suspicious/noExplicitAny: accepts different data source types (systemStats or containerData)
@@ -83,6 +89,11 @@ export default function LineChartDefault({
 	truncate?: boolean
 	chartProps?: Omit<React.ComponentProps<typeof LineChart>, "data" | "margin">
 	connectNulls?: boolean
+	/** Times in Unix ms marked with a dashed line in the destructive color, e.g. failed runs */
+	markers?: number[]
+	/** Extra tooltip line for the hovered row */
+	// biome-ignore lint/suspicious/noExplicitAny: row type depends on the chart's data
+	tooltipNote?: (row: any) => ReactNode
 }) {
 	const { yAxisWidth, updateYAxisWidth } = useYAxisWidth()
 	// fixed width for the secondary axis rather than measured, since its labels (e.g. loss %) are short
@@ -107,11 +118,16 @@ export default function LineChartDefault({
 			displayPoints
 				?.map((d) => {
 					const dot = typeof d.dot === "function" ? "isolated" : d.dot
-					return `${d.label}:${d.color}:${d.strokeOpacity}:${d.order}:${d.activeDot}:${dot}:${d.yAxisId}:${d.strokeDasharray}`
+					return `${d.id ?? d.label}:${d.color}:${d.strokeOpacity}:${d.order}:${d.activeDot}:${dot}:${d.yAxisId}:${d.strokeDasharray}`
 				})
 				.join("\0"),
 		[displayPoints]
 	)
+
+	// Charts without values still show their markers, e.g. when every speedtest run failed. An "auto"
+	// domain has no ticks then, so the axis width would never be measured; use a fixed domain instead.
+	const hasValues = useMemo(() => hasChartValues(displayData, displayPoints), [displayData, linesKey])
+	const leftDomain: AxisDomain = hasValues ? (domain ?? [0, max ?? "auto"]) : [0, 100]
 
 	const Lines = useMemo(() => {
 		return displayPoints?.map((dataPoint, i) => {
@@ -121,12 +137,18 @@ export default function LineChartDefault({
 			}
 			return (
 				<Line
-					key={dataPoint.label}
+					key={dataPoint.id ?? dataPoint.label}
+					legendType={dataPoint.legend === false ? "none" : undefined}
 					yAxisId={dataPoint.yAxisId ?? "left"}
 					dataKey={dataPoint.dataKey}
 					name={dataPoint.label}
 					type="monotoneX"
-					dot={dataPoint.dot ?? (connectNulls ? false : isolatedDot)}
+					// recharts' default dots are white with a colored outline; fill them like isolatedDot
+					dot={
+						dataPoint.dot === true
+							? { r: 2, fill: color, stroke: color }
+							: (dataPoint.dot ?? (connectNulls ? false : isolatedDot))
+					}
 					strokeWidth={1.5}
 					stroke={color}
 					strokeOpacity={dataPoint.strokeOpacity}
@@ -145,7 +167,7 @@ export default function LineChartDefault({
 		if (displayData.length === 0) {
 			return null
 		}
-		if (!hasChartValues(displayData, displayPoints)) {
+		if (!hasValues && !markers?.length) {
 			return <ChartNoValues ref={ref} />
 		}
 		// if (logRender) {
@@ -175,8 +197,8 @@ export default function LineChartDefault({
 							orientation={chartData.orientation}
 							className="tracking-tighter"
 							width={yAxisWidth}
-							domain={domain ?? [0, max ?? "auto"]}
-							ticks={fixedDomainTicks(domain ?? [0, max ?? "auto"])}
+							domain={leftDomain}
+							ticks={fixedDomainTicks(leftDomain)}
 							tickFormatter={(value, index) => updateYAxisWidth(tickFormatter(value, index))}
 							tickLine={false}
 							axisLine={false}
@@ -197,9 +219,24 @@ export default function LineChartDefault({
 						/>
 					)}
 					{XAxis}
+					{markers?.map((time) => (
+						<ReferenceLine
+							key={time}
+							x={time}
+							yAxisId="left"
+							// inline, since ChartContainer styles reference lines with the border color
+							style={{ stroke: "var(--destructive)" }}
+							strokeDasharray="3 3"
+							// a marker can fall just outside the visible time span
+							ifOverflow="hidden"
+						/>
+					))}
 					<ChartTooltip
 						animationEasing="ease-out"
 						animationDuration={150}
+						// Keep rows without values, e.g. a failed run, so their note can show.
+						// ChartTooltipContent drops the empty values itself.
+						filterNull={!tooltipNote}
 						// @ts-expect-error
 						itemSorter={itemSorter}
 						content={
@@ -210,6 +247,7 @@ export default function LineChartDefault({
 								filter={filter}
 								hiddenKeys={hiddenKeys}
 								truncate={truncate}
+								note={tooltipNote}
 							/>
 						}
 					/>
@@ -218,5 +256,17 @@ export default function LineChartDefault({
 				</LineChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, hasRightAxis, filter, hiddenKeys, Lines, XAxis, chartSync])
+	}, [
+		displayData,
+		yAxisWidth,
+		hasRightAxis,
+		filter,
+		hiddenKeys,
+		Lines,
+		XAxis,
+		chartSync,
+		markers,
+		tooltipNote,
+		hasValues,
+	])
 }

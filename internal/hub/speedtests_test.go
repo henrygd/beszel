@@ -44,7 +44,7 @@ func TestSpeedtestServerChangeReplacesRecord(t *testing.T) {
 	})
 	require.NoError(t, err)
 	record, err := createTestRecord(hub, "speedtests", map[string]any{
-		"system": system.Id, "interval": 60, "enabled": true,
+		"system": system.Id, "schedule": "0 * * * *", "enabled": true,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, generateSpeedtestID(system.Id, speedtest.Config{}), record.Id)
@@ -59,7 +59,7 @@ func TestSpeedtestServerChangeReplacesRecord(t *testing.T) {
 	assert.Equal(t, 42, records[0].GetInt("server_id"))
 	assert.Equal(t, "Odido", records[0].GetString("server_name"))
 	assert.Equal(t, "Amsterdam, Netherlands", records[0].GetString("server_location"))
-	assert.Equal(t, 60, records[0].GetInt("interval"))
+	assert.Equal(t, "0 * * * *", records[0].GetString("schedule"))
 	assert.True(t, records[0].GetBool("enabled"))
 }
 
@@ -81,11 +81,11 @@ func TestSpeedtestShortIDRequests(t *testing.T) {
 			})
 			require.NoError(t, err)
 			url := "/api/collections/speedtests/records"
-			payload := map[string]any{"system": system.Id, "server_id": 0, "interval": 60, "enabled": true}
+			payload := map[string]any{"system": system.Id, "server_id": 0, "schedule": "0 * * * *", "enabled": true}
 			var oldID string
 			if method == http.MethodPatch {
 				previous, err := createTestRecord(hub, "speedtests", map[string]any{
-					"system": system.Id, "server_id": 42, "interval": 60,
+					"system": system.Id, "server_id": 42, "schedule": "0 * * * *",
 				})
 				require.NoError(t, err)
 				oldID = previous.Id
@@ -119,7 +119,7 @@ func TestDuplicateSpeedtestIsRejected(t *testing.T) {
 	require.NoError(t, err)
 	create := func(serverID int) (int, string) {
 		return speedtestAPIRequest(t, hub, user, http.MethodPost, "/api/collections/speedtests/records", map[string]any{
-			"system": system.Id, "server_id": serverID, "interval": 60, "enabled": true,
+			"system": system.Id, "server_id": serverID, "schedule": "0 * * * *", "enabled": true,
 		})
 	}
 
@@ -144,6 +144,51 @@ func TestDuplicateSpeedtestIsRejected(t *testing.T) {
 	assert.Len(t, records, 2, "the rejected edit must not delete the original speedtest")
 }
 
+func TestSpeedtestScheduleValidation(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	bindSpeedtestsEvents(hub)
+
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Paused", "host": "localhost", "port": "45876",
+		"status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+	url := "/api/collections/speedtests/records"
+
+	for _, schedule := range []string{"", "not cron", "*/5 * * * *", "0 0 30 2 *"} {
+		status, body := speedtestAPIRequest(t, hub, user, http.MethodPost, url, map[string]any{
+			"system": system.Id, "schedule": schedule, "enabled": true,
+		})
+		assert.Equal(t, http.StatusBadRequest, status, "schedule %q", schedule)
+		assert.Contains(t, body, "Invalid schedule", "schedule %q", schedule)
+	}
+
+	// Extra whitespace is normalized on create.
+	status, body := speedtestAPIRequest(t, hub, user, http.MethodPost, url, map[string]any{
+		"system": system.Id, "schedule": " 0  */6 * * * ", "enabled": true,
+	})
+	require.Equal(t, http.StatusOK, status, body)
+	id := generateSpeedtestID(system.Id, speedtest.Config{})
+	record, err := hub.FindRecordById("speedtests", id)
+	require.NoError(t, err)
+	assert.Equal(t, "0 */6 * * *", record.GetString("schedule"))
+
+	// Updates are validated and normalized too.
+	status, body = speedtestAPIRequest(t, hub, user, http.MethodPatch, url+"/"+id, map[string]any{"schedule": "* * * * *"})
+	assert.Equal(t, http.StatusBadRequest, status, body)
+	status, body = speedtestAPIRequest(t, hub, user, http.MethodPatch, url+"/"+id, map[string]any{"schedule": "@daily"})
+	require.Equal(t, http.StatusOK, status, body)
+	status, body = speedtestAPIRequest(t, hub, user, http.MethodPatch, url+"/"+id, map[string]any{"schedule": "30  3 * * 1"})
+	require.Equal(t, http.StatusOK, status, body)
+	record, err = hub.FindRecordById("speedtests", id)
+	require.NoError(t, err)
+	assert.Equal(t, "30 3 * * 1", record.GetString("schedule"))
+}
+
 func TestSpeedtestInterfaces(t *testing.T) {
 	hub, testApp, err := createTestHub(t)
 	require.NoError(t, err)
@@ -159,7 +204,7 @@ func TestSpeedtestInterfaces(t *testing.T) {
 	require.NoError(t, err)
 	create := func(iface string) (int, string) {
 		return speedtestAPIRequest(t, hub, user, http.MethodPost, "/api/collections/speedtests/records", map[string]any{
-			"system": system.Id, "server_id": 42, "interface": iface, "interval": 60, "enabled": true,
+			"system": system.Id, "server_id": 42, "interface": iface, "schedule": "0 * * * *", "enabled": true,
 		})
 	}
 
@@ -187,7 +232,7 @@ func TestSpeedtestInterfaces(t *testing.T) {
 	record, err = hub.FindRecordById("speedtests", generateSpeedtestID(system.Id, speedtest.Config{ServerID: 42, Interface: "eth2"}))
 	require.NoError(t, err)
 	assert.Equal(t, "eth2", record.GetString("interface"))
-	assert.Equal(t, 60, record.GetInt("interval"))
+	assert.Equal(t, "0 * * * *", record.GetString("schedule"))
 	assert.Equal(t, speedtest.ProviderOokla, record.GetString("provider"), "the provider is copied to the replacement record")
 
 	configs, err := hub.sm.GetSpeedtestConfigsForSystem(system.Id)
@@ -219,9 +264,9 @@ func TestRunSpeedtest(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, hub.sm.AddRecord(system, nil))
-	enabled, err := createTestRecord(hub, "speedtests", map[string]any{"system": system.Id, "interval": 60, "enabled": true})
+	enabled, err := createTestRecord(hub, "speedtests", map[string]any{"system": system.Id, "schedule": "0 * * * *", "enabled": true})
 	require.NoError(t, err)
-	paused, err := createTestRecord(hub, "speedtests", map[string]any{"system": system.Id, "server_id": 42, "interval": 60, "enabled": false})
+	paused, err := createTestRecord(hub, "speedtests", map[string]any{"system": system.Id, "server_id": 42, "schedule": "0 * * * *", "enabled": false})
 	require.NoError(t, err)
 
 	handler := speedtestServersMux(t, hub)

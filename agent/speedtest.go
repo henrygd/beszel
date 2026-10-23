@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/cron"
 	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/henrygd/beszel/internal/entities/speedtest"
 )
 
 // SpeedtestManager manages scheduled speedtests. Runs are serialized across all
 // speedtests, since concurrent tests would compete for the same bandwidth.
+// Schedules are cron expressions checked once a minute in the agent's local time.
 type SpeedtestManager struct {
 	mu     sync.RWMutex
 	tasks  map[string]*speedtestTask // keyed by speedtest ID
@@ -25,16 +26,23 @@ type SpeedtestManager struct {
 	runSlot chan struct{}
 	agent   *Agent // Reference to the parent agent; nil means the hub is never idle
 	idle    atomic.Bool
+	// stopClock stops the goroutine that starts due runs; nil while it isn't running.
+	stopClock context.CancelFunc
 }
 
 // speedtestTask holds one immutable configuration and its latest result.
 type speedtestTask struct {
-	config  speedtest.Config
-	ctx     context.Context
-	cancel  context.CancelFunc
-	mu      sync.Mutex
-	result  *speedtest.Result
-	running bool
+	config speedtest.Config
+	// schedule is the parsed config schedule, or nil if it is invalid.
+	schedule *cron.Schedule
+	ctx      context.Context
+	cancel   context.CancelFunc
+	mu       sync.Mutex
+	result   *speedtest.Result
+	running  bool
+	// triggered is when the latest run was requested or due, which can be well
+	// before it starts if it is queued behind other runs.
+	triggered time.Time
 }
 
 func newSpeedtestManager(agent *Agent) *SpeedtestManager {
@@ -62,8 +70,16 @@ func newSpeedtestManagerWithRunner(runner speedtestRunner) *SpeedtestManager {
 func newSpeedtestTask(config speedtest.Config, existing *speedtestTask) *speedtestTask {
 	ctx, cancel := context.WithCancel(context.Background())
 	task := &speedtestTask{config: config, ctx: ctx, cancel: cancel}
+	schedule, err := speedtest.ParseSchedule(config.Schedule)
+	if err != nil {
+		// The hub validates schedules, so this only happens with a newer or buggy hub.
+		slog.Warn("invalid speedtest schedule", "id", config.ID, "schedule", config.Schedule, "err", err)
+	} else {
+		task.schedule = schedule
+	}
 	if existing != nil {
 		task.result = existing.latestResult()
+		task.triggered = existing.lastTriggered()
 	}
 	return task
 }
@@ -191,34 +207,81 @@ func (sm *SpeedtestManager) replaceTask(config speedtest.Config) *speedtestTask 
 	return task
 }
 
-// stopTask stops and removes a task, including any run in progress. The caller must hold sm.mu.
+// stopTask stops and removes a task, including any run in progress, and stops
+// the clock once no tasks are left. The caller must hold sm.mu.
 func (sm *SpeedtestManager) stopTask(id string) {
 	if task, exists := sm.tasks[id]; exists {
 		slog.Debug("stopping speedtest task", "id", id)
 		task.cancel()
 		delete(sm.tasks, id)
 	}
+	if len(sm.tasks) == 0 && sm.stopClock != nil {
+		sm.stopClock()
+		sm.stopClock = nil
+	}
 }
 
-// schedule starts the task's timer. Runs land on wall-clock slots offset by a
-// hash of the speedtest ID, so a speedtest keeps its slot across restarts and
-// agents sharing an uplink don't all test at once. With runNow, the first run
-// starts immediately and any slot within half an interval of it is skipped.
+// schedule makes sure the clock is running so the task runs when its schedule
+// is due. With runNow, a first run also starts immediately. The caller must hold sm.mu.
 func (sm *SpeedtestManager) schedule(task *speedtestTask, runNow bool) {
-	interval := time.Duration(max(task.config.Interval, speedtest.MinInterval)) * time.Minute
-	offset := speedtestSlotOffset(task.config.ID, interval)
-	from := time.Now()
+	slog.Debug("starting speedtest task", "id", task.config.ID, "schedule", task.config.Schedule)
 	if runNow {
-		from = from.Add(interval / 2)
 		go sm.run(task)
 	}
-	slog.Debug("starting speedtest task", "id", task.config.ID, "offset", offset, "interval", interval)
-	go runSpeedtestSchedule(task.ctx, interval, offset, from, func() {
-		if sm.hubIdle() {
+	if sm.stopClock == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		sm.stopClock = cancel
+		go sm.runClock(ctx)
+	}
+}
+
+// runClock wakes at the start of each minute and starts the runs that are due.
+// Minutes missed because the clock jumped forward are skipped rather than
+// caught up on, and a minute is never handled twice if the clock steps back.
+func (sm *SpeedtestManager) runClock(ctx context.Context) {
+	last := time.Now().Truncate(time.Minute)
+	for {
+		timer := time.NewTimer(time.Until(last.Add(time.Minute)))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
 			return
+		case <-timer.C:
 		}
-		sm.run(task)
-	})
+		minute := time.Now().Truncate(time.Minute)
+		if !minute.After(last) {
+			continue
+		}
+		last = minute
+		sm.runDue(minute)
+	}
+}
+
+// runDue starts the runs whose schedule is due at the given minute, unless the
+// hub is idle. A due run is skipped if the previous run was triggered less than
+// MinScheduleGap minutes ago, e.g. by Run now, so tests don't run back to back.
+func (sm *SpeedtestManager) runDue(at time.Time) {
+	sm.mu.RLock()
+	var due []*speedtestTask
+	moment := cron.NewMoment(at)
+	for _, task := range sm.tasks {
+		if task.schedule != nil && task.ctx.Err() == nil && task.schedule.IsDue(moment) {
+			due = append(due, task)
+		}
+	}
+	sm.mu.RUnlock()
+	if len(due) == 0 || sm.hubIdle() {
+		return
+	}
+	recent := at.Add(-speedtest.MinScheduleGap * time.Minute)
+	for _, task := range due {
+		// Compare whole minutes, since scheduled runs trigger just after the minute starts.
+		if task.lastTriggered().Truncate(time.Minute).After(recent) {
+			slog.Debug("skipping speedtest that ran recently", "id", task.config.ID)
+			continue
+		}
+		go sm.run(task)
+	}
 }
 
 // hubIdle reports whether scheduled runs should be skipped because the hub
@@ -236,45 +299,6 @@ func (sm *SpeedtestManager) hubIdle() bool {
 	return idle
 }
 
-// speedtestSlotOffset returns a stable offset within the interval, in whole
-// seconds, derived from the speedtest ID.
-func speedtestSlotOffset(id string, interval time.Duration) time.Duration {
-	h := fnv.New64a()
-	h.Write([]byte(id))
-	return time.Duration(h.Sum64()%uint64(interval/time.Second)) * time.Second
-}
-
-// nextSpeedtestSlot returns the first slot strictly after t. Slots are
-// anchored to the Unix epoch, so they don't depend on when the agent started.
-func nextSpeedtestSlot(t time.Time, interval, offset time.Duration) time.Time {
-	elapsed := time.Duration(t.UnixNano()) - offset
-	return time.Unix(0, int64(elapsed-elapsed%interval+interval+offset))
-}
-
-// runSpeedtestSchedule runs at each slot after from. A run that overruns
-// later slots skips them rather than building a backlog.
-func runSpeedtestSchedule(ctx context.Context, interval, offset time.Duration, from time.Time, run func()) {
-	for {
-		next := nextSpeedtestSlot(from, interval, offset)
-		timer := time.NewTimer(time.Until(next))
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		run()
-		// Never reuse a slot, even if the wall clock stepped backwards.
-		from = time.Now()
-		if from.Before(next) {
-			from = next
-		}
-	}
-}
-
 // run performs one speedtest for the task, unless one is already running or queued.
 func (sm *SpeedtestManager) run(task *speedtestTask) {
 	task.mu.Lock()
@@ -283,6 +307,7 @@ func (sm *SpeedtestManager) run(task *speedtestTask) {
 		return
 	}
 	task.running = true
+	task.triggered = time.Now()
 	task.mu.Unlock()
 	defer func() {
 		task.mu.Lock()
@@ -321,6 +346,13 @@ func (sm *SpeedtestManager) run(task *speedtestTask) {
 // tasks are not active, so syncing them again reschedules them.
 func (task *speedtestTask) active(config speedtest.Config) bool {
 	return task.config == config && task.ctx.Err() == nil
+}
+
+// lastTriggered returns when the latest run was triggered, or the zero time if there was none.
+func (task *speedtestTask) lastTriggered() time.Time {
+	task.mu.Lock()
+	defer task.mu.Unlock()
+	return task.triggered
 }
 
 // latestResult returns a copy of the latest result, or nil if the task has not run yet.

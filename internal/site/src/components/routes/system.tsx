@@ -1,6 +1,6 @@
 import { memo, useState } from "react"
 import { Trans } from "@lingui/react/macro"
-import { compareSemVer, parseSemVer, supportsNetworkMonitors } from "@/lib/utils"
+import { compareSemVer, parseSemVer, supportsNetworkMonitors, supportsSpeedtests } from "@/lib/utils"
 import { SystemStatus } from "@/lib/enums"
 import type { GPUData } from "@/types"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -18,6 +18,7 @@ import { ProxmoxCharts } from "./system/charts/proxmox-charts"
 import {
 	LazyContainersTable,
 	LazyNetworkMonitorsTable,
+	LazySpeedtestsTable,
 	LazyPackageUpdatesTable,
 	LazyProxmoxTable,
 	LazySmartTable,
@@ -84,6 +85,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	const hasProxmox = pveData.length > 0 || !!system.info?.pvc
 	const hasZfs = Object.keys(systemStats.at(-1)?.stats?.z ?? {}).length > 0
 	const hasNetworkMonitors = supportsNetworkMonitors(system)
+	const hasSpeedtests = supportsSpeedtests(system)
 	// Counts key the table so it refetches the list only after a new check. The last
 	// known counts stay visible while the system is offline. pu[2] counts apt packages
 	// held back by phasing, which are not in the total.
@@ -198,6 +200,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 				)}
 
 				{hasNetworkMonitors && <LazyNetworkMonitorsTable systemId={system.id} />}
+
+				{hasSpeedtests && <LazySpeedtestsTable systemId={system.id} />}
 			</>
 		)
 	}
@@ -271,6 +275,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 								<WiFiChart system={system} {...coreProps} />
 							</div>
 							{hasNetworkMonitors && <LazyNetworkMonitorsTable systemId={system.id} />}
+							{hasSpeedtests && <LazySpeedtestsTable systemId={system.id} />}
 						</>
 					)}
 				</TabsContent>

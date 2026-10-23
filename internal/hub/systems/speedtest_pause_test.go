@@ -91,7 +91,7 @@ func TestPauseSuspendsSpeedtests(t *testing.T) {
 	col, err := app.FindCachedCollectionByNameOrId("speedtests")
 	require.NoError(t, err)
 	record := core.NewRecord(col)
-	record.Load(map[string]any{"id": "speedtest1", "system": sys.Id, "interval": 60, "enabled": true})
+	record.Load(map[string]any{"id": "speedtest1", "system": sys.Id, "schedule": "0 * * * *", "enabled": true})
 	require.NoError(t, app.SaveNoValidate(record))
 	client := connectSpeedtestSyncClient(t, sys)
 
@@ -106,7 +106,7 @@ func TestPauseSuspendsSpeedtests(t *testing.T) {
 	sys.syncPendingSpeedtests()
 	req = receiveSpeedtestSync(t, client)
 	require.Equal(t, monitor.SyncActionReplace, req.Action)
-	require.Equal(t, []speedtest.Config{{ID: "speedtest1", Interval: 60, Provider: speedtest.ProviderOokla}}, req.Configs)
+	require.Equal(t, []speedtest.Config{{ID: "speedtest1", Schedule: "0 * * * *", Provider: speedtest.ProviderOokla}}, req.Configs)
 	require.False(t, sys.speedtestsNeedSync.Load())
 }
 

@@ -99,11 +99,12 @@ func newServer(app core.App) *mcpsdk.Server {
 			"for historical metrics, get_container_stats for historical container usage " +
 			"(e.g. to find which container caused a past spike), list_containers for current container usage, " +
 			"list_services for systemd services, get_disk_health for SMART and ZFS " +
-			"health, list_network_monitors for endpoint monitoring, and list_alerts / " +
+			"health, list_network_monitors for endpoint monitoring, list_speedtests for " +
+			"internet speed test results, and list_alerts / " +
 			"list_alert_events for alert configurations and triggered events. Data " +
 			"access matches the permissions of the authenticated hub user. " +
-			"list_containers, list_services, get_disk_health and list_network_monitors " +
-			"search all visible systems when the system argument is omitted, so " +
+			"list_containers, list_services, get_disk_health, list_network_monitors and " +
+			"list_speedtests search all visible systems when the system argument is omitted, so " +
 			"questions spanning systems need only one call.",
 	})
 	registerTools(app, server)
