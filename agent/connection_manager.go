@@ -240,6 +240,7 @@ func (c *ConnectionManager) handleSSHChange() {
 func (c *ConnectionManager) stop() {
 	_ = c.agent.StopServer()
 	c.agent.monitorManager.Stop()
+	c.agent.speedtestManager.Stop()
 	c.closeWebSocket()
 	c.agent.cleanupSensorShadow()
 	if err := health.CleanUp(); err != nil {
@@ -300,6 +301,9 @@ func (c *ConnectionManager) handleStateChange(newState ConnectionState) {
 		slog.Info("SSH connection established")
 		c.stopWsTicker()
 	case Disconnected:
+		// Don't run speedtests while no hub collects their results. The hub's
+		// full sync on reconnect reschedules them.
+		c.agent.speedtestManager.Suspend()
 		// Listen for SSH whenever disconnected so the hub can fall back to it
 		// or redial straight away. WebSocket is still tried first below and
 		// stops the server if it connects.
