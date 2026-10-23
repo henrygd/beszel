@@ -8,12 +8,14 @@ import {
 	PauseCircleIcon,
 	PenBoxIcon,
 	PlayCircleIcon,
+	SlidersHorizontalIcon,
 	Trash2Icon,
 } from "lucide-react"
 import { memo, useMemo, useRef, useState } from "react"
 import { SystemDialog } from "@/components/add-system"
 import { AlertDialogContent as AlertsSheetContent, alertsSheetClassName } from "@/components/alerts/alerts-sheet"
 import { $router, navigate } from "@/components/router"
+import { SystemConfigSheet } from "@/components/system-config-sheet"
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -74,6 +76,10 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 	const editOpened = useRef(false)
 	const [alertsOpen, setAlertsOpen] = useState(false)
 	const alertsOpened = useRef(false)
+	const [configOpen, setConfigOpen] = useState(false)
+	const configOpened = useRef(false)
+	// Bumped on every open so the dialog remounts and reloads instead of showing state from its last use.
+	const [configKey, setConfigKey] = useState(0)
 	const { t } = useLingui()
 	const { id, status, host, name } = system
 
@@ -111,6 +117,18 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 							>
 								<PenBoxIcon className="me-2.5 size-4" />
 								<Trans>Edit</Trans>
+							</DropdownMenuItem>
+						)}
+						{!isReadOnlyUser() && (
+							<DropdownMenuItem
+								onSelect={() => {
+									configOpened.current = true
+									setConfigKey((key) => key + 1)
+									setConfigOpen(true)
+								}}
+							>
+								<SlidersHorizontalIcon className="me-2.5 size-4" />
+								<Trans>Agent settings</Trans>
 							</DropdownMenuItem>
 						)}
 						<DropdownMenuItem
@@ -160,6 +178,10 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 				<Dialog open={editOpen} onOpenChange={setEditOpen}>
 					{editOpened.current && <SystemDialog system={system} setOpen={setEditOpen} />}
 				</Dialog>
+				{/* config sheet */}
+				<Sheet open={configOpen} onOpenChange={setConfigOpen}>
+					{configOpened.current && <SystemConfigSheet key={configKey} system={system} setOpen={setConfigOpen} />}
+				</Sheet>
 				{/* deletion dialog */}
 				<AlertDialog open={deleteOpen} onOpenChange={(open) => setDeleteOpen(open)}>
 					<AlertDialogContent>
@@ -189,5 +211,5 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 				</AlertDialog>
 			</>
 		)
-	}, [id, status, host, name, system, t, deleteOpen, editOpen, alertsOpen, variant, showAlerts])
+	}, [id, status, host, name, system, t, deleteOpen, editOpen, alertsOpen, configOpen, variant, showAlerts])
 })
