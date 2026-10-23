@@ -233,6 +233,11 @@ type Info struct {
 	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
 
 	InodesPct float64 `json:"ip,omitzero" cbor:"31,keyasint,omitzero"` // root filesystem inode used percent
+
+	// BandwidthBytesSent and BandwidthBytesRecv are copied from Stats.Bandwidth by the hub, never sent by the agent.
+	// Zero values are kept so the UI can tell an idle system from a hub that does not provide them.
+	BandwidthBytesSent uint64 `json:"bs" cbor:"-"`
+	BandwidthBytesRecv uint64 `json:"br" cbor:"-"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table
