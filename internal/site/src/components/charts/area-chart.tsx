@@ -177,7 +177,7 @@ export default function AreaChartDefault({
 						}
 					/>
 					{Areas}
-					{legend && <ChartLegend content={<ChartLegendContent />} />}
+					{legend && <ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />}
 				</AreaChart>
 			</ChartContainer>
 		)
