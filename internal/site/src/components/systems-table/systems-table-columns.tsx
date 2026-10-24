@@ -15,6 +15,7 @@ import {
 	type LucideIcon,
 	MemoryStickIcon,
 	PackageIcon,
+	RotateCcwIcon,
 	ServerIcon,
 	TerminalSquareIcon,
 	WifiIcon,
@@ -50,13 +51,13 @@ const STATUS_COLORS = {
 	[SystemStatus.Pending]: "bg-yellow-500",
 } as const
 
-/** Rank of the updates dot color for sorting: 2 security (red), 1 regular (yellow), 0 up to date (green), -1 no data */
-function getUpdatesRank(pu: SystemRecord["info"]["pu"]): number {
+/** Rank of the updates dot color for sorting: 2 security (red), 1 regular or reboot required (yellow), 0 up to date (green), -1 no data */
+function getUpdatesRank({ pu, rr }: SystemRecord["info"]): number {
 	if (!pu) {
 		return -1
 	}
 	const [total, security = 0] = pu
-	return security > 0 ? 2 : total > 0 ? 1 : 0
+	return security > 0 ? 2 : total > 0 || rr ? 1 : 0
 }
 
 function getMeterStateByThresholds(value: number, warn = 65, crit = 90): MeterState {
@@ -395,8 +396,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				// sort priorities: 1) dot color (security > regular > up to date), 2) total updates
 				const puA = a.original.info.pu
 				const puB = b.original.info.pu
-				const rankA = getUpdatesRank(puA)
-				const rankB = getUpdatesRank(puB)
+				const rankA = getUpdatesRank(a.original.info)
+				const rankB = getUpdatesRank(b.original.info)
 				if (rankA !== rankB) {
 					return rankA - rankB
 				}
@@ -407,18 +408,34 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				if (!sys.info.pu) {
 					return null
 				}
-				const [total, security = 0] = sys.info.pu
+				const total = sys.info.pu[0]
+				const rebootRequired = !!sys.info.rr
+				const rank = getUpdatesRank(sys.info)
+				let label = plural(total, { one: "# update", other: "# updates" })
+				if (total === 0) {
+					label = rebootRequired ? t`Reboot required` : t`Up to date`
+				}
 				return (
 					<span className="tabular-nums whitespace-nowrap flex gap-1.5 items-center">
 						<span
 							className={cn("block size-2 rounded-full", {
-								[STATUS_COLORS[SystemStatus.Down]]: security > 0,
-								[STATUS_COLORS[SystemStatus.Pending]]: security === 0 && total > 0,
-								[STATUS_COLORS[SystemStatus.Up]]: total === 0,
+								[STATUS_COLORS[SystemStatus.Down]]: rank === 2,
+								[STATUS_COLORS[SystemStatus.Pending]]: rank === 1,
+								[STATUS_COLORS[SystemStatus.Up]]: rank === 0,
 								[STATUS_COLORS[SystemStatus.Paused]]: sys.status !== SystemStatus.Up,
 							})}
 						/>
-						{total === 0 ? t`Up to date` : plural(total, { one: "# update", other: "# updates" })}
+						{label}
+						{rebootRequired && total > 0 && (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<RotateCcwIcon className="size-3.5 text-yellow-500" aria-label={t`Reboot required`} />
+								</TooltipTrigger>
+								<TooltipContent>
+									<Trans>Reboot required</Trans>
+								</TooltipContent>
+							</Tooltip>
+						)}
 					</span>
 				)
 			},

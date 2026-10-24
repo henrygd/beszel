@@ -221,6 +221,8 @@ type Info struct {
 	ProxmoxConfigured bool `json:"pvc,omitzero" cbor:"29,keyasint,omitempty"`
 	// Containers is [totalContainers, numUnhealthyContainers], computed by the hub
 	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
+	// RebootRequired is set when the host needs a reboot to finish applying updates.
+	RebootRequired bool `json:"rr,omitzero" cbor:"31,keyasint,omitempty"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

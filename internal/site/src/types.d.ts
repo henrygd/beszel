@@ -102,6 +102,8 @@ export interface SystemInfo {
 	pvc?: boolean
 	/** containers [totalContainers, numUnhealthyContainers] */
 	cn?: [number, number]
+	/** host needs a reboot to finish applying updates */
+	rr?: boolean
 }
 
 export interface SystemStats {

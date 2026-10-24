@@ -83,9 +83,11 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	const hasNetworkMonitors = supportsNetworkMonitors(system)
 	// Counts key the table so it refetches the list only after a new check. The last
 	// known counts stay visible while the system is offline. pu[2] counts apt packages
-	// held back by phasing, which are not in the total.
+	// held back by phasing, which are not in the total. A pending reboot also shows
+	// the card, as it usually follows installing updates (leaving none pending).
 	const pu = system.info.pu
-	const packageUpdates = pu && (pu[0] || pu[2]) ? pu.join(",") : ""
+	const rebootRequired = !!system.info.rr
+	const packageUpdates = pu && (pu[0] || pu[2] || rebootRequired) ? pu.join(",") : ""
 
 	// keep tabsRef in sync for keyboard navigation
 	const tabs = ["core", "network", "disk"]
@@ -190,6 +192,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 					<LazyPackageUpdatesTable
 						systemId={system.id}
 						counts={packageUpdates}
+						rebootRequired={rebootRequired}
 						isOnline={system.status === SystemStatus.Up}
 					/>
 				)}
@@ -360,6 +363,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 							<LazyPackageUpdatesTable
 								systemId={system.id}
 								counts={packageUpdates}
+								rebootRequired={rebootRequired}
 								isOnline={system.status === SystemStatus.Up}
 							/>
 						)}
