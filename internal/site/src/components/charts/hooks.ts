@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react"
 import { useStore } from "@nanostores/react"
 import type { ChartConfig } from "@/components/ui/chart"
-import type { ReadableAtom } from "nanostores"
+import { atom, type ReadableAtom } from "nanostores"
 import type { ChartData, SystemStats, SystemStatsRecord } from "@/types"
 import type { DataPoint } from "./area-chart"
-import { $containerFilter, $containerStackFilter, $containerStacks } from "@/lib/stores"
+import { $containerSelection, $containerStackFilter, $containerStacks } from "@/lib/stores"
 import { containerInStack } from "@/lib/container-stacks"
 
 /** Chart configurations for CPU, memory, network, and disk I/O usage charts */
@@ -134,21 +134,27 @@ export function useYAxisWidth() {
 }
 
 const emptyStackFilter: ReadonlySet<string> = new Set()
+const emptySelection: readonly string[] = []
+const noTextFilter = atom("")
 
 /**
- * Subscribes to a filter store (container filter by default) and returns filtered DataPoints for stacked container charts.
- * The container stack filter only applies when filtering by the container filter store.
+ * Returns filtered DataPoints for stacked container charts.
+ * Without a filter store, the chart follows the container selection and stack filter.
+ * With one (e.g. Proxmox guests), it follows that store's text filter instead.
  */
 export function useContainerDataPoints(
 	chartConfig: ChartConfig,
 	// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
 	dataFn: (key: string, data: Record<string, any>) => number | null,
-	filterStore: ReadableAtom<string> = $containerFilter
+	filterStore?: ReadableAtom<string>
 ) {
-	const filter = useStore(filterStore)
+	const isContainerChart = !filterStore
+	const filter = useStore(filterStore ?? noTextFilter)
+	const containerSelection = useStore($containerSelection)
 	const containerStackFilter = useStore($containerStackFilter)
 	const stacks = useStore($containerStacks)
-	const stackFilter = filterStore === $containerFilter ? containerStackFilter : emptyStackFilter
+	const selection = isContainerChart ? containerSelection : emptySelection
+	const stackFilter = isContainerChart ? containerStackFilter : emptyStackFilter
 	const { dataPoints, filteredKeys } = useMemo(() => {
 		const filterTerms = filter
 			? filter
@@ -156,13 +162,21 @@ export function useContainerDataPoints(
 					.split(" ")
 					.filter((term) => term.length > 0)
 			: []
+		const selected = new Set(selection)
 		const filtered = new Set<string>()
-		const points = Object.keys(chartConfig).map((key) => {
+		// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
+		const points: DataPoint<Record<string, any>>[] = []
+		for (const key of Object.keys(chartConfig)) {
+			// unselected containers are removed entirely so the y axis rescales to the selection
+			if (selected.size > 0 && !selected.has(key)) {
+				filtered.add(key)
+				continue
+			}
 			const isFiltered =
 				(filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))) ||
 				(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
 			if (isFiltered) filtered.add(key)
-			return {
+			points.push({
 				label: key,
 				// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
 				dataKey: (data: Record<string, any>) => dataFn(key, data),
@@ -171,15 +185,15 @@ export function useContainerDataPoints(
 				strokeOpacity: isFiltered ? 0.1 : 1,
 				activeDot: !isFiltered,
 				stackId: "a",
-			}
-		})
+			})
+		}
 		return {
 			// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
 			dataPoints: points as DataPoint<Record<string, any>>[],
 			filteredKeys: filtered,
 		}
-	}, [chartConfig, filter, stackFilter, stacks])
-	return { filter, dataPoints, filteredKeys }
+	}, [chartConfig, filter, selection, stackFilter, stacks])
+	return { dataPoints, filteredKeys }
 }
 
 // Assures consistent colors for network interfaces

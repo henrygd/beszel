@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
-import { $containerFilter, $userSettings } from "@/lib/stores"
+import { type $proxmoxFilter, $userSettings } from "@/lib/stores"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
@@ -94,7 +94,7 @@ export function ContainerNetworkChart({
 	isPodman,
 	networkConfig,
 	customData = chartData.containerData,
-	filterStore = $containerFilter,
+	filterStore,
 	title,
 	description,
 	io = "net",
@@ -106,8 +106,8 @@ export function ContainerNetworkChart({
 	networkConfig: ChartConfig
 	/** series data, defaults to container data */
 	customData?: ChartData["containerData"]
-	/** filter store, defaults to the container filter */
-	filterStore?: typeof $containerFilter
+	/** text filter store; without one, the chart follows the container selection */
+	filterStore?: typeof $proxmoxFilter
 	title?: string
 	description?: string
 	/** "net" charts bandwidth (b: [sent, recv]), "disk" charts disk I/O (d: [read, write]) */

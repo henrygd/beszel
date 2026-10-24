@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
-import { $containerFilter } from "@/lib/stores"
+import type { $proxmoxFilter } from "@/lib/stores"
 import { decimalString, toFixedFloat } from "@/lib/utils"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData } from "@/types"
@@ -64,7 +64,7 @@ export function ContainerCpuChart({
 	isPodman,
 	cpuConfig,
 	customData = chartData.containerData,
-	filterStore = $containerFilter,
+	filterStore,
 	title,
 	description,
 }: {
@@ -75,8 +75,8 @@ export function ContainerCpuChart({
 	cpuConfig: ChartConfig
 	/** series data, defaults to container data */
 	customData?: ChartData["containerData"]
-	/** filter store, defaults to the container filter */
-	filterStore?: typeof $containerFilter
+	/** text filter store; without one, the chart follows the container selection */
+	filterStore?: typeof $proxmoxFilter
 	title?: string
 	description?: string
 }) {

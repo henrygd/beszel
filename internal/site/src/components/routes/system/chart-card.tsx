@@ -1,9 +1,16 @@
 import { t } from "@lingui/core/macro"
 import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
-import { BoxesIcon, XIcon } from "lucide-react"
-import React, { type JSX, memo, useCallback, useEffect, useMemo, useState } from "react"
-import { $containerFilter, $containerStackFilter, $containerStacks, $maxValues } from "@/lib/stores"
+import { BoxesIcon, ContainerIcon, XIcon } from "lucide-react"
+import React, { type JSX, memo, useCallback, useEffect, useId, useMemo, useState } from "react"
+import { MultiSelect } from "@/components/ui/multi-select"
+import {
+	$containerSelection,
+	$containerStackFilter,
+	$containerStacks,
+	$maxValues,
+	type $proxmoxFilter,
+} from "@/lib/stores"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 import { cn } from "@/lib/utils"
 import Spinner from "../../spinner"
@@ -13,9 +20,8 @@ import { ChartAverage, ChartMax } from "../../ui/icons"
 import type { ChartConfig } from "../../ui/chart"
 import { Input } from "../../ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select"
-import { MultiSelect } from "../../network-monitors-table/monitor-dialog"
 
-export function FilterBar({ store = $containerFilter }: { store?: typeof $containerFilter }) {
+export function FilterBar({ store }: { store: typeof $proxmoxFilter }) {
 	const storeValue = useStore(store)
 	const [inputValue, setInputValue] = useState(storeValue)
 	const { t } = useLingui()
@@ -66,21 +72,53 @@ export function FilterBar({ store = $containerFilter }: { store?: typeof $contai
 	)
 }
 
+/** Container multiselect shared by all container charts */
+export function ContainerSelect({ names, className }: { names: string[]; className?: string }) {
+	const selection = useStore($containerSelection)
+	const { t } = useLingui()
+	const id = useId()
+
+	const options = useMemo(() => {
+		// keep selected containers that are missing from the current data so they can be deselected
+		return Array.from(new Set([...names, ...selection]))
+			.sort((a, b) => a.localeCompare(b))
+			.map((name) => ({ id: name, label: name }))
+	}, [names, selection])
+
+	return (
+		<MultiSelect
+			id={id}
+			options={options}
+			selectedIds={new Set(selection)}
+			onChange={(ids) => $containerSelection.set(Array.from(ids))}
+			className={cn("sm:w-44", className)}
+			contentClassName="min-w-64"
+			align="end"
+			icon={ContainerIcon}
+			selectedLabel={(count) => t`${count} of ${options.length}`}
+			placeholder={t`All containers`}
+			searchPlaceholder={t`Search containers`}
+			emptyText={<Trans>No containers found.</Trans>}
+		/>
+	)
+}
+
 /**
- * Text filter for container charts, with a stack select when the chart has containers in stacks.
+ * Container select for container charts, with a stack select when the chart has containers in stacks.
  * Only stacks with a series in the chart are offered, so removed containers don't add empty stacks.
- * Charts using another filter store (e.g. Proxmox guests) only get the text filter.
+ * Charts using their own filter store (e.g. Proxmox guests) get a text filter instead.
  */
 export function ContainerFilterBar({
 	chartConfig,
-	store = $containerFilter,
+	store,
 }: {
 	chartConfig: ChartConfig
-	store?: typeof $containerFilter
+	store?: typeof $proxmoxFilter
 }) {
 	const stackFilter = useStore($containerStackFilter)
 	const containerStacks = useStore($containerStacks)
-	const showStacks = store === $containerFilter
+	const showStacks = !store
+	const names = useMemo(() => Object.keys(chartConfig), [chartConfig])
 	const options = useMemo(() => {
 		if (!showStacks) {
 			return []
@@ -95,12 +133,16 @@ export function ContainerFilterBar({
 		return [...stacks].sort((a, b) => a.localeCompare(b)).map((stack) => ({ id: stack, label: stack }))
 	}, [chartConfig, containerStacks, stackFilter, showStacks])
 
-	if (!options.length) {
+	if (store) {
 		return (
 			<div className="relative">
 				<FilterBar store={store} />
 			</div>
 		)
+	}
+
+	if (!options.length) {
+		return <ContainerSelect names={names} />
 	}
 
 	return (
@@ -116,9 +158,7 @@ export function ContainerFilterBar({
 				searchPlaceholder={t({ message: "Search stacks", context: "Docker stack" })}
 				emptyText={<Trans context="Docker stack">No stacks found.</Trans>}
 			/>
-			<div className="relative">
-				<FilterBar store={store} />
-			</div>
+			<ContainerSelect names={names} />
 		</div>
 	)
 }

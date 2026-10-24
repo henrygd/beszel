@@ -9,7 +9,7 @@ import {
 	$allSystemsById,
 	$allSystemsByName,
 	$chartTime,
-	$containerFilter,
+	$containerSelection,
 	$containerStackFilter,
 	$containerStacks,
 	$direction,
@@ -113,7 +113,7 @@ export function useSystemData(id: string) {
 			setContainerData([])
 			setPveData([])
 			setDetails({} as SystemDetailsRecord)
-			$containerFilter.set("")
+			$containerSelection.set([])
 			$proxmoxFilter.set("")
 			$containerStackFilter.set(new Set())
 			$containerStacks.set({})
