@@ -339,8 +339,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			swapIOSum[1] += v[1]
 			swapIOCount++
 		}
-		sum.DiskTotal += stats.DiskTotal
-		sum.DiskUsed += stats.DiskUsed
+		disk := diskBytes(stats.DiskBytes, stats.DiskTotal, stats.DiskUsed)
+		sum.DiskBytes[0] += disk[0]
+		sum.DiskBytes[1] += disk[1]
 		sum.DiskPct += stats.DiskPct
 		if stats.InodesTotal > 0 {
 			sum.InodesTotal += stats.InodesTotal
@@ -461,8 +462,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 					sum.ExtraFs[key] = &system.FsStats{}
 				}
 				fs := sum.ExtraFs[key]
-				fs.DiskTotal += value.DiskTotal
-				fs.DiskUsed += value.DiskUsed
+				disk := diskBytes(value.DiskBytes, value.DiskTotal, value.DiskUsed)
+				fs.DiskBytes[0] += disk[0]
+				fs.DiskBytes[1] += disk[1]
 				if value.InodesTotal > 0 {
 					fs.InodesTotal += value.InodesTotal
 					fs.InodesUsed += value.InodesUsed
@@ -567,8 +569,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	if swapIOCount > 0 {
 		sum.SwapIO = &[2]uint64{swapIOSum[0] / swapIOCount, swapIOSum[1] / swapIOCount}
 	}
-	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
-	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
+	sum.DiskBytes[0] /= uint64(count)
+	sum.DiskBytes[1] /= uint64(count)
+	sum.DiskTotal = bytesToGigabytes(sum.DiskBytes[0])
+	sum.DiskUsed = bytesToGigabytes(sum.DiskBytes[1])
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)
 	if inodeCount > 0 {
 		sum.InodesTotal = twoDecimals(sum.InodesTotal / inodeCount)
@@ -630,8 +634,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	if sum.ExtraFs != nil {
 		for key := range sum.ExtraFs {
 			fs := sum.ExtraFs[key]
-			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
-			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
+			fs.DiskBytes[0] /= uint64(count)
+			fs.DiskBytes[1] /= uint64(count)
+			fs.DiskTotal = bytesToGigabytes(fs.DiskBytes[0])
+			fs.DiskUsed = bytesToGigabytes(fs.DiskBytes[1])
 			if inodeCount := fsInodeCounts[key]; inodeCount > 0 {
 				fs.InodesTotal = twoDecimals(fs.InodesTotal / inodeCount)
 				fs.InodesUsed = twoDecimals(fs.InodesUsed / inodeCount)
@@ -895,6 +901,15 @@ func memoryBytes(stats *system.Stats) (mem [4]uint64, swap [2]uint64, maxUsed ui
 		maxUsed = uint64(stats.MaxMem * gb)
 	}
 	return mem, swap, maxUsed
+}
+
+// diskBytes converts deprecated GB capacity fields from older records.
+// TODO: remove the GB conversion when the deprecated fields are removed.
+func diskBytes(bytes [2]uint64, total, used float64) [2]uint64 {
+	if bytes == [2]uint64{} {
+		return [2]uint64{uint64(total * gb), uint64(used * gb)}
+	}
+	return bytes
 }
 
 func bytesToGigabytes(b uint64) float64 {

@@ -43,10 +43,11 @@ type UserNotificationSettings struct {
 }
 
 type SystemAlertFsStats struct {
-	DiskTotal   float64 `json:"d"`
-	DiskUsed    float64 `json:"du"`
-	InodesTotal float64 `json:"it"`
-	InodesUsed  float64 `json:"iu"`
+	DiskBytes   [2]uint64 `json:"disk"`
+	DiskTotal   float64   `json:"d"`
+	DiskUsed    float64   `json:"du"`
+	InodesTotal float64   `json:"it"`
+	InodesUsed  float64   `json:"iu"`
 }
 
 // Values pulled from system_stats.stats that are relevant to alerts.

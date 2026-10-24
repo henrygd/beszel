@@ -37,8 +37,8 @@ type Stats struct {
 	MemZfsArc      float64             `json:"mz,omitzero" cbor:"6,keyasint,omitempty"` // Deprecated: GB, use MemBytes.
 	Swap           float64             `json:"s,omitzero" cbor:"7,keyasint,omitempty"`  // Deprecated: GB, use SwapBytes.
 	SwapUsed       float64             `json:"su,omitzero" cbor:"8,keyasint,omitempty"` // Deprecated: GB, use SwapBytes.
-	DiskTotal      float64             `json:"d" cbor:"9,keyasint"`
-	DiskUsed       float64             `json:"du" cbor:"10,keyasint"`
+	DiskTotal      float64             `json:"d" cbor:"9,keyasint"`                     // Deprecated: GiB, use DiskBytes.
+	DiskUsed       float64             `json:"du" cbor:"10,keyasint"`                   // Deprecated: GiB, use DiskBytes.
 	DiskPct        float64             `json:"dp" cbor:"11,keyasint"`
 	DiskReadPs     float64             `json:"dr,omitzero" cbor:"12,keyasint,omitzero"` // Deprecated: sent by agents < 0.13.0. Migrated to DiskIO by the hub.
 	DiskWritePs    float64             `json:"dw,omitzero" cbor:"13,keyasint,omitzero"` // Deprecated: sent by agents < 0.13.0. Migrated to DiskIO by the hub.
@@ -75,7 +75,8 @@ type Stats struct {
 	InodesTotal            float64              `json:"it,omitzero" cbor:"45,keyasint,omitzero"` // root filesystem inode total
 	InodesUsed             float64              `json:"iu,omitzero" cbor:"46,keyasint,omitzero"` // root filesystem inode used
 	// [swap in, swap out] bytes/sec. nil when the agent doesn't report it (older agent, other OS, missing kernel support); zero is a real reading.
-	SwapIO *[2]uint64 `json:"swio,omitempty" cbor:"47,keyasint,omitempty"`
+	SwapIO    *[2]uint64 `json:"swio,omitempty" cbor:"47,keyasint,omitempty"`
+	DiskBytes [2]uint64  `json:"disk,omitzero" cbor:"48,keyasint,omitzero"` // [total, used] bytes
 }
 
 // SwapUsedPct returns the percentage of swap in use, or nil if no swap is
@@ -168,8 +169,8 @@ type FsStats struct {
 	Root              bool       `json:"-"`
 	Mountpoint        string     `json:"-"`
 	Name              string     `json:"-"`
-	DiskTotal         float64    `json:"d" cbor:"0,keyasint"`
-	DiskUsed          float64    `json:"du" cbor:"1,keyasint"`
+	DiskTotal         float64    `json:"d" cbor:"0,keyasint"`                     // Deprecated: GiB, use DiskBytes.
+	DiskUsed          float64    `json:"du" cbor:"1,keyasint"`                    // Deprecated: GiB, use DiskBytes.
 	TotalRead         uint64     `json:"tr,omitzero" cbor:"9,keyasint,omitzero"`  // cumulative device read bytes
 	TotalWrite        uint64     `json:"tw,omitzero" cbor:"10,keyasint,omitzero"` // cumulative device write bytes
 	DiskReadPs        float64    `json:"r,omitzero" cbor:"2,keyasint,omitzero"`   // Deprecated: sent by agents < 0.13.0. Migrated to DiskReadBytes/DiskWriteBytes by the hub.
@@ -178,10 +179,11 @@ type FsStats struct {
 	DiskWriteBytes    uint64     `json:"wb" cbor:"7,keyasint,omitempty"`
 	MaxDiskReadBytes  uint64     `json:"rbm,omitzero" cbor:"-"`
 	MaxDiskWriteBytes uint64     `json:"wbm,omitzero" cbor:"-"`
-	DiskIoStats       [6]float64 `json:"dios,omitzero" cbor:"8,keyasint,omitzero"` // [read time %, write time %, io utilization %, r_await ms, w_await ms, weighted io %]
-	MaxDiskIoStats    [6]float64 `json:"diosm,omitzero" cbor:"-"`                  // max values for DiskIoStats
-	InodesTotal       float64    `json:"it,omitzero" cbor:"11,keyasint,omitzero"`  // inode total
-	InodesUsed        float64    `json:"iu,omitzero" cbor:"12,keyasint,omitzero"`  // inode used
+	DiskIoStats       [6]float64 `json:"dios,omitzero" cbor:"8,keyasint,omitzero"`  // [read time %, write time %, io utilization %, r_await ms, w_await ms, weighted io %]
+	MaxDiskIoStats    [6]float64 `json:"diosm,omitzero" cbor:"-"`                   // max values for DiskIoStats
+	InodesTotal       float64    `json:"it,omitzero" cbor:"11,keyasint,omitzero"`   // inode total
+	InodesUsed        float64    `json:"iu,omitzero" cbor:"12,keyasint,omitzero"`   // inode used
+	DiskBytes         [2]uint64  `json:"disk,omitzero" cbor:"13,keyasint,omitzero"` // [total, used] bytes
 }
 
 type NetIoStats struct {
