@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
-import { decimalString, formatBytes, formatCompactCount, toFixedFloat } from "@/lib/utils"
+import { decimalString, formatBytes, formatCompactCount, gbToBytes, toFixedFloat } from "@/lib/utils"
 import type { DiskCapacity, SystemStatsRecord } from "@/types"
 import { ChartCard, SelectAvgMax } from "../chart-card"
 import { Unit } from "@/lib/enums"
@@ -9,9 +9,6 @@ import type { SystemData } from "../use-system-data"
 import { useStore } from "@nanostores/react"
 import { $userSettings } from "@/lib/stores"
 import { percentContentFormatter, percentTickFormatter, toPercent, usePercentUsage } from "./usage-percent"
-
-/** Legacy records and realtime data from older agents still use GB capacity fields. */
-const gbToBytes = (gb?: number) => (gb === undefined ? undefined : gb * 1024 ** 3)
 
 const diskTotal = (stats?: DiskCapacity) => stats?.disk?.[0] ?? gbToBytes(stats?.d)
 const diskUsed = (stats?: DiskCapacity) => stats?.disk?.[1] ?? gbToBytes(stats?.du)
@@ -143,6 +140,7 @@ export function DiskUsageChart({ systemData, extraFsName }: { systemData: System
 
 	const lastStats = chartData.systemStats.at(-1)?.stats
 	const capacity = extraFsName ? lastStats?.efs?.[extraFsName] : lastStats
+	// Keep the capacity exact. Only tick and tooltip labels round for display.
 	const diskSize = diskTotal(capacity) ?? NaN
 
 	const rootName = systemData.system?.info?.rdn

@@ -333,6 +333,11 @@ export function formatTemperature(celsius: number, unit?: Unit): { value: number
 	}
 }
 
+/** Convert legacy GiB capacities from older agents and stored records to bytes.
+ * TODO: remove when the deprecated memory, swap, and disk capacity fields are removed.
+ */
+export const gbToBytes = (gb?: number) => (gb === undefined ? undefined : gb * 1024 ** 3)
+
 /**
  * Format storage or network bytes to user's preferred unit, using decimal units (1 KB = 1000 bytes).
  * Use formatMemory for memory sizes.

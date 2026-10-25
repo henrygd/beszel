@@ -14,6 +14,7 @@ const {
 	formatMicroseconds,
 	formatRelativeTime,
 	formatTimeUnit,
+	gbToBytes,
 	secondsToUptimeString,
 	supportsMonitorOptions,
 } = await import("../src/lib/utils")
@@ -196,5 +197,17 @@ describe("formatMemory", () => {
 		expect(formatMemory(16 * 1024 ** 3)).toEqual({ value: 16, unit: "GiB" })
 		expect(formatMemory(1024 ** 4)).toEqual({ value: 1, unit: "TiB" })
 		expect(formatMemory(512, true)).toEqual({ value: 512, unit: "MiB" })
+	})
+})
+
+describe("gbToBytes", () => {
+	test("preserves missing values and zero for legacy capacity fallbacks", () => {
+		expect(gbToBytes(undefined)).toBeUndefined()
+		expect(gbToBytes(0)).toBe(0)
+	})
+	test("converts GiB capacities without rounding small disks or memory", () => {
+		expect(gbToBytes(2)).toBe(2 * 1024 ** 3)
+		expect(gbToBytes(4 / 1024)).toBe(4 * 1024 ** 2)
+		expect(gbToBytes(512 / 1024 ** 3)).toBe(512)
 	})
 })

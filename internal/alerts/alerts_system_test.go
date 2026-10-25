@@ -440,7 +440,7 @@ func TestSystemAlertsOneMinDescriptor(t *testing.T) {
 			alertName: "Disk",
 			data: system.CombinedData{
 				Info:  system.Info{DiskPct: 90},
-				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 40}}},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskBytes: [2]uint64{1000000, 400000}}}},
 			},
 			want: "Usage of root averaged 90.00%",
 		},
@@ -449,7 +449,7 @@ func TestSystemAlertsOneMinDescriptor(t *testing.T) {
 			alertName: "Disk",
 			data: system.CombinedData{
 				Info:  system.Info{DiskPct: 30},
-				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 90}}},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskBytes: [2]uint64{1000000, 900000}}}},
 			},
 			want: "Usage of data averaged 90.00%",
 		},
@@ -521,7 +521,7 @@ func TestDiskAlertIgnoresExtraFsWithZeroTotal(t *testing.T) {
 		info.DiskPct = 30
 		stats.DiskPct = 30
 		stats.ExtraFs = map[string]*system.FsStats{
-			"/mnt/empty": {DiskTotal: 0, DiskUsed: 5},
+			"/mnt/empty": {DiskBytes: [2]uint64{0, 5}},
 		}
 	}
 

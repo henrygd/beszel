@@ -8,17 +8,10 @@ import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
 import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
-import { decimalString, formatMemory, toFixedFloat } from "@/lib/utils"
+import { decimalString, formatMemory, gbToBytes, toFixedFloat } from "@/lib/utils"
 import SwapSheet from "../swap-sheet"
 import type { SystemData } from "../use-system-data"
 import { percentContentFormatter, percentTickFormatter, toPercent, usePercentUsage } from "./usage-percent"
-
-/**
- * Converts deprecated GB memory values from records before 0.21.1 to bytes.
- * TODO: remove when the deprecated fields are removed. Also needed for realtime data from
- * agents < 0.21.1, which is not migrated by the hub, and for stored records (kept up to 30 days).
- */
-const gbToBytes = (gb?: number) => (gb === undefined ? undefined : gb * 1024 ** 3)
 
 const memTotal = (stats?: SystemStatsRecord["stats"]) => stats?.mem?.[0] ?? gbToBytes(stats?.m)
 const swapTotal = (stats?: SystemStatsRecord["stats"]) => stats?.swap?.[0] ?? gbToBytes(stats?.s)

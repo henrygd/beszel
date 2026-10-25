@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Preserve small root disk and extra filesystem capacities in charts and disk alerts (#2703)
+- Preserve small root disk and extra filesystem capacities in charts and disk alerts. Upgrade the hub first to display small filesystems reported by newer agents (#2703)
 
 ## 0.22.0
 
