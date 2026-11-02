@@ -3,9 +3,12 @@ import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import {
 	type ColumnFiltersState,
+	type ExpandedState,
 	flexRender,
 	getCoreRowModel,
+	getExpandedRowModel,
 	getFilteredRowModel,
+	getGroupedRowModel,
 	getPaginationRowModel,
 	getSortedRowModel,
 	type Row,
@@ -14,9 +17,15 @@ import {
 } from "@tanstack/react-table"
 import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "react"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
-import { TableFilterInput, TableSettingsMenu, useTableSettings } from "@/components/ui/data-table-settings"
+import {
+	TableFilterInput,
+	TableSettingsMenu,
+	TableSettingsSection,
+	useTableSettings,
+} from "@/components/ui/data-table-settings"
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { pb } from "@/lib/api"
+import { pb, queueUserSettings } from "@/lib/api"
 import { mergeContainerRecords } from "@/lib/containers"
 import type { ContainerRecord } from "@/types"
 import { containerChartCols } from "@/components/containers-table/containers-table-columns"
@@ -26,11 +35,13 @@ import { cn, matchesTableFilter } from "@/lib/utils"
 import { Sheet, SheetTitle, SheetHeader, SheetContent, SheetDescription } from "../ui/sheet"
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog"
 import { Button } from "@/components/ui/button"
-import { $allSystemsById } from "@/lib/stores"
-import { LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
+import { $allSystemsById, $userSettings } from "@/lib/stores"
+import { GroupIcon, LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
 import { Separator } from "../ui/separator"
+import { isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
 import { $router, Link } from "../router"
 import { listenKeys } from "nanostores"
+import { useStore } from "@nanostores/react"
 import { getPagePath } from "@nanostores/router"
 import { LogsDisplay, LogsFullscreenDialog, LogsIconButton, LogsTimestampToggle } from "@/components/logs-display"
 import { getLogTimestampDecorations } from "@/lib/logs"
@@ -50,24 +61,35 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 		onSortingChange: resetPageIndex,
 	})
 
-	// Leave out the ports column if no container has ports
+	// Leave out the ports and stack columns if no container has them
 	const hasPorts = !!data?.some((container) => container.ports)
+	const hasStack = !!data?.some((container) => container.stack)
 	const columns = useMemo(
 		() =>
 			containerChartCols.filter((col) => {
 				if (systemId && col.id === "system") return false
 				if (!hasPorts && col.id === "ports") return false
+				if (!hasStack && col.id === "stack") return false
 				return true
 			}),
-		[systemId, hasPorts]
+		[systemId, hasPorts, hasStack]
 	)
+
+	const { containerGroupByStack } = useStore($userSettings, { keys: ["containerGroupByStack"] })
+	const groupByStack = hasStack && !!containerGroupByStack
+	const [expanded, setExpanded] = useState<ExpandedState>({})
+	const setGroupByStack = (value: boolean) => {
+		$userSettings.setKey("containerGroupByStack", value)
+		queueUserSettings({ containerGroupByStack: value })
+		resetPageIndex()
+	}
 
 	useEffect(() => {
 		function fetchData(systemId?: string) {
 			return pb
 				.collection<ContainerRecord>("containers")
 				.getList(0, 2000, {
-					fields: "id,name,image,updatable,ports,cpu,memory,net,health,status,system,updated",
+					fields: "id,name,image,updatable,ports,stack,cpu,memory,net,health,status,system,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 					requestKey: `containers-${systemId ?? "all"}`,
 				})
@@ -115,6 +137,13 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 		getSortedRowModel: getSortedRowModel(),
 		getFilteredRowModel: getFilteredRowModel(),
 		getPaginationRowModel: getPaginationRowModel(),
+		getGroupedRowModel: getGroupedRowModel(),
+		getExpandedRowModel: getExpandedRowModel(),
+		// keep stacks open across data refreshes
+		autoResetExpanded: false,
+		// the stack is shown on the group row instead
+		groupedColumnMode: "remove",
+		onExpandedChange: setExpanded,
 		autoResetPageIndex: false,
 		onPaginationChange,
 		onSortingChange: tableSettings.onSortingChange,
@@ -125,6 +154,9 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			sortUndefined: "last",
 			size: 100,
 			minSize: 0,
+			// no default aggregation (shown as raw text), so group rows only fill columns that define one
+			aggregatedCell: undefined,
+			aggregationFn: undefined,
 		},
 		state: {
 			sorting: tableSettings.sorting,
@@ -132,6 +164,8 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			columnVisibility: tableSettings.columnVisibility,
 			rowSelection,
 			globalFilter,
+			grouping: groupByStack ? ["stack"] : [],
+			expanded,
 			pagination,
 		},
 		onGlobalFilterChange: (value) => {
@@ -145,6 +179,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 				$allSystemsById.get()[container.system]?.name,
 				container.id,
 				container.name,
+				container.stack,
 				ContainerHealthLabels[container.health as ContainerHealth],
 				container.status,
 				container.image,
@@ -170,7 +205,19 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 					</div>
 					<div className="flex gap-2 ms-auto w-full md:w-auto">
 						<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
-						<TableSettingsMenu table={table} />
+						<TableSettingsMenu table={table}>
+							{hasStack ? (
+								<TableSettingsSection Icon={GroupIcon} title={<Trans>Group By</Trans>}>
+									<DropdownMenuCheckboxItem
+										onSelect={(e) => e.preventDefault()}
+										checked={groupByStack}
+										onCheckedChange={(value) => setGroupByStack(!!value)}
+									>
+										{t({ message: "Stack", context: "Docker stack" })}
+									</DropdownMenuCheckboxItem>
+								</TableSettingsSection>
+							) : null}
+						</TableSettingsMenu>
 					</div>
 				</div>
 			</CardHeader>
@@ -214,7 +261,7 @@ const AllContainersTable = memo(function AllContainersTable({
 				<ContainersTableHead table={table} />
 				<TableBody>
 					{rows.length ? (
-						rows.map((row) => (
+						mapGroupedRows(rows, (row) => (
 							<ContainerTableRow key={row.id} row={row} openSheet={openSheet} visibleColumnsKey={visibleColumnsKey} />
 						))
 					) : (
@@ -450,10 +497,10 @@ const ContainerTableRow = memo(function ContainerTableRow({
 			className="cursor-pointer transition-opacity"
 			onClick={() => openSheet(row.original)}
 		>
-			{row.getVisibleCells().map((cell) => (
+			{row.getVisibleCells().map((cell, i) => (
 				<TableCell
 					key={cell.id}
-					className="py-0 ps-4.5"
+					className={cn("py-0 ps-4.5", i === 0 && isInGroup(row) && "ps-10")}
 					style={{
 						height: 54,
 						width: cell.column.getSize(),

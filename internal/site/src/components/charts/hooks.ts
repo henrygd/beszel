@@ -4,7 +4,8 @@ import type { ChartConfig } from "@/components/ui/chart"
 import type { ReadableAtom } from "nanostores"
 import type { ChartData, SystemStats, SystemStatsRecord } from "@/types"
 import type { DataPoint } from "./area-chart"
-import { $containerFilter } from "@/lib/stores"
+import { $containerFilter, $containerStackFilter, $containerStacks } from "@/lib/stores"
+import { containerInStack } from "@/lib/container-stacks"
 
 /** Chart configurations for CPU, memory, network, and disk I/O usage charts */
 export interface ContainerChartConfigs {
@@ -132,7 +133,12 @@ export function useYAxisWidth() {
 	return { yAxisWidth, updateYAxisWidth }
 }
 
-/** Subscribes to a filter store (container filter by default) and returns filtered DataPoints for stacked container charts */
+const emptyStackFilter: ReadonlySet<string> = new Set()
+
+/**
+ * Subscribes to a filter store (container filter by default) and returns filtered DataPoints for stacked container charts.
+ * The container stack filter only applies when filtering by the container filter store.
+ */
 export function useContainerDataPoints(
 	chartConfig: ChartConfig,
 	// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
@@ -140,6 +146,9 @@ export function useContainerDataPoints(
 	filterStore: ReadableAtom<string> = $containerFilter
 ) {
 	const filter = useStore(filterStore)
+	const containerStackFilter = useStore($containerStackFilter)
+	const stacks = useStore($containerStacks)
+	const stackFilter = filterStore === $containerFilter ? containerStackFilter : emptyStackFilter
 	const { dataPoints, filteredKeys } = useMemo(() => {
 		const filterTerms = filter
 			? filter
@@ -149,7 +158,9 @@ export function useContainerDataPoints(
 			: []
 		const filtered = new Set<string>()
 		const points = Object.keys(chartConfig).map((key) => {
-			const isFiltered = filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))
+			const isFiltered =
+				(filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))) ||
+				(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
 			if (isFiltered) filtered.add(key)
 			return {
 				label: key,
@@ -167,7 +178,7 @@ export function useContainerDataPoints(
 			dataPoints: points as DataPoint<Record<string, any>>[],
 			filteredKeys: filtered,
 		}
-	}, [chartConfig, filter])
+	}, [chartConfig, filter, stackFilter, stacks])
 	return { filter, dataPoints, filteredKeys }
 }
 
