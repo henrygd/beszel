@@ -38,6 +38,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { SelectFilteredRowsCheckbox } from "@/components/ui/data-table-selection"
 import { useMemo } from "react"
 import { formatBulkMonitorLine } from "@/components/network-monitors-table/monitor-dialog"
+import { MonitorAlertsButton } from "@/components/network-monitors-table/monitor-alerts-sheet"
 import { Badge } from "../ui/badge"
 import { GroupNameCell, soloGroupingValue } from "../ui/table-grouping"
 import {
@@ -76,8 +77,11 @@ export function getMonitorColumns({
 	onEdit,
 	onDelete,
 	onSetEnabled,
+	canManage = true,
 }: {
 	onEdit?: (monitor: NetworkMonitorRecord) => void
+	/** Shows the edit, pause, and delete menu. The alerts bell is shown to everyone. */
+	canManage?: boolean
 	onDelete?: (monitors: NetworkMonitorRecord[]) => void | Promise<void>
 	onSetEnabled?: (monitors: NetworkMonitorRecord[], enabled: boolean) => void | Promise<void>
 } = {}): ColumnDef<NetworkMonitorRecord>[] {
@@ -325,64 +329,69 @@ export function getMonitorColumns({
 			enableSorting: false,
 			enableHiding: false,
 			header: () => null,
-			size: 40,
+			size: 80,
 			cell: ({ row }) => {
 				const monitor = row.original
 				return (
-					<DropdownMenu>
-						<DropdownMenuTrigger asChild>
-							<Button variant="ghost" size="icon" className="size-10">
-								<span className="sr-only">
-									<Trans>Open menu</Trans>
-								</span>
-								<MoreHorizontalIcon className="w-5" />
-							</Button>
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-							<DropdownMenuItem
-								onClick={() => {
-									onEdit?.(monitor)
-								}}
-							>
-								<PenBoxIcon className="me-2.5 size-4" />
-								<Trans>Edit</Trans>
-							</DropdownMenuItem>
-							<DropdownMenuItem
-								onClick={() => {
-									onSetEnabled?.([monitor], !monitor.enabled)
-								}}
-							>
-								{monitor.enabled ? (
-									<>
-										<PauseCircleIcon className="me-2.5 size-4" />
-										<Trans>Pause</Trans>
-									</>
-								) : (
-									<>
-										<PlayCircleIcon className="me-2.5 size-4" />
-										<Trans>Resume</Trans>
-									</>
-								)}
-							</DropdownMenuItem>
-							<DropdownMenuItem
-								onClick={() => {
-									copyToClipboard(formatBulkMonitorLine(monitor))
-								}}
-							>
-								<CopyIcon className="me-2.5 size-4" />
-								<Trans>Copy bulk config</Trans>
-							</DropdownMenuItem>
-							<DropdownMenuSeparator />
-							<DropdownMenuItem
-								onClick={() => {
-									onDelete?.([monitor])
-								}}
-							>
-								<Trash2Icon className="me-2.5 size-4" />
-								<Trans>Delete</Trans>
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
+					<div className="flex justify-end items-center gap-1">
+						<MonitorAlertsButton systemId={monitor.system} />
+						{canManage && (
+							<DropdownMenu>
+								<DropdownMenuTrigger asChild>
+									<Button variant="ghost" size="icon" className="size-10">
+										<span className="sr-only">
+											<Trans>Open menu</Trans>
+										</span>
+										<MoreHorizontalIcon className="w-5" />
+									</Button>
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+									<DropdownMenuItem
+										onClick={() => {
+											onEdit?.(monitor)
+										}}
+									>
+										<PenBoxIcon className="me-2.5 size-4" />
+										<Trans>Edit</Trans>
+									</DropdownMenuItem>
+									<DropdownMenuItem
+										onClick={() => {
+											onSetEnabled?.([monitor], !monitor.enabled)
+										}}
+									>
+										{monitor.enabled ? (
+											<>
+												<PauseCircleIcon className="me-2.5 size-4" />
+												<Trans>Pause</Trans>
+											</>
+										) : (
+											<>
+												<PlayCircleIcon className="me-2.5 size-4" />
+												<Trans>Resume</Trans>
+											</>
+										)}
+									</DropdownMenuItem>
+									<DropdownMenuItem
+										onClick={() => {
+											copyToClipboard(formatBulkMonitorLine(monitor))
+										}}
+									>
+										<CopyIcon className="me-2.5 size-4" />
+										<Trans>Copy bulk config</Trans>
+									</DropdownMenuItem>
+									<DropdownMenuSeparator />
+									<DropdownMenuItem
+										onClick={() => {
+											onDelete?.([monitor])
+										}}
+									>
+										<Trash2Icon className="me-2.5 size-4" />
+										<Trans>Delete</Trans>
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						)}
+					</div>
 				)
 			},
 		},
