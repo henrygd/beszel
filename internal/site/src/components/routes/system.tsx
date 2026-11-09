@@ -49,6 +49,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 		setGrid,
 		displayMode,
 		setDisplayMode,
+		chartSync,
+		setChartSync,
 		activeTab,
 		setActiveTab,
 		mountedTabs,
@@ -380,6 +382,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 				setGrid={setGrid}
 				displayMode={displayMode}
 				setDisplayMode={setDisplayMode}
+				chartSync={chartSync}
+				setChartSync={setChartSync}
 				details={details}
 			/>
 

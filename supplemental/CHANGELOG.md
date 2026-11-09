@@ -38,6 +38,8 @@
 
 - Show chart legends without hovering (#2424)
 
+- Add a Sync hover option to the system page view menu that shows the same point in time on all charts, as a crosshair only or with tooltips (#2798)
+
 - Use the same filter, sorting and column settings across tables (#2901)
 
 - Sandbox the hub systemd unit and tighten the agent unit (#2887)

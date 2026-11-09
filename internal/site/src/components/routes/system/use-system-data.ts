@@ -8,6 +8,7 @@ import { SystemStatus } from "@/lib/enums"
 import {
 	$allSystemsById,
 	$allSystemsByName,
+	$chartSync,
 	$chartTime,
 	$containerFilter,
 	$containerStackFilter,
@@ -22,6 +23,7 @@ import {
 import { chartTimeData, listen, parseSemVer } from "@/lib/utils"
 import type {
 	ChartData,
+	ChartSync,
 	ContainerRecord,
 	ContainerStatsRecord,
 	PveGuestStats,
@@ -50,6 +52,7 @@ export function useSystemData(id: string) {
 	const systems = useStore($systems)
 	const chartTime = useStore($chartTime)
 	const maxValues = useStore($maxValues)
+	const chartSync = useStore($chartSync)
 	const [grid, _setGrid] = useState<boolean>(
 		() => $userSettings.get().grid ?? JSON.parse(localStorage.getItem("besz-grid") ?? "null") ?? true
 	)
@@ -85,6 +88,10 @@ export function useSystemData(id: string) {
 		localStorage.setItem("besz-displayMode", JSON.stringify(v))
 		$userSettings.setKey("displayMode", v)
 		queueUserSettings({ displayMode: v })
+	}, [])
+	const setChartSync = useCallback((v: ChartSync) => {
+		$userSettings.setKey("chartSync", v)
+		queueUserSettings({ chartSync: v })
 	}, [])
 	const [activeTab, setActiveTabRaw] = useState("core")
 	const [mountedTabs, setMountedTabs] = useState(() => new Set<string>(["core"]))
@@ -454,6 +461,8 @@ export function useSystemData(id: string) {
 		setGrid,
 		displayMode,
 		setDisplayMode,
+		chartSync,
+		setChartSync,
 		activeTab,
 		setActiveTab,
 		mountedTabs,

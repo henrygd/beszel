@@ -14,6 +14,7 @@ import type { ChartOptions, SystemStatsRecord } from "@/types"
 import { hasChartValues, useYAxisWidth } from "./hooks"
 import { ChartNoValues } from "./chart-no-values"
 import { isolatedDot } from "./isolated-dot"
+import { useChartSync } from "./sync"
 import type { AxisDomain } from "recharts/types/util/types"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 
@@ -89,6 +90,7 @@ export default function LineChartDefault({
 	// and predictable, and this avoids depending on a second async width-measurement pass to settle
 	const rightAxisWidth = 38
 	const { isIntersecting, ref } = useIntersectionObserver({ freeze: false })
+	const chartSync = useChartSync(isIntersecting)
 	const sourceData = customData ?? chartData.systemStats ?? []
 	const [displayData, setDisplayData] = useState(sourceData)
 	const [displayMaxToggled, setDisplayMaxToggled] = useState(maxToggled)
@@ -154,7 +156,7 @@ export default function LineChartDefault({
 		return (
 			<ChartContainer
 				ref={ref}
-				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", {
+				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", chartSync.className, {
 					"opacity-100": yAxisWidth || hideYAxis,
 					"ps-4": hideYAxis,
 				})}
@@ -165,6 +167,7 @@ export default function LineChartDefault({
 					data={displayData}
 					margin={hideYAxis ? { ...chartMargin, left: 5 } : chartMargin}
 					{...chartProps}
+					{...chartSync.syncProps}
 				>
 					<CartesianGrid vertical={false} />
 					{!hideYAxis && (
@@ -217,5 +220,5 @@ export default function LineChartDefault({
 				</LineChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, hasRightAxis, filter, hiddenKeys, Lines, XAxis])
+	}, [displayData, yAxisWidth, hasRightAxis, filter, hiddenKeys, Lines, XAxis, chartSync])
 }
