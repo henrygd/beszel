@@ -94,7 +94,7 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 				continue
 			}
 			val = data.Info.DashboardTemp
-			unit = "°C"
+			unit = celsiusUnit
 		case "LoadAvg1":
 			val = data.Info.LoadAvg[0]
 			unit = ""
@@ -431,6 +431,9 @@ func (am *AlertManager) sendSystemAlert(alert SystemAlertData) {
 	if alert.descriptor == "" {
 		alert.descriptor = alert.name
 	}
+	if alert.unit == celsiusUnit {
+		alert.val, alert.unit = am.userTemperature(alert.alertData.UserID, alert.val)
+	}
 	body := fmt.Sprintf("%s averaged %.2f%s for the previous %v %s.", alert.descriptor, alert.val, alert.unit, alert.min, minutesLabel)
 
 	if err := am.setAlertTriggered(alert.alertData, alert.triggered); err != nil {
@@ -449,4 +452,31 @@ func (am *AlertManager) sendSystemAlert(alert SystemAlertData) {
 
 func isLowAlert(name string) bool {
 	return name == "Battery"
+}
+
+const (
+	celsiusUnit    = "°C"
+	fahrenheitUnit = "°F"
+	// unitFahrenheit is Unit.Fahrenheit from the site's enums.ts. The settings
+	// form stores it as a string, older saves may hold a number.
+	unitFahrenheit = "3"
+)
+
+// userTemperature converts a Celsius value to the temperature unit the user
+// picked in their settings. Falls back to Celsius if the settings can't be read.
+func (am *AlertManager) userTemperature(userID string, celsius float64) (float64, string) {
+	record, err := am.hub.FindFirstRecordByFilter("user_settings", "user={:user}", dbx.Params{"user": userID})
+	if err != nil {
+		return celsius, celsiusUnit
+	}
+	var settings struct {
+		UnitTemp json.RawMessage `json:"unitTemp"`
+	}
+	if err := record.UnmarshalJSONField("settings", &settings); err != nil {
+		return celsius, celsiusUnit
+	}
+	if strings.Trim(string(settings.UnitTemp), `"`) == unitFahrenheit {
+		return celsius*1.8 + 32, fahrenheitUnit
+	}
+	return celsius, celsiusUnit
 }
