@@ -2,6 +2,7 @@ import type { RecordModel } from "pocketbase"
 import type { Theme } from "@/components/theme-provider"
 import type { Unit, Os, BatteryState, HourFormat, ConnectionType, ServiceStatus, ServiceSubState } from "@/lib/enums"
 import type { TagColors } from "@/lib/tags"
+import type { DefaultPage } from "@/components/router"
 
 // global window properties
 declare global {
@@ -537,6 +538,8 @@ export interface UserSettings {
 	displayMode?: "default" | "tabs"
 	/** Sync hover position across charts (#611) */
 	chartSync?: ChartSync
+	/** page opened on initial load of the root URL and after login, defaults to the systems page */
+	defaultPage?: DefaultPage
 }
 
 export type ChartSync = "off" | "crosshair" | "tooltip"
