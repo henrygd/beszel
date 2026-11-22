@@ -2,10 +2,17 @@ import { describe, expect, mock, test } from "bun:test"
 import type { Row, SortingFn } from "@tanstack/react-table"
 import type { ContainerRecord } from "../src/types"
 
+const t = (value: string | TemplateStringsArray | { message: string }) =>
+	typeof value === "string" ? value : "message" in value ? value.message : value[0]
+
 mock.module("@lingui/core/macro", () => ({
-	t: (value: string | TemplateStringsArray | { message: string }) =>
-		typeof value === "string" ? value : "message" in value ? value.message : value[0],
+	t,
 	plural: (_count: number, forms: { other: string }) => forms.other,
+}))
+// The columns import the shared table header, which uses the React macros
+mock.module("@lingui/react/macro", () => ({
+	Trans: ({ children }: { children?: unknown }) => children,
+	useLingui: () => ({ t }),
 }))
 
 const { containerChartCols } = await import("../src/components/containers-table/containers-table-columns")
