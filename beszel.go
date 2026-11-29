@@ -25,3 +25,6 @@ var MinVersionNetworkMonitors = semver.MustParse("0.20.0")
 
 // MinVersionMonitorIPVersion is the minimum agent version that honors a monitor's IP version.
 var MinVersionMonitorIPVersion = semver.MustParse("0.22.0")
+
+// MinVersionAgentConfig is the minimum agent version that supports hub-managed agent config sync.
+var MinVersionAgentConfig = semver.MustParse("0.20.0")
