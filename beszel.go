@@ -25,3 +25,8 @@ var MinVersionNetworkMonitors = semver.MustParse("0.20.0")
 
 // MinVersionMonitorIPVersion is the minimum agent version that honors a monitor's IP version.
 var MinVersionMonitorIPVersion = semver.MustParse("0.22.0")
+
+// MinVersionSpeedtests is the minimum agent version that supports speedtest sync.
+// The -0 pre-release admits 0.21.0 pre-releases such as 0.21.0-dev, which the site
+// already treats as 0.21.0.
+var MinVersionSpeedtests = semver.MustParse("0.21.0-0")
