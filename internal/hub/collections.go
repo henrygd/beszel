@@ -1,8 +1,8 @@
 package hub
 
 import (
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/hub/utils"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 type collectionRules struct {
@@ -68,11 +68,14 @@ func setCollectionAuthSettings(app core.App) error {
 	systemsWriteRule := systemsReadRule + " && @request.auth.role != \"readonly\""
 	systemScopedWriteRule := systemScopedReadRule + " && @request.auth.role != \"readonly\""
 
+	// Only admins can change which users a system is shared with.
+	systemsUpdateRule := systemsWriteRule + ` && (@request.body.users:changed = false || @request.auth.role = "admin")`
+
 	if err := applyCollectionRules(app, []string{"systems"}, collectionRules{
 		list:   &systemsReadRule,
 		view:   &systemsReadRule,
 		create: &systemsWriteRule,
-		update: &systemsWriteRule,
+		update: &systemsUpdateRule,
 		delete: &systemsWriteRule,
 	}); err != nil {
 		return err
@@ -98,11 +101,13 @@ func setCollectionAuthSettings(app core.App) error {
 		return err
 	}
 
+	// The system of an existing fingerprint cannot be changed through the API.
+	fingerprintsUpdateRule := systemScopedWriteRule + " && @request.body.system:changed = false"
 	if err := applyCollectionRules(app, []string{"fingerprints"}, collectionRules{
 		list:   &systemScopedWriteRule,
 		view:   &systemScopedWriteRule,
 		create: &systemScopedWriteRule,
-		update: &systemScopedWriteRule,
+		update: &fingerprintsUpdateRule,
 		delete: &systemScopedWriteRule,
 	}); err != nil {
 		return err
@@ -140,6 +145,27 @@ func setCollectionAuthSettings(app core.App) error {
 	if err := applyCollectionRules(app, []string{"system_details"}, collectionRules{
 		list: &systemScopedReadRule,
 		view: &systemScopedReadRule,
+	}); err != nil {
+		return err
+	}
+
+	// User settings and quiet hours belong to their user, and the user of an
+	// existing record cannot be changed through the API.
+	userOwnedRule := authenticatedRule + " && user = @request.auth.id"
+	userOwnedUpdateRule := userOwnedRule + " && @request.body.user:changed = false"
+	if err := applyCollectionRules(app, []string{"user_settings"}, collectionRules{
+		list:   &userOwnedRule,
+		create: &userOwnedRule,
+		update: &userOwnedUpdateRule,
+	}); err != nil {
+		return err
+	}
+	if err := applyCollectionRules(app, []string{"quiet_hours"}, collectionRules{
+		list:   &userOwnedRule,
+		view:   &userOwnedRule,
+		create: &userOwnedRule,
+		update: &userOwnedUpdateRule,
+		delete: &userOwnedRule,
 	}); err != nil {
 		return err
 	}
