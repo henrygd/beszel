@@ -1,5 +1,6 @@
 import { lazy } from "react"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
+import type { Os } from "@/lib/enums"
 import { cn } from "@/lib/utils"
 import { useNetworkMonitors } from "@/lib/use-network-monitors"
 
@@ -38,11 +39,11 @@ export function LazyZfsTable({ systemId }: { systemId: string }) {
 
 export const SystemdTable = lazy(() => import("../../systemd-table/systemd-table"))
 
-export function LazySystemdTable({ systemId }: { systemId: string }) {
+export function LazySystemdTable({ systemId, os }: { systemId: string; os?: Os }) {
 	const { isIntersecting, ref } = useIntersectionObserver()
 	return (
 		<div ref={ref} className={cn(isIntersecting && "contents")}>
-			{isIntersecting && <SystemdTable systemId={systemId} />}
+			{isIntersecting && <SystemdTable systemId={systemId} os={os} />}
 		</div>
 	)
 }

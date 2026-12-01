@@ -667,6 +667,13 @@ export interface SystemdServiceDetails {
 	TriggeredBy: string[]
 	Triggers: any[]
 	UnitFilePreset: string
+	/** OpenBSD rc.d services: command, user, login class, timeout, routing table and logger from rcctl get */
+	ExecStart?: string
+	User?: string
+	LoginClass?: string
+	Timeout?: string
+	Rtable?: string
+	Logger?: string
 	UnitFileState: string
 	UpheldBy: any[]
 	Upholds: any[]

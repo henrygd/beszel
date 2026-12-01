@@ -26,7 +26,7 @@ import { getLogTimestampDecorations } from "@/lib/logs"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { pb } from "@/lib/api"
-import { ServiceStatus, ServiceStatusLabels, type ServiceSubState, ServiceSubStateLabels } from "@/lib/enums"
+import { Os, ServiceStatus, ServiceStatusLabels, type ServiceSubState, ServiceSubStateLabels } from "@/lib/enums"
 import { $allSystemsById } from "@/lib/stores"
 import { cn, decimalString, formatBytes, useBrowserStorage } from "@/lib/utils"
 import type { SystemdRecord, SystemdServiceDetails } from "@/types"
@@ -51,7 +51,7 @@ async function getSystemdLogsHtml(systemId: string, serviceName: string): Promis
 		: ""
 }
 
-export default function SystemdTable({ systemId }: { systemId?: string }) {
+export default function SystemdTable({ systemId, os }: { systemId?: string; os?: Os }) {
 	const loadTime = Date.now()
 	const [data, setData] = useState<SystemdRecord[]>([])
 	const [sorting, setSorting] = useBrowserStorage<SortingState>(
@@ -193,7 +193,7 @@ export default function SystemdTable({ systemId }: { systemId?: string }) {
 				<div className="grid md:flex gap-x-5 gap-y-3 w-full items-end">
 					<div className="px-2 sm:px-1">
 						<CardTitle className="mb-2">
-							<Trans>Systemd Services</Trans>
+							{os === Os.OpenBSD ? <Trans>rc.d Services</Trans> : <Trans>Systemd Services</Trans>}
 						</CardTitle>
 						<div className="text-sm text-muted-foreground flex items-center flex-wrap">
 							<Trans>Total: {data.length}</Trans>
@@ -494,6 +494,9 @@ function SystemdSheet({
 		)
 	}
 
+	// OpenBSD rc.d services are reported with systemd property names, labels follow rc.d terms
+	const isRcd = !!details?.FragmentPath?.startsWith("/etc/rc.d/")
+
 	const capitalize = (str: string) => `${str.charAt(0).toUpperCase()}${str.slice(1).toLowerCase()}`
 
 	return (
@@ -575,21 +578,29 @@ function SystemdSheet({
 								<tbody>
 									{renderRow("name", t`Name`, service.name, true)}
 									{renderRow("description", t`Description`, details?.Description, true)}
-									{renderRow("loadState", t`Load state`, details?.LoadState, true)}
+									{isRcd && renderRow("command", t`Command`, details?.ExecStart)}
+									{!isRcd && renderRow("loadState", t`Load state`, details?.LoadState, true)}
 									{renderRow(
 										"bootState",
-										t`Boot state`,
+										isRcd ? t`Enabled` : t`Boot state`,
 										<div className="flex items-center">
 											{details?.UnitFileState}
 											{details?.UnitFilePreset && (
-												<span className="text-muted-foreground ms-1.5">(preset: {details?.UnitFilePreset})</span>
+												<span className="text-muted-foreground ms-1.5">
+													{isRcd ? `(${details.UnitFilePreset})` : `(preset: ${details.UnitFilePreset})`}
+												</span>
 											)}
 										</div>,
 										true
 									)}
-									{renderRow("unitFile", t`Unit file`, details?.FragmentPath, true)}
+									{renderRow("unitFile", isRcd ? t`rc.d script` : t`Unit file`, details?.FragmentPath, true)}
 									{renderRow("active", t`Active state`, activeStateValue, true)}
 									{renderRow("status", t`Status`, statusTextValue, true)}
+									{isRcd && renderRow("user", t`User`, details?.User)}
+									{isRcd && renderRow("loginClass", t`Login class`, details?.LoginClass)}
+									{isRcd && renderRow("timeout", t`Timeout`, details?.Timeout ? `${details.Timeout} s` : undefined)}
+									{isRcd && renderRow("rtable", t`Routing table`, details?.Rtable)}
+									{isRcd && renderRow("logger", t`Logger`, details?.Logger)}
 									{renderRow(
 										"documentation",
 										t`Documentation`,
