@@ -1,4 +1,4 @@
-//go:build !linux && testing
+//go:build !linux && !openbsd && testing
 
 package agent
 
