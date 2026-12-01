@@ -293,6 +293,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	tempCount := float64(0)
 	var fanSums map[string]uint64
 	fanCount := uint64(0)
+	extraFsCounts := make(map[string]uint64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
 
@@ -419,6 +420,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 					sum.ExtraFs[key] = &system.FsStats{}
 				}
 				fs := sum.ExtraFs[key]
+				extraFsCounts[key]++
 				fs.DiskTotal += value.DiskTotal
 				fs.DiskUsed += value.DiskUsed
 				fs.DiskReadBytes += value.DiskReadBytes
@@ -572,12 +574,13 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	if sum.ExtraFs != nil {
 		for key := range sum.ExtraFs {
 			fs := sum.ExtraFs[key]
-			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
-			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
-			fs.DiskReadBytes = fs.DiskReadBytes / uint64(count)
-			fs.DiskWriteBytes = fs.DiskWriteBytes / uint64(count)
+			fsCount := extraFsCounts[key]
+			fs.DiskTotal = twoDecimals(fs.DiskTotal / float64(fsCount))
+			fs.DiskUsed = twoDecimals(fs.DiskUsed / float64(fsCount))
+			fs.DiskReadBytes = fs.DiskReadBytes / fsCount
+			fs.DiskWriteBytes = fs.DiskWriteBytes / fsCount
 			for i := range fs.DiskIoStats {
-				fs.DiskIoStats[i] = twoDecimals(fs.DiskIoStats[i] / count)
+				fs.DiskIoStats[i] = twoDecimals(fs.DiskIoStats[i] / float64(fsCount))
 			}
 		}
 	}

@@ -385,6 +385,24 @@ func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 	assert.Equal(t, [6]float64{55.0, 65.0, 75.0, 16.0, 19.0, 23.0}, fs.MaxDiskIoStats)
 }
 
+func TestAverageSystemStatsSlice_ExtraFsMissingFromSomeRecords(t *testing.T) {
+	input := []system.Stats{
+		{Cpu: 10.0},
+		{Cpu: 20.0, ExtraFs: map[string]*system.FsStats{
+			"/mnt/usb": {DiskTotal: 1000.0, DiskUsed: 400.0, DiskReadBytes: 5000, DiskIoStats: [6]float64{10.0}},
+		}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	fs := result.ExtraFs["/mnt/usb"]
+	require.NotNil(t, fs)
+	assert.Equal(t, 1000.0, fs.DiskTotal)
+	assert.Equal(t, 400.0, fs.DiskUsed)
+	assert.Equal(t, uint64(5000), fs.DiskReadBytes)
+	assert.Equal(t, [6]float64{10.0}, fs.DiskIoStats)
+}
+
 // Tests that ExtraFs DiskIoStats peak considers current values, not just previous peaks.
 func TestAverageSystemStatsSlice_ExtraFsDiskIoStatsPeakFromCurrentValues(t *testing.T) {
 	input := []system.Stats{
