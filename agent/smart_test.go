@@ -56,8 +56,8 @@ func TestParseSmartctlScsi(t *testing.T) {
 	assertAttrValue(t, deviceData.Attributes, "ReadCorrectionAlgorithmInvocations", 346)
 	assertAttrValue(t, deviceData.Attributes, "WriteCorrectionAlgorithmInvocations", 4052)
 	assertAttrValue(t, deviceData.Attributes, "VerifyCorrectionAlgorithmInvocations", 223)
-	assertAttrValue(t, deviceData.Attributes, "ReadGigabytesProcessed", 3641)
-	assertAttrValue(t, deviceData.Attributes, "WriteGigabytesProcessed", 2124590)
+	assertAttrValue(t, deviceData.Attributes, "ReadGigabytesProcessed", 3)
+	assertAttrValue(t, deviceData.Attributes, "WriteGigabytesProcessed", 2124)
 	assertAttrValue(t, deviceData.Attributes, "VerifyGigabytesProcessed", 0)
 }
 
@@ -367,6 +367,13 @@ func TestParseSmartctlTemperatureOutOfRange(t *testing.T) {
 	}`), "")
 	assert.Equal(t, uint8(255), nvme.Temperature)
 	assertAttrValue(t, nvme.Attributes, "Temperature", 255)
+}
+
+func TestParseScsiGigabytesProcessed(t *testing.T) {
+	assert.EqualValues(t, 2124, parseScsiGigabytesProcessed("2124.590"))
+	assert.EqualValues(t, 2124, parseScsiGigabytesProcessed("2124,590"))
+	assert.EqualValues(t, 0, parseScsiGigabytesProcessed("0.000"))
+	assert.EqualValues(t, -1, parseScsiGigabytesProcessed(""))
 }
 
 func TestParseSmartctlScsiWithoutErrorCounterLog(t *testing.T) {

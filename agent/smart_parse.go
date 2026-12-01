@@ -254,12 +254,12 @@ func parseScsiGigabytesProcessed(value string) int64 {
 	if value == "" {
 		return -1
 	}
-	normalized := strings.ReplaceAll(value, ",", "")
-	parsed, err := strconv.ParseInt(normalized, 10, 64)
+	normalized := strings.ReplaceAll(value, ",", ".")
+	parsed, err := strconv.ParseFloat(normalized, 64)
 	if err != nil {
 		return -1
 	}
-	return parsed
+	return int64(parsed)
 }
 
 // nvmeAttributes maps the NVMe health log, which does not follow the ATA
