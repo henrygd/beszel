@@ -6,8 +6,17 @@ import { EthernetIcon, GpuIcon } from "@/components/ui/icons"
 import { $alerts } from "@/lib/stores"
 import type { AlertInfo, AlertRecord } from "@/types"
 import { pb } from "./api"
-import { updateFavicon } from "./utils"
+import { formatTemperature, toFixedFloat, updateFavicon } from "./utils"
 import { ThermometerIcon, BatteryMediumIcon, HourglassIcon } from "@/components/ui/icons"
+
+/** Threshold value and unit as shown to the user. Temperature thresholds are stored in Celsius and follow the temperature unit setting. */
+export function formatAlertValue(name: string, value: number): { value: number; unit: string } {
+  if (name === "Temperature") {
+    const temp = formatTemperature(value)
+    return { value: toFixedFloat(temp.value, 1), unit: temp.unit }
+  }
+  return { value, unit: alertInfo[name]?.unit ?? "" }
+}
 
 /** Alert info for each alert type */
 export const alertInfo: Record<string, AlertInfo> = {

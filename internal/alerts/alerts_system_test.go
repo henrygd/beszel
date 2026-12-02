@@ -252,3 +252,39 @@ func TestCPUStateAlertWithoutBreakdown(t *testing.T) {
 		assert.Zero(t, fixture.hub.TestMailer.TotalSend(), "No email should be sent without CPU breakdown data")
 	})
 }
+
+func TestTemperatureAlertUsesUserUnit(t *testing.T) {
+	tests := []struct {
+		name     string
+		unitTemp string
+		want     string
+	}{
+		{"celsius by default", ``, "averaged 71.00°C"},
+		{"fahrenheit from the settings form", `,"unitTemp":"3"`, "averaged 159.80°F"},
+		{"fahrenheit stored as a number", `,"unitTemp":3`, "averaged 159.80°F"},
+		{"celsius selected", `,"unitTemp":"2"`, "averaged 71.00°C"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newSystemAlertTestFixture(t, "Temperature", 1, 70)
+			defer fixture.cleanup()
+
+			alertRecord, err := fixture.hub.FindRecordById("alerts", fixture.alertID)
+			require.NoError(t, err)
+			userSettings, err := fixture.hub.FindFirstRecordByFilter("user_settings", "user={:user}", map[string]any{"user": alertRecord.GetString("user")})
+			require.NoError(t, err)
+			userSettings.Set("settings", `{"emails":["test@example.com"],"webhooks":[]`+test.unitTemp+`}`)
+			require.NoError(t, fixture.hub.Save(userSettings))
+
+			synctest.Test(t, func(t *testing.T) {
+				submitValue(fixture, t, 71, setTemperatureAlertValue)
+				waitForSystemAlert(time.Second)
+
+				require.Equal(t, 1, fixture.hub.TestMailer.TotalSend())
+				assert.Contains(t, fixture.hub.TestMailer.LastMessage().Text, test.want)
+
+				waitForSystemAlert(time.Minute)
+			})
+		})
+	}
+}

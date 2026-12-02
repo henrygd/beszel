@@ -16,7 +16,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/use-toast"
 import { alertInfo } from "@/lib/alerts"
 import { pb } from "@/lib/api"
-import { $alerts, $systems } from "@/lib/stores"
+import { Unit } from "@/lib/enums"
+import { $alerts, $systems, $userSettings } from "@/lib/stores"
 import { cn, debounceByKey } from "@/lib/utils"
 import type { AlertInfo, AlertRecord, AlertUnit, SystemRecord } from "@/types"
 
@@ -272,15 +273,22 @@ export function AlertContent({
 	const [min, setMin] = useState(alert?.min || (noDuration ? 0 : 10))
 	const { units } = alertData
 	const storedValue = alert?.value ?? (noThreshold ? 0 : (alertData.start ?? 80))
+	const { unitTemp } = useStore($userSettings, { keys: ["unitTemp"] })
+	/** Temperature thresholds are stored in Celsius but shown in the user's temperature unit */
+	// biome-ignore lint/suspicious/noDoubleEquals: settings form stores the unit as a string
+	const fahrenheit = alertKey === "Temperature" && unitTemp == Unit.Fahrenheit
 	const [unitIndex, setUnitIndex] = useState(() => (units ? getUnitIndex(units, storedValue) : 0))
 	/** Selected threshold unit, if the alert has selectable units */
 	const unit = units?.[unitIndex]
 	const factor = unit?.factor ?? 1
-	const unitLabel = unit?.unit ?? alertData.unit
-	const { min: valueMin, max: valueMax, step = 1 } = unit ?? alertData
+	const unitLabel = fahrenheit ? "°F" : (unit?.unit ?? alertData.unit)
+	// the default 1 to 99 °C range in whole degrees Fahrenheit
+	const { min: valueMin, max: valueMax, step = 1 } = fahrenheit ? { min: 34, max: 210 } : (unit ?? alertData)
 	const { min: inputMin, step: inputStep } = unit ? getInputRange(unit) : { min: valueMin, step }
 	/** Threshold value in the selected unit */
-	const [value, setValue] = useState(() => Number((storedValue / factor).toFixed(6)))
+	const [value, setValue] = useState(() =>
+		fahrenheit ? Math.round(storedValue * 1.8 + 32) : Number((storedValue / factor).toFixed(6))
+	)
 
 	const Icon = alertData.icon
 
@@ -307,7 +315,7 @@ export function AlertContent({
 		systems.length &&
 			upsertAlerts(alertKey, {
 				name: alertKey,
-				value: Number((value * valueFactor).toFixed(6)),
+				value: Number((fahrenheit ? (value - 32) / 1.8 : value * valueFactor).toFixed(6)),
 				min,
 				systems,
 			})

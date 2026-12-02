@@ -1,4 +1,4 @@
-import { $activeAlerts, alertInfo } from "@/lib/alerts"
+import { $activeAlerts, alertInfo, formatAlertValue } from "@/lib/alerts"
 import { $alerts, $allSystemsById } from "@/lib/stores"
 import { useBrowserStorage } from "@/lib/utils"
 import type { AlertRecord } from "@/types"
@@ -27,18 +27,19 @@ function AlertTriggeredDesc({ alert }: { alert: AlertRecord }) {
 	if (alert.name === "Status") {
 		return <Trans>Connection is down</Trans>
 	}
+	const shown = formatAlertValue(alert.name, alert.value)
 	if (info.invert) {
 		return (
 			<Trans>
-				Below {alert.value}
-				{info.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
+				Below {shown.value}
+				{shown.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
 			</Trans>
 		)
 	}
 	return (
 		<Trans>
-			Exceeds {alert.value}
-			{info.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
+			Exceeds {shown.value}
+			{shown.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
 		</Trans>
 	)
 }
