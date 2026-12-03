@@ -33,14 +33,14 @@ func TestCreateContainerRecordsPersistsImageUpdateAvailability(t *testing.T) {
 		UpdateAvailable bool   `db:"updatable"`
 	}
 	require.NoError(t, app.DB().Select("image", "updatable").From("containers").
-		Where(dbx.HashExp{"id": containerID}).One(&record))
+		Where(dbx.HashExp{"system": systemID, "containerId": containerID}).One(&record))
 	assert.Equal(t, image, record.Image)
 	assert.True(t, record.UpdateAvailable)
 
 	data.UpdateAvailable = false
 	require.NoError(t, createContainerRecords(app, []*container.Stats{data}, systemID))
 	require.NoError(t, app.DB().Select("image", "updatable").From("containers").
-		Where(dbx.HashExp{"id": containerID}).One(&record))
+		Where(dbx.HashExp{"system": systemID, "containerId": containerID}).One(&record))
 	assert.Equal(t, image, record.Image)
 	assert.False(t, record.UpdateAvailable)
 }

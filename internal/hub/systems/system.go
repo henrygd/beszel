@@ -599,8 +599,21 @@ func (sys *System) updateNetworkMonitorsRecords(app core.App, monitorResults map
 	return nil
 }
 
-// createContainerRecords creates container records. Record IDs are agent-supplied,
-// so an ID owned by another system is left untouched rather than taken over.
+// ContainerRecordId returns the containers record ID for a container on a system.
+// Docker IDs are scoped to a host, and the same agent can be added as more than
+// one system, so the record ID must include the system to keep rows separate.
+// The result is 12 hex characters to fit the collection's ID field.
+func ContainerRecordId(systemId, containerId string) string {
+	hash := fnv.New64a()
+	hash.Write([]byte(systemId))
+	hash.Write([]byte{0})
+	hash.Write([]byte(containerId))
+	return fmt.Sprintf("%016x", hash.Sum64())[:12]
+}
+
+// createContainerRecords creates container records. Record IDs are derived from
+// the system and container IDs, so systems never share a row. On a hash collision
+// a row owned by another system is left untouched rather than taken over.
 func createContainerRecords(app core.App, data []*container.Stats, systemId string) error {
 	if len(data) == 0 {
 		return nil
@@ -613,8 +626,9 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 	valueStrings := make([]string, 0, len(data))
 	for i, container := range data {
 		suffix := fmt.Sprintf("%d", i)
-		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
-		params["id"+suffix] = container.Id
+		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:containerId%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
+		params["id"+suffix] = ContainerRecordId(systemId, container.Id)
+		params["containerId"+suffix] = container.Id
 		params["name"+suffix] = container.Name
 		params["image"+suffix] = container.Image
 		params["ports"+suffix] = container.Ports
@@ -630,7 +644,7 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 		params["updateAvailable"+suffix] = container.UpdateAvailable
 	}
 	queryString := fmt.Sprintf(
-		"INSERT INTO containers (id, system, name, image, ports, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, image = excluded.image, ports = excluded.ports, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
+		"INSERT INTO containers (id, containerId, system, name, image, ports, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET containerId = excluded.containerId, name = excluded.name, image = excluded.image, ports = excluded.ports, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
 		strings.Join(valueStrings, ","),
 	)
 	_, err := app.DB().NewQuery(queryString).Bind(params).Execute()
