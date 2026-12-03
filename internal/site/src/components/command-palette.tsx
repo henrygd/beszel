@@ -29,9 +29,10 @@ import {
 	CommandShortcut,
 } from "@/components/ui/command"
 import { isAdmin } from "@/lib/api"
-import { $systems } from "@/lib/stores"
+import { $hasProxmox, $systems } from "@/lib/stores"
 import { getHostDisplayValue, listen } from "@/lib/utils"
 import { $router, basePath, navigate, prependBasePath } from "./router"
+import { ProxmoxIcon } from "./ui/icons"
 
 export default memo(function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
 	useEffect(() => {
@@ -46,6 +47,7 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 
 	return useMemo(() => {
 		const systems = $systems.get()
+		const hasProxmox = $hasProxmox.get()
 		const SettingsShortcut = (
 			<CommandShortcut>
 				<Trans>Settings</Trans>
@@ -111,6 +113,22 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 								<Trans>Page</Trans>
 							</CommandShortcut>
 						</CommandItem>
+						{hasProxmox && (
+							<CommandItem
+								onSelect={() => {
+									navigate(getPagePath($router, "proxmox"))
+									setOpen(false)
+								}}
+							>
+								<ProxmoxIcon className="me-2 size-4" />
+								<span>
+									<Trans>Proxmox Guests</Trans>
+								</span>
+								<CommandShortcut>
+									<Trans>Page</Trans>
+								</CommandShortcut>
+							</CommandItem>
+						)}
 						<CommandItem
 							onSelect={() => {
 								navigate(getPagePath($router, "smart"))
