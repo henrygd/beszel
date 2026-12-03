@@ -447,6 +447,15 @@ func (h *Hub) containerRequestHandler(e *core.RequestEvent, fetchFunc func(*syst
 	if err != nil || !system.HasUser(e.App, e.Auth) {
 		return e.NotFoundError("", nil)
 	}
+	// Only serve containers this system has reported, so access to one system
+	// can't be used to read containers that belong to another.
+	_, err = e.App.FindFirstRecordByFilter("containers", "system = {:system} && containerId = {:container}", dbx.Params{
+		"system":    systemID,
+		"container": containerID,
+	})
+	if err != nil {
+		return e.NotFoundError("", err)
+	}
 
 	data, err := fetchFunc(system, containerID)
 	if err != nil {
