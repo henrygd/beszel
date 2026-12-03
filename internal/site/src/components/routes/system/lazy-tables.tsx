@@ -14,6 +14,18 @@ export function LazyContainersTable({ systemId }: { systemId: string }) {
 	)
 }
 
+export const ProxmoxTable = lazy(() => import("../../proxmox-table/proxmox-table"))
+
+export function LazyProxmoxTable({ systemId }: { systemId: string }) {
+	const { isIntersecting, ref } = useIntersectionObserver({ rootMargin: "90px" })
+	return (
+		<div ref={ref} className={cn(isIntersecting && "contents")}>
+			{/* key resets the table when navigating directly between systems */}
+			{isIntersecting && <ProxmoxTable key={systemId} systemId={systemId} />}
+		</div>
+	)
+}
+
 const SmartTable = lazy(() => import("./smart-table"))
 
 export function LazySmartTable({ systemId }: { systemId: string }) {

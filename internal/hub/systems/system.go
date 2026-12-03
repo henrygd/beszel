@@ -22,6 +22,7 @@ import (
 
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/smart"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/entities/systemd"
@@ -258,7 +259,7 @@ func (sys *System) handlePaused() {
 	}
 }
 
-// createRecords updates the system record and adds system_stats and container_stats records
+// createRecords updates the system record and adds system_stats, container_stats, and related records
 func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error) {
 	sys.recordsMu.Lock()
 	defer sys.recordsMu.Unlock()
@@ -299,6 +300,14 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 			containerStatsRecord.Set("stats", data.Containers)
 			containerStatsRecord.Set("type", "1m")
 			if err := txApp.SaveNoValidate(containerStatsRecord); err != nil {
+				return err
+			}
+		}
+
+		// Proxmox guests are only reported (possibly as an empty list) after a
+		// successful poll, which the agent signals with Info.Proxmox.
+		if data.Info.Proxmox != nil {
+			if err := createProxmoxRecords(txApp, data.Proxmox, sys.Id); err != nil {
 				return err
 			}
 		}
@@ -383,6 +392,7 @@ func sanitizeNilEntries(data *system.CombinedData) {
 		return
 	}
 	data.Containers = slices.DeleteFunc(data.Containers, func(c *container.Stats) bool { return c == nil })
+	data.Proxmox = slices.DeleteFunc(data.Proxmox, func(g *proxmox.Guest) bool { return g == nil })
 	maps.DeleteFunc(data.Stats.ExtraFs, func(_ string, fs *system.FsStats) bool { return fs == nil })
 	maps.DeleteFunc(data.Stats.ZfsPools, func(_ string, p *system.ZfsPool) bool { return p == nil })
 }

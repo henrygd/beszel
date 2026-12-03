@@ -18,7 +18,7 @@ import (
 )
 
 func TestLongerRecordsPreventDuplicates(t *testing.T) {
-	for _, collection := range []string{"system_stats", "container_stats", "network_monitor_stats"} {
+	for _, collection := range []string{"system_stats", "container_stats", "network_monitor_stats", "pve_stats"} {
 		for _, tier := range []struct {
 			shorter, longer string
 			count           int
@@ -51,6 +51,8 @@ func TestLongerRecordsPreventDuplicates(t *testing.T) {
 					data["stats"] = `{"cpu":10}`
 				case "container_stats":
 					data["stats"] = `[{"name":"test","cpu":10}]`
+				case "pve_stats":
+					data["stats"] = `[{"i":100,"n":"test","c":10}]`
 				case "network_monitor_stats":
 					monitor, err := tests.CreateRecord(hub, "network_monitors", map[string]any{
 						"system": sys.Id, "target": "1.1.1.1", "protocol": "icmp",
@@ -93,7 +95,7 @@ func TestLongerRecordsPreventDuplicates(t *testing.T) {
 // just after the cutoff still belongs to the previous interval and must not be
 // averaged into the rollup. See https://github.com/henrygd/beszel/issues/2805.
 func TestLongerRecordsExcludePreviousInterval(t *testing.T) {
-	for _, collection := range []string{"system_stats", "container_stats"} {
+	for _, collection := range []string{"system_stats", "container_stats", "pve_stats"} {
 		for _, tier := range []struct {
 			shorter, longer string
 			window          time.Duration
@@ -118,8 +120,11 @@ func TestLongerRecordsExcludePreviousInterval(t *testing.T) {
 				now := time.Now().UTC()
 				shorterPeriod := tier.window / time.Duration(tier.count)
 				stats := func(cpu int) string {
-					if collection == "container_stats" {
+					switch collection {
+					case "container_stats":
 						return fmt.Sprintf(`[{"n":"test","c":%d}]`, cpu)
+					case "pve_stats":
+						return fmt.Sprintf(`[{"i":100,"n":"test","c":%d}]`, cpu)
 					}
 					return fmt.Sprintf(`{"cpu":%d}`, cpu)
 				}
@@ -171,7 +176,7 @@ func TestLongerRecordsExcludePreviousInterval(t *testing.T) {
 // drop inputs that belong to the window: 1m samples arrive on their own timer and must all
 // count, and a job that starts a couple of seconds late must still find its shorter records.
 func TestLongerRecordsKeepValidInputs(t *testing.T) {
-	for _, collection := range []string{"system_stats", "container_stats"} {
+	for _, collection := range []string{"system_stats", "container_stats", "pve_stats"} {
 		for _, tc := range []struct {
 			name, shorter, longer string
 			count                 int
@@ -205,8 +210,11 @@ func TestLongerRecordsKeepValidInputs(t *testing.T) {
 						cpu = 100
 					}
 					stats := fmt.Sprintf(`{"cpu":%d}`, cpu)
-					if collection == "container_stats" {
+					switch collection {
+					case "container_stats":
 						stats = fmt.Sprintf(`[{"n":"test","c":%d}]`, cpu)
+					case "pve_stats":
+						stats = fmt.Sprintf(`[{"i":100,"n":"test","c":%d}]`, cpu)
 					}
 					rec, err := tests.CreateRecord(hub, collection, map[string]any{"system": sys.Id, "type": tc.shorter, "stats": stats})
 					require.NoError(t, err)

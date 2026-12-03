@@ -51,7 +51,7 @@ func (t *WebSocketTransport) Request(ctx context.Context, action common.WebSocke
 		}
 
 		if agentResponse.Error != "" {
-			return errors.New(agentResponse.Error)
+			return AgentError(agentResponse.Error)
 		}
 
 		return UnmarshalResponse(agentResponse, action, dest)
