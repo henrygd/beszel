@@ -53,11 +53,19 @@ func (a *Agent) newSensorConfig() *SensorConfig {
 	sensorsTimeout, _ := utils.GetEnv("SENSORS_TIMEOUT")
 	skipGPU, _ := utils.GetEnv("SKIP_GPU")
 
+	// LXC/VM guests only see the host's sensors or synthetic ones, so skip
+	// temperatures and fans unless SYS_SENSORS points at a real sysfs tree.
+	skipGuest := sysSensors == "" && isVirtualGuest()
+	if skipGuest {
+		slog.Info("Virtual guest detected, skipping temperatures and fans")
+		skipCollection = true
+	}
+
 	config := a.newSensorConfigWithEnv(primarySensor, sysSensors, sensorsEnvVal, sensorsTimeout, skipCollection, skipGPU == "true")
 
 	// FAN_SENSORS uses the same syntax as SENSORS, matched against fan keys
 	fanSensorsEnvVal, fanSensorsSet := utils.GetEnv("FAN_SENSORS")
-	config.skipFans = fanSensorsSet && fanSensorsEnvVal == ""
+	config.skipFans = skipGuest || (fanSensorsSet && fanSensorsEnvVal == "")
 	config.fanSensors = parseSensorFilter(fanSensorsEnvVal)
 
 	return config
