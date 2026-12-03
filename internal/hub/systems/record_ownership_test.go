@@ -29,21 +29,57 @@ func newOtherSystem(t *testing.T, app core.App) string {
 	return rec.Id
 }
 
+func TestCreateContainerRecordsKeepsSameContainerIdSeparatePerSystem(t *testing.T) {
+	sys, app := newTestSystemWithHub(t)
+	other := newOtherSystem(t, app)
+
+	// The same agent added as two systems reports the same Docker IDs. The
+	// system that reports first must not claim the container for itself.
+	require.NoError(t, createContainerRecords(app, []*container.Stats{{Id: "abcdef123456", Name: "attacker"}}, sys.Id))
+	require.NoError(t, createContainerRecords(app, []*container.Stats{{Id: "abcdef123456", Name: "victim"}}, other))
+
+	type row struct {
+		Name string `db:"name"`
+	}
+	var mine, theirs row
+	require.NoError(t, app.DB().Select("name").From("containers").
+		Where(dbx.HashExp{"system": sys.Id, "containerId": "abcdef123456"}).One(&mine))
+	require.NoError(t, app.DB().Select("name").From("containers").
+		Where(dbx.HashExp{"system": other, "containerId": "abcdef123456"}).One(&theirs))
+	assert.Equal(t, "attacker", mine.Name)
+	assert.Equal(t, "victim", theirs.Name)
+}
+
 func TestCreateContainerRecordsDoesNotTakeOverOtherSystemsRecord(t *testing.T) {
 	sys, app := newTestSystemWithHub(t)
 	other := newOtherSystem(t, app)
 
-	require.NoError(t, createContainerRecords(app, []*container.Stats{{Id: "shared-id", Name: "victim"}}, other))
-	require.NoError(t, createContainerRecords(app, []*container.Stats{{Id: "shared-id", Name: "attacker"}}, sys.Id))
+	// Plant a record owned by another system at the ID this system would compute.
+	id := ContainerRecordId(sys.Id, "abcdef123456")
+	_, err := app.DB().Insert("containers", dbx.Params{
+		"id": id, "containerId": "0123456789ab", "system": other, "name": "victim", "updated": 1,
+	}).Execute()
+	require.NoError(t, err)
+
+	require.NoError(t, createContainerRecords(app, []*container.Stats{{Id: "abcdef123456", Name: "attacker"}}, sys.Id))
 
 	var rec struct {
-		System string `db:"system"`
-		Name   string `db:"name"`
+		System      string `db:"system"`
+		ContainerId string `db:"containerId"`
+		Name        string `db:"name"`
 	}
-	require.NoError(t, app.DB().Select("system", "name").From("containers").
-		Where(dbx.HashExp{"id": "shared-id"}).One(&rec))
+	require.NoError(t, app.DB().Select("system", "containerId", "name").From("containers").
+		Where(dbx.HashExp{"id": id}).One(&rec))
 	assert.Equal(t, other, rec.System)
+	assert.Equal(t, "0123456789ab", rec.ContainerId)
 	assert.Equal(t, "victim", rec.Name)
+}
+
+func TestContainerRecordIdFitsCollectionIdField(t *testing.T) {
+	id := ContainerRecordId("abcdefghijklmno", "abcdef123456")
+	assert.Regexp(t, `^[a-f0-9]{12}$`, id)
+	assert.Equal(t, id, ContainerRecordId("abcdefghijklmno", "abcdef123456"))
+	assert.NotEqual(t, id, ContainerRecordId("abcdefghijklmnp", "abcdef123456"))
 }
 
 func TestCreateSystemdStatsRecordsDoesNotTakeOverOtherSystemsRecord(t *testing.T) {

@@ -22,6 +22,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	pbTests "ganigeorgiev.com/pocketbase/pocketbase/tests"
+	"github.com/henrygd/beszel/internal/hub/systems"
 	"github.com/henrygd/beszel/internal/migrations"
 	"github.com/stretchr/testify/require"
 )
@@ -123,6 +124,29 @@ func TestApiRoutesAuthentication(t *testing.T) {
 		"host":  "127.0.0.1",
 	})
 	require.NoError(t, err, "Failed to create test system")
+
+	// System that user has no access to, used to check container ownership
+	otherSystem, err := beszelTests.CreateRecord(hub, "systems", map[string]any{
+		"name":  "other-system",
+		"users": []string{user2.Id},
+		"host":  "127.0.0.2",
+	})
+	require.NoError(t, err, "Failed to create other system")
+
+	// Containers reported by each system
+	for _, c := range []struct{ system, containerId string }{
+		{system.Id, "0123456789ab"},
+		{system.Id, "abababababab"},
+		{otherSystem.Id, "fedcba987654"},
+	} {
+		_, err := hub.DB().Insert("containers", dbx.Params{
+			"id":          systems.ContainerRecordId(c.system, c.containerId),
+			"containerId": c.containerId,
+			"system":      c.system,
+			"updated":     1,
+		}).Execute()
+		require.NoError(t, err, "Failed to create container record")
+	}
 
 	testAppFactory := func(t testing.TB) *pbTests.TestApp {
 		return hub.TestApp
@@ -541,6 +565,28 @@ func TestApiRoutesAuthentication(t *testing.T) {
 			},
 			ExpectedStatus:  500,
 			ExpectedContent: []string{"Something went wrong while processing your request."},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "GET /containers/logs - container from another system should fail",
+			Method: http.MethodGet,
+			URL:    "/api/beszel/containers/logs?system=" + system.Id + "&container=fedcba987654",
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"The requested resource wasn't found."},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "GET /containers/info - container not reported by system should fail",
+			Method: http.MethodGet,
+			URL:    "/api/beszel/containers/info?system=" + system.Id + "&container=111111111111",
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"The requested resource wasn't found."},
 			TestAppFactory:  testAppFactory,
 		},
 		{
