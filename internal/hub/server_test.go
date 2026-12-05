@@ -79,3 +79,11 @@ func TestGetPublicAppInfoAutoLogin(t *testing.T) {
 		})
 	}
 }
+
+// A malformed APP_URL must not panic when building the public app info.
+func TestGetPublicAppInfoInvalidAppURL(t *testing.T) {
+	assert.NotPanics(t, func() {
+		info := getPublicAppInfo(&Hub{appURL: "http://[::1"})
+		assert.Equal(t, "/", info.BASE_PATH)
+	})
+}
