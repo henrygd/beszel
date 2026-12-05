@@ -20,6 +20,7 @@ var (
 	sysfsPath       = "/sys/fs/btrfs"
 	mountsPath      = "/proc/self/mounts"
 	mountinfoPath   = "/proc/self/mountinfo"
+	scrubStatusDir  = "/var/lib/btrfs"
 	mountUUID       = MountID
 	deviceSize      = ioctlDeviceSize
 	deviceInfo      = ioctlDeviceInfo
@@ -161,7 +162,45 @@ func readFilesystem(dir string, mounts map[string]string) (Filesystem, error) {
 	if fs.Name == "" {
 		fs.Name = filepath.Base(dir)
 	}
+	fs.Scrub = readScrub(filepath.Join(scrubStatusDir, "scrub.status."+fs.UUID))
 	return fs, nil
+}
+
+// readScrub reads the record btrfs-progs keeps of a filesystem's last scrub:
+// a version line, then one line per device of "fsid:devid|key:value|...".
+// As in `btrfs scrub status`, the scrub is canceled if any device's was and
+// finished only once every device's is. Anything else is running or was
+// interrupted, which the file alone cannot tell apart.
+func readScrub(path string) Scrub {
+	header, records, _ := strings.Cut(utils.ReadStringFile(path), "\n")
+	if header != "scrub status:1" || records == "" {
+		return Scrub{}
+	}
+	finished, canceled := true, false
+	var errs uint64
+	for line := range strings.Lines(records) {
+		_, stats, _ := strings.Cut(strings.TrimSpace(line), "|")
+		var done bool
+		for field := range strings.SplitSeq(stats, "|") {
+			key, value, _ := strings.Cut(field, ":")
+			switch key {
+			case "read_errors", "csum_errors", "verify_errors", "super_errors":
+				errs += parseUint(value)
+			case "canceled":
+				canceled = canceled || parseUint(value) > 0
+			case "finished":
+				done = parseUint(value) > 0
+			}
+		}
+		finished = finished && done
+	}
+	switch {
+	case canceled:
+		return Scrub{State: "CANCELED", Errors: errs}
+	case finished:
+		return Scrub{State: "FINISHED", Errors: errs}
+	}
+	return Scrub{}
 }
 
 // readDevicesIoctl determines member devices, capacity and health through the

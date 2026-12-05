@@ -3,6 +3,7 @@
 package btrfs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -291,6 +292,33 @@ func TestFilesystemWithoutDevinfo(t *testing.T) {
 	fs, err = readFilesystem(t.TempDir(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, "UNKNOWN", fs.Health)
+}
+
+func TestReadScrub(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scrub.status.3f34015f-21ae-4fe7-a59c-6dbd1d1374d0")
+	record := func(devid string, readErrs, csumErrs, superErrs, canceled, finished int) string {
+		return fmt.Sprintf("3f34015f-21ae-4fe7-a59c-6dbd1d1374d0:%s|data_extents_scrubbed:5|tree_extents_scrubbed:2|data_bytes_scrubbed:4096|tree_bytes_scrubbed:1024|read_errors:%d|csum_errors:%d|verify_errors:1|no_csum:7|csum_discards:0|super_errors:%d|malloc_errors:9|uncorrectable_errors:4|corrected_errors:3|last_physical:0|t_start:1793467840|t_resumed:0|duration:21755|canceled:%d|finished:%d\n",
+			devid, readErrs, csumErrs, superErrs, canceled, finished)
+	}
+	write := func(content string) {
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+
+	assert.Equal(t, Scrub{}, readScrub(path), "no record")
+
+	// Errors are counted like `btrfs scrub status`: read, csum, verify and super, across devices.
+	write("scrub status:1\n" + record("1", 0, 0, 0, 0, 1) + record("2", 2, 3, 1, 0, 1))
+	assert.Equal(t, Scrub{State: "FINISHED", Errors: 8}, readScrub(path))
+
+	write("scrub status:1\n" + record("1", 0, 0, 0, 0, 1) + record("2", 0, 0, 0, 1, 0))
+	assert.Equal(t, Scrub{State: "CANCELED", Errors: 2}, readScrub(path))
+
+	// Running or interrupted on one device.
+	write("scrub status:1\n" + record("1", 0, 0, 0, 0, 1) + record("2", 0, 0, 0, 0, 0))
+	assert.Equal(t, Scrub{}, readScrub(path))
+
+	write("scrub status:2\n" + record("1", 0, 0, 0, 0, 1))
+	assert.Equal(t, Scrub{}, readScrub(path), "unknown file version")
 }
 
 func TestLocalBtrfsUsage(t *testing.T) {
