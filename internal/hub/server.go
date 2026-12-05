@@ -58,9 +58,12 @@ func isAppRoute(urlPath, basePath string) bool {
 }
 
 func getPublicAppInfo(hub *Hub) PublicAppInfo {
-	parsedURL, _ := url.Parse(hub.appURL)
+	basePath := "/"
+	if parsedURL, err := url.Parse(hub.appURL); err == nil {
+		basePath = strings.TrimSuffix(parsedURL.Path, "/") + "/"
+	}
 	info := PublicAppInfo{
-		BASE_PATH:   strings.TrimSuffix(parsedURL.Path, "/") + "/",
+		BASE_PATH:   basePath,
 		HUB_VERSION: beszel.Version,
 		HUB_URL:     hub.appURL,
 	}
