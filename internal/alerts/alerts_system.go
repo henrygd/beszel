@@ -72,7 +72,7 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 		case "Disk":
 			maxUsedPct := data.Info.DiskPct
 			for _, fs := range data.Stats.ExtraFs {
-				if fs == nil {
+				if fs == nil || fs.DiskTotal <= 0 {
 					continue
 				}
 				usedPct := fs.DiskUsed / fs.DiskTotal * 100
