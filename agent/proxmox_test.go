@@ -150,6 +150,20 @@ func TestNewProxmoxManagerEnv(t *testing.T) {
 	})
 }
 
+func TestProxmoxDefaultInsecureTLS(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"":                        true,
+		"https://localhost:8006":  true,
+		"127.0.0.1:8006":          true,
+		"https://[::1]:8006":      true,
+		"https://pve.example.com": false,
+		"192.168.1.10:8006":       false,
+		"ftp://pve":               false,
+	} {
+		assert.Equal(t, want, proxmoxDefaultInsecureTLS(raw), raw)
+	}
+}
+
 func TestProxmoxGetGuests(t *testing.T) {
 	fake := &fakeProxmox{}
 	fake.setResources(nodeResource + "," +

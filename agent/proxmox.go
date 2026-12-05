@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"slices"
@@ -99,7 +100,7 @@ func newProxmoxManager() *proxmoxManager {
 		return nil
 	}
 	rawURL, _ := utils.GetEnv("PROXMOX_URL")
-	insecureTLS := true
+	insecureTLS := proxmoxDefaultInsecureTLS(rawURL)
 	if val, ok := utils.GetEnv("PROXMOX_INSECURE_TLS"); ok {
 		insecureTLS = !strings.EqualFold(strings.TrimSpace(val), "false")
 	}
@@ -110,6 +111,27 @@ func newProxmoxManager() *proxmoxManager {
 	}
 	node, _ := utils.GetEnv("PROXMOX_NODE")
 	return newProxmoxManagerWithClient(client, strings.TrimSpace(node))
+}
+
+// proxmoxDefaultInsecureTLS skips certificate verification by default only for
+// the local Proxmox API (self-signed cert on localhost). Remote hosts are
+// verified unless PROXMOX_INSECURE_TLS=true is set, so the API token is not sent
+// to an unauthenticated server.
+func proxmoxDefaultInsecureTLS(rawURL string) bool {
+	normalized, err := pve.NormalizeURL(rawURL)
+	if err != nil {
+		return false
+	}
+	u, err := url.Parse(normalized)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func newProxmoxManagerWithClient(client *pve.Client, node string) *proxmoxManager {
