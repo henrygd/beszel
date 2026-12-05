@@ -90,10 +90,15 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			}
 			val = maxUsedPct
 		case "Temperature":
-			if data.Info.DashboardTemp < 1 {
+			// DashboardTemp may be a single PRIMARY_SENSOR or leave out GPU
+			// temperatures, so check every sensor like the averaged path below.
+			val = data.Info.DashboardTemp
+			for _, temp := range data.Stats.Temperatures {
+				val = max(val, temp)
+			}
+			if val < 1 {
 				continue
 			}
-			val = data.Info.DashboardTemp
 			unit = "°C"
 		case "LoadAvg1":
 			val = data.Info.LoadAvg[0]
