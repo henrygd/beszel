@@ -14,6 +14,13 @@ type Filesystem struct {
 	NRead    uint64 // cumulative bytes read across member devices
 	NWrite   uint64 // cumulative bytes written across member devices
 	Devices  []Device
+	Scrub    Scrub
+}
+
+// Scrub is the last scrub btrfs-progs recorded in /var/lib/btrfs.
+type Scrub struct {
+	State  string // FINISHED or CANCELED, empty when there is no record or the scrub has not ended
+	Errors uint64 // read, csum, verify and super errors, as `btrfs scrub status` counts them
 }
 
 // Device is one member device (devinfo/<devid>) with its error counters.
