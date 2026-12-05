@@ -346,3 +346,28 @@ func TestSystemAlertsOneMinDescriptor(t *testing.T) {
 		})
 	}
 }
+
+// An extra filesystem that reports a total size of 0 must not produce an
+// +Inf usage percentage and trigger the Disk alert.
+func TestDiskAlertIgnoresExtraFsWithZeroTotal(t *testing.T) {
+	fixture := newSystemAlertTestFixture(t, "Disk", 1, 80)
+	defer fixture.cleanup()
+
+	setValue := func(info *system.Info, stats *system.Stats, _ bool) {
+		info.DiskPct = 30
+		stats.DiskPct = 30
+		stats.ExtraFs = map[string]*system.FsStats{
+			"/mnt/empty": {DiskTotal: 0, DiskUsed: 5},
+		}
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		submitValue(fixture, t, true, setValue)
+		waitForSystemAlert(time.Second)
+
+		fixture.assertTriggered(t, false, "Alert should not be triggered by an extra filesystem with zero total")
+		assert.Equal(t, 0, fixture.hub.TestMailer.TotalSend(), "No email should have been sent")
+
+		waitForSystemAlert(time.Minute)
+	})
+}
