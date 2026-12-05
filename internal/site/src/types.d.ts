@@ -8,6 +8,7 @@ declare global {
 		HUB_VERSION: string
 		HUB_URL: string
 		OAUTH_DISABLE_POPUP: boolean
+		AUTO_LOGIN?: boolean
 	}
 }
 
@@ -36,6 +37,10 @@ export interface SystemRecord extends RecordModel {
 export interface WiFi {
 	s?: string
 	r?: number
+	/** access point; r is the average RSSI of associated clients */
+	a?: boolean
+	/** connection profile name (Windows), only sent when it differs from the SSID */
+	p?: string
 }
 
 export interface SystemInfo {
@@ -91,6 +96,10 @@ export interface SystemInfo {
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
 	pu?: [number, number?]
+	/** proxmox guests [total, running], missing if the last poll failed (use pvc to check if configured) */
+	pve?: [number, number]
+	/** proxmox monitoring is configured on the agent */
+	pvc?: boolean
 }
 
 export interface SystemStats {
@@ -312,6 +321,62 @@ interface ContainerStats {
 	nr?: number
 	/** bandwidth bytes [sent, recv] */
 	b?: [number, number]
+	/** disk io bytes [read, write] (proxmox guests) */
+	d?: [number, number]
+}
+
+/** Proxmox VE guest sample stored in pve_stats */
+export interface PveGuestStats {
+	/** vmid */
+	i: number
+	/** name */
+	n: string
+	/** cpu percent of host */
+	c: number
+	/** memory used (mb) */
+	m: number
+	/** network bytes per second [sent, recv] */
+	b?: [number, number]
+	/** disk bytes per second [read, write] */
+	d?: [number, number]
+}
+
+export interface PveStatsRecord extends RecordModel {
+	system: string
+	stats: PveGuestStats[]
+	created: string | number
+}
+
+/** Latest snapshot of a Proxmox VE guest (pve_guests) */
+export interface PveGuestRecord extends RecordModel {
+	id: string
+	system: string
+	vmid: number
+	name: string
+	type: "qemu" | "lxc"
+	/** running, stopped, paused, suspended, unknown */
+	status: string
+	/** cpu percent of host */
+	cpu: number
+	/** vcpus */
+	maxcpu: number
+	/** memory bytes */
+	mem: number
+	maxmem: number
+	/** disk bytes used (always 0 for qemu) */
+	disk: number
+	maxdisk: number
+	/** bytes per second */
+	netSent: number
+	netRecv: number
+	diskRead: number
+	diskWrite: number
+	/** seconds */
+	uptime: number
+	/** semicolon separated */
+	tags: string
+	hastate: string
+	updated: number
 }
 
 export interface SystemStatsRecord extends RecordModel {
@@ -690,6 +755,10 @@ export interface NetworkMonitorRecord {
 	server: string
 	/** Skip TLS certificate verification for HTTPS targets. */
 	skipTlsVerify: boolean
+	/** Address family the agent probes over: 0 (auto), 4 (IPv4), or 6 (IPv6). */
+	ipVersion: 0 | 4 | 6
+	/** Accepted HTTP status codes and ranges, such as "200-299,401". Empty means any status below 400. */
+	statusCodes: string
 	res: number
 	resMin1h: number
 	resMax1h: number
