@@ -15,7 +15,7 @@ require (
 	github.com/mdlayher/genetlink v1.4.0
 	github.com/mdlayher/netlink v1.11.2
 	github.com/mdlayher/wifi v0.10.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/nicholas-fedor/shoutrrr v0.23.0
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/safchain/ethtool v0.7.0
