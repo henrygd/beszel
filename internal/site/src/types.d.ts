@@ -8,6 +8,7 @@ declare global {
 		HUB_VERSION: string
 		HUB_URL: string
 		OAUTH_DISABLE_POPUP: boolean
+		OIDC_DISABLE_REDIRECT?: boolean
 		AUTO_LOGIN?: boolean
 	}
 }
