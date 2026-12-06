@@ -3,8 +3,8 @@ module github.com/henrygd/beszel
 go 1.27.3
 
 require (
-	ganigeorgiev.com/pocketbase/dbx v1.13.0
-	ganigeorgiev.com/pocketbase/pocketbase v0.42.2
+	ganigeorgiev.com/pocketbase/dbx v1.14.0
+	ganigeorgiev.com/pocketbase/pocketbase v0.43.0
 	github.com/blang/semver v3.5.1+incompatible
 	github.com/coreos/go-systemd/v22 v22.7.0
 	github.com/distribution/reference v0.6.0
@@ -26,7 +26,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/crypto v0.59.0
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.63.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.50.0
 	gopkg.in/yaml.v3 v3.0.1
