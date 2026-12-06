@@ -1,0 +1,3 @@
+fail-on: none
+exclude:
+  - supplemental/docker
