@@ -58,6 +58,12 @@ func TestIsAppRoute(t *testing.T) {
 	}
 }
 
+func TestGetPublicAppInfoOIDCDisableRedirect(t *testing.T) {
+	t.Setenv("BESZEL_HUB_OIDC_DISABLE_REDIRECT", "true")
+	info := getPublicAppInfo(&Hub{appURL: "http://localhost:8090"})
+	assert.True(t, info.OIDC_DISABLE_REDIRECT)
+}
+
 func TestGetPublicAppInfoAutoLogin(t *testing.T) {
 	tests := []struct {
 		name          string
