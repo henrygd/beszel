@@ -376,6 +376,22 @@ configure_openwrt_account() (
   fi
 )
 
+# OpenWrt has no systemd to open up unprivileged ping sockets, and its ping
+# binary is not setuid, so the beszel user cannot send ICMP pings unless
+# net.ipv4.ping_group_range covers the beszel group. Allow that group only,
+# as worked out in #2415 and confirmed by the reporter there.
+configure_openwrt_ping_group_range() {
+  account_gid=$(awk -F: '$1 == "beszel" { print $3 }' /etc/group)
+  [ -n "$account_gid" ] || fail "The beszel group was not created."
+  mkdir -p /etc/sysctl.d
+  printf 'net.ipv4.ping_group_range = %s %s\n' "$account_gid" "$account_gid" > /etc/sysctl.d/99-beszel-ping.conf ||
+    fail "Could not write /etc/sysctl.d/99-beszel-ping.conf."
+  # Apply the setting now so it takes effect without a reboot. The agent
+  # picks its ping method at startup, and the service is started afterwards.
+  sysctl -p /etc/sysctl.d/99-beszel-ping.conf >/dev/null 2>&1 ||
+    warn "Could not apply net.ipv4.ping_group_range immediately; it will take effect after a reboot."
+}
+
 remove_openwrt_account() {
   if command -v userdel >/dev/null 2>&1; then
     userdel beszel || fail "Could not remove the beszel user."
@@ -700,6 +716,9 @@ if [ "$UNINSTALL" = true ]; then
     echo "Removing the OpenWRT service files..."
     rm -f /etc/init.d/beszel-agent
 
+    # Remove the sysctl file that allowed the beszel group to send ICMP pings
+    rm -f /etc/sysctl.d/99-beszel-ping.conf
+
     # Remove the update service if it exists
     echo "Removing the daily update service..."
     # Remove legacy beszel account based crontab file
@@ -866,6 +885,7 @@ if is_alpine; then
   
 elif is_openwrt; then
   configure_openwrt_account
+  configure_openwrt_ping_group_range
 
 elif is_freebsd; then
   if is_opnsense || is_pfsense; then
