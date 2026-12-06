@@ -79,3 +79,26 @@ func TestGetPublicAppInfoAutoLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestGetPublicAppInfoNoChinaMirrors(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{"unset", "", false},
+		{"true", "true", true},
+		{"TRUE", "TRUE", true},
+		{"1", "1", true},
+		{"false", "false", false},
+		{"0", "0", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// prefixed vars take precedence, so an empty value overrides any ambient env
+			t.Setenv("BESZEL_HUB_NO_CHINA_MIRRORS", tt.value)
+			info := getPublicAppInfo(&Hub{appURL: "http://localhost:8090"})
+			assert.Equal(t, tt.want, info.NO_CHINA_MIRRORS)
+		})
+	}
+}
