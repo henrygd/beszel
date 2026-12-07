@@ -118,8 +118,9 @@ func TestCalculateSwapUsage(t *testing.T) {
 }
 
 func TestUpdateMemoryStatsSwapPercentage(t *testing.T) {
-	original := memoryVirtualMemory
-	t.Cleanup(func() { memoryVirtualMemory = original })
+	original, originalOS := memoryVirtualMemory, memoryGOOS
+	t.Cleanup(func() { memoryVirtualMemory, memoryGOOS = original, originalOS })
+	memoryGOOS = "linux"
 	for _, tt := range []struct {
 		name        string
 		total, free uint64

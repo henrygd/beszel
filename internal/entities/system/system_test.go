@@ -75,13 +75,15 @@ func TestStatsDiskIOTotalAndFansTransport(t *testing.T) {
 	assert.Equal(t, stats.Fans, decoded.Fans)
 }
 
-func TestInfoSwapAndPackageUpdatesTransport(t *testing.T) {
+func TestInfoSwapTransport(t *testing.T) {
 	signal := -55.0
 	info := Info{
-		SwapPct:        42.5,
-		PackageUpdates: []uint16{12, 3},
-		WiFi:           map[string]WiFi{"wlan0": {SSID: "home", Signal: &signal}},
-		SystemdLogs:    true,
+		SwapPct:           42.5,
+		PackageUpdates:    []uint16{12, 3},
+		WiFi:              map[string]WiFi{"wlan0": {SSID: "home", Signal: &signal}},
+		SystemdLogs:       true,
+		Proxmox:           []uint16{3, 2},
+		ProxmoxConfigured: true,
 	}
 
 	data, err := cbor.Marshal(info)
@@ -92,7 +94,7 @@ func TestInfoSwapAndPackageUpdatesTransport(t *testing.T) {
 	require.NoError(t, cbor.Unmarshal(payload[25], &updates))
 	assert.Equal(t, info.PackageUpdates, updates)
 	var swap float64
-	require.NoError(t, cbor.Unmarshal(payload[28], &swap))
+	require.NoError(t, cbor.Unmarshal(payload[30], &swap))
 	assert.Equal(t, info.SwapPct, swap)
 	var wifi map[string]WiFi
 	require.NoError(t, cbor.Unmarshal(payload[26], &wifi))
@@ -107,14 +109,21 @@ func TestInfoSwapAndPackageUpdatesTransport(t *testing.T) {
 	assert.Equal(t, info.SwapPct, decoded.SwapPct)
 	assert.Equal(t, info.WiFi, decoded.WiFi)
 	assert.True(t, decoded.SystemdLogs)
+	assert.Equal(t, info.Proxmox, decoded.Proxmox)
+	assert.True(t, decoded.ProxmoxConfigured)
 
-	legacyData, err := cbor.Marshal(map[uint64]any{25: info.PackageUpdates, 26: info.WiFi, 27: true})
+	legacyData, err := cbor.Marshal(map[uint64]any{
+		25: info.PackageUpdates, 26: info.WiFi, 27: true,
+		28: info.Proxmox, 29: true,
+	})
 	require.NoError(t, err)
 	var legacy Info
 	require.NoError(t, cbor.Unmarshal(legacyData, &legacy))
 	assert.Equal(t, info.PackageUpdates, legacy.PackageUpdates)
 	assert.Equal(t, info.WiFi, legacy.WiFi)
 	assert.True(t, legacy.SystemdLogs)
+	assert.Equal(t, info.Proxmox, legacy.Proxmox)
+	assert.True(t, legacy.ProxmoxConfigured)
 	assert.Zero(t, legacy.SwapPct)
 }
 
@@ -190,9 +199,74 @@ func TestSwapJSONTransport(t *testing.T) {
 }
 
 func TestStatsBatteryNumericArrayUnmarshal(t *testing.T) {
-	var stats Stats
-	require.NoError(t, json.Unmarshal([]byte(`{"bat":[50,4]}`), &stats))
-	assert.Equal(t, Battery{50, 4}, stats.Battery)
+	for name, unmarshal := range map[string]func([]byte, any) error{
+		"json_v1": json.Unmarshal,
+		"json_v2": func(data []byte, val any) error { return jsonv2.Unmarshal(data, val) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stats Stats
+			require.NoError(t, unmarshal([]byte(`{"bat":[50,4]}`), &stats))
+			assert.Equal(t, Battery{50, 4}, stats.Battery)
+
+			var info Info
+			require.NoError(t, unmarshal([]byte(`{"bat":[59,5],"jl":true}`), &info))
+			assert.True(t, info.SystemdLogs)
+			assert.Equal(t, Battery{59, 5}, info.Battery)
+
+			var bat Battery
+			require.NoError(t, unmarshal([]byte(`[100,2]`), &bat))
+			assert.Equal(t, Battery{100, 2}, bat)
+
+			var nullBat Battery
+			require.NoError(t, unmarshal([]byte(`null`), &nullBat))
+			assert.Equal(t, Battery{0, 0}, nullBat)
+		})
+	}
+}
+
+// PocketBase decodes record JSON fields with encoding/json/v2, which rejects
+// numeric arrays for byte slices unless the type unmarshals them itself.
+func TestStatsCpuCoresNumericArrayUnmarshal(t *testing.T) {
+	for name, unmarshal := range map[string]func([]byte, any) error{
+		"json_v1": json.Unmarshal,
+		"json_v2": func(data []byte, val any) error { return jsonv2.Unmarshal(data, val) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stats Stats
+			require.NoError(t, unmarshal([]byte(`{"cpu":12.5,"cpus":[2,3,100,255],"t":{"cpu":40}}`), &stats))
+			assert.Equal(t, Uint8Slice{2, 3, 100, 255}, stats.CpuCoresUsage)
+			assert.Equal(t, 12.5, stats.Cpu)
+			assert.Equal(t, map[string]float64{"cpu": 40}, stats.Temperatures)
+
+			var empty Uint8Slice
+			require.NoError(t, unmarshal([]byte(`[]`), &empty))
+			assert.Equal(t, Uint8Slice{}, empty)
+
+			nullSlice := Uint8Slice{1}
+			require.NoError(t, unmarshal([]byte(`null`), &nullSlice))
+			assert.Nil(t, nullSlice)
+
+			var overflow Uint8Slice
+			assert.Error(t, unmarshal([]byte(`[256]`), &overflow))
+		})
+	}
+}
+
+func TestStatsCpuCoresJSONRoundTrip(t *testing.T) {
+	stats := Stats{CpuCoresUsage: Uint8Slice{0, 7, 99}}
+	for name, marshal := range map[string]func(any) ([]byte, error){
+		"json_v1": json.Marshal,
+		"json_v2": func(value any) ([]byte, error) { return jsonv2.Marshal(value) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := marshal(stats)
+			require.NoError(t, err)
+			assert.Contains(t, string(data), `"cpus":[0,7,99]`)
+			var decoded Stats
+			require.NoError(t, jsonv2.Unmarshal(data, &decoded))
+			assert.Equal(t, stats.CpuCoresUsage, decoded.CpuCoresUsage)
+		})
+	}
 }
 
 func TestStatsLegacyBatteryPayload(t *testing.T) {

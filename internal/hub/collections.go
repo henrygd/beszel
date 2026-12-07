@@ -1,8 +1,8 @@
 package hub
 
 import (
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/hub/utils"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 type collectionRules struct {
@@ -68,17 +68,20 @@ func setCollectionAuthSettings(app core.App) error {
 	systemsWriteRule := systemsReadRule + " && @request.auth.role != \"readonly\""
 	systemScopedWriteRule := systemScopedReadRule + " && @request.auth.role != \"readonly\""
 
+	// Only admins can change which users a system is shared with.
+	systemsUpdateRule := systemsWriteRule + ` && (@request.body.users:changed = false || @request.auth.role = "admin")`
+
 	if err := applyCollectionRules(app, []string{"systems"}, collectionRules{
 		list:   &systemsReadRule,
 		view:   &systemsReadRule,
 		create: &systemsWriteRule,
-		update: &systemsWriteRule,
+		update: &systemsUpdateRule,
 		delete: &systemsWriteRule,
 	}); err != nil {
 		return err
 	}
 
-	if err := applyCollectionRules(app, []string{"containers", "container_stats", "system_stats", "systemd_services", "network_monitor_stats"}, collectionRules{
+	if err := applyCollectionRules(app, []string{"containers", "container_stats", "system_stats", "systemd_services", "network_monitor_stats", "pve_stats", "pve_guests"}, collectionRules{
 		list: &systemScopedReadRule,
 	}); err != nil {
 		return err
