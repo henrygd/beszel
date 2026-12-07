@@ -53,6 +53,20 @@ export function appendData<T extends { created: string | number | null }>(
 	return result
 }
 
+/** Append a realtime point to a series whose points can be absent (containers, Proxmox guests).
+ * A null point (nothing reported this tick) still advances the window with `empty()` once the series
+ * has data, so the chart doesn't freeze on the last values. */
+export function appendRealtimePoint<T extends { created: string | number | null }>(
+	prev: T[],
+	point: T | null,
+	empty: () => T,
+	expectedInterval: number,
+	maxLen: number
+): T[] {
+	if (!point && !prev.length) return prev
+	return appendData(prev, [point ?? empty()], expectedInterval, maxLen)
+}
+
 export async function getStats<
 	T extends SystemStatsRecord | ContainerStatsRecord | PveStatsRecord | NetworkMonitorStatsRecord,
 >(
