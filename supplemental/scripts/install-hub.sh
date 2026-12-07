@@ -131,7 +131,7 @@ detect_architecture() {
     x86_64)
       arch="amd64"
       ;;
-    armv7l)
+    armv6l | armv7l | armv8l)
       arch="arm"
       ;;
     aarch64)
@@ -339,7 +339,7 @@ case "$ARCH" in
   amd64 | arm64 | arm) ;;
   *)
     echo "No Beszel Hub binary is published for $OS/$ARCH (uname -m: $(uname -m))."
-    echo "Supported architectures: x86_64 (amd64), aarch64 (arm64) and armv7l (arm)."
+    echo "Supported architectures: x86_64 (amd64), aarch64 (arm64) and armv6l/armv7l/armv8l (arm)."
     exit 1
     ;;
 esac
