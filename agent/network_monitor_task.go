@@ -118,7 +118,7 @@ func (task *monitorTask) runProbe(probe monitorProbe) *monitor.Result {
 	return copyMonitorResult(run.result)
 }
 
-// refreshCert checks the certificate of an HTTPS target when due. A failed
+// refreshCert checks the certificate of an HTTPS or TLS target when due. A failed
 // check keeps the last known certificate. Concurrent callers skip rather than
 // wait, and no lock is held during network I/O.
 func (task *monitorTask) refreshCert(check certChecker) {
@@ -133,7 +133,7 @@ func (task *monitorTask) refreshCert(check certChecker) {
 	task.certChecking = true
 	task.certMu.Unlock()
 
-	info, err := check(task.ctx, task.config.Target, task.config.IPVersion)
+	info, err := check(task.ctx, task.config)
 
 	task.certMu.Lock()
 	defer task.certMu.Unlock()

@@ -2,7 +2,7 @@ package monitor
 
 import "time"
 
-// MaxProbeTimeout is the longest agent probe timeout (currently HTTP).
+// MaxProbeTimeout is the longest agent probe timeout (currently HTTP and TCP with TLS).
 // Hub requests that run a probe must allow this time in addition to transport overhead.
 const MaxProbeTimeout = 10 * time.Second
 
@@ -28,8 +28,8 @@ type Config struct {
 	// Server is the DNS server to query (host or host:port, default port 53).
 	// Only used when Protocol is "dns"; empty means use the system resolver.
 	Server string `cbor:"5,keyasint,omitempty"`
-	// SkipTLSVerify disables certificate verification for HTTPS targets, such as
-	// those with self-signed certificates. Only used when Protocol is "http".
+	// SkipTLSVerify disables certificate verification for HTTPS targets and TCP
+	// targets with a TLSMode, such as those with self-signed certificates.
 	SkipTLSVerify bool `cbor:"6,keyasint,omitempty" db:"skipTlsVerify"`
 	// IPVersion restricts the probe to one address family: IPVersionAuto (0),
 	// IPVersion4 or IPVersion6. For DNS monitors it selects the A or AAAA record.
@@ -38,6 +38,25 @@ type Config struct {
 	// comma-separated codes and inclusive ranges such as "200-299,401". Empty means
 	// any status below 400. Only used when Protocol is "http".
 	StatusCodes string `cbor:"8,keyasint,omitempty" db:"statusCodes"`
+	// TLSMode makes a TCP probe negotiate TLS after connecting: TLSModeNone (""),
+	// TLSModeTLS or TLSModeSTARTTLS. Only used when Protocol is "tcp".
+	TLSMode string `cbor:"9,keyasint,omitempty" db:"tlsMode"`
+}
+
+const (
+	// TLSModeNone only opens the TCP connection.
+	TLSModeNone = ""
+	// TLSModeTLS performs a TLS handshake right after connecting (implicit TLS),
+	// as used by HTTPS, SMTPS, IMAPS or LDAPS.
+	TLSModeTLS = "tls"
+	// TLSModeSTARTTLS speaks SMTP: it waits for the greeting, sends EHLO, upgrades
+	// the connection with STARTTLS, repeats EHLO over TLS and ends with QUIT.
+	TLSModeSTARTTLS = "starttls"
+)
+
+// ValidTLSMode reports whether mode is a supported TLSMode value.
+func ValidTLSMode(mode string) bool {
+	return mode == TLSModeNone || mode == TLSModeTLS || mode == TLSModeSTARTTLS
 }
 
 const (
@@ -123,7 +142,7 @@ type Result struct {
 	TotalCount   int64 `cbor:"10,keyasint"`
 	SuccessCount int64 `cbor:"11,keyasint"`
 	ResponseSum  int64 `cbor:"12,keyasint"`
-	// Cert is set for HTTPS targets when a certificate check has new info the hub has not stored yet.
+	// Cert is set for HTTPS and TLS-enabled TCP targets when a certificate check has new info the hub has not stored yet.
 	Cert *CertInfo `cbor:"13,keyasint,omitempty"`
 }
 
