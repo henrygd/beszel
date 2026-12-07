@@ -335,6 +335,14 @@ echo "Downloading and installing the Beszel Hub..."
 
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(detect_architecture)
+case "$ARCH" in
+  amd64 | arm64 | arm) ;;
+  *)
+    echo "No Beszel Hub binary is published for $OS/$ARCH (uname -m: $(uname -m))."
+    echo "Supported architectures: x86_64 (amd64), aarch64 (arm64) and armv7l (arm)."
+    exit 1
+    ;;
+esac
 FILE_NAME="beszel_${OS}_${ARCH}.tar.gz"
 
 TEMP_DIR=$(mktemp -d)
