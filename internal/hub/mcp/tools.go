@@ -1360,6 +1360,7 @@ func (h *mcphub) listNetworkMonitors(ctx context.Context, req *mcpsdk.CallToolRe
 			System:   names[monitorRecord.GetString("system")],
 			Protocol: monitorRecord.GetString("protocol"), // icmp, tcp, http or dns
 			Port:     uint16(monitorRecord.GetInt("port")),
+			TLSMode:  monitorRecord.GetString("tlsMode"),
 			Enabled:  monitorRecord.GetBool("enabled"),
 		}
 		monitor.Latency = microsecondsToMs(monitorRecord.GetFloat("res"))
@@ -1392,6 +1393,7 @@ type networkMonitor struct {
 	System       string   `json:"system,omitempty"`   // system name (only when listing across systems)
 	Protocol     string   `json:"protocol,omitempty"` // icmp, tcp, http or dns
 	Port         uint16   `json:"port,omitzero"`
+	TLSMode      string   `json:"tls_mode,omitempty"` // tcp only: tls or starttls (SMTP)
 	Enabled      bool     `json:"enabled"`
 	Latency      *float64 `json:"latency_ms,omitzero"` // latest average response
 	LatencyAvg1h *float64 `json:"latency_avg_1h_ms,omitzero"`

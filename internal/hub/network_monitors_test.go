@@ -244,6 +244,112 @@ func TestGenerateMonitorIDIPVersion(t *testing.T) {
 	assert.NotEqual(t, v4, v6)
 }
 
+func TestGenerateMonitorIDTLSMode(t *testing.T) {
+	config := monitor.Config{Protocol: "tcp", Target: "mail.example.com", Port: 587}
+	plain := generateMonitorID("sys123", config)
+	config.TLSMode = monitor.TLSModeTLS
+	implicit := generateMonitorID("sys123", config)
+	config.TLSMode = monitor.TLSModeSTARTTLS
+	starttls := generateMonitorID("sys123", config)
+
+	assert.Equal(t, "f67ce5d", plain, "plain TCP monitors keep their existing IDs")
+	assert.NotEqual(t, plain, implicit)
+	assert.NotEqual(t, plain, starttls)
+	assert.NotEqual(t, implicit, starttls)
+	// The TLS mode is only part of the identity of TCP monitors.
+	assert.Equal(t, generateMonitorID("sys123", monitor.Config{Protocol: "icmp", Target: "mail.example.com"}),
+		generateMonitorID("sys123", monitor.Config{Protocol: "icmp", Target: "mail.example.com", TLSMode: monitor.TLSModeTLS}))
+}
+
+func TestNetworkMonitorTLSModeValidation(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	bindNetworkMonitorsEvents(hub)
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Paused", "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+
+	for _, tlsMode := range []string{"", "tls", "starttls"} {
+		_, err = createTestRecord(hub, "network_monitors", map[string]any{
+			"system": system.Id, "target": "mail.example.com", "protocol": "tcp", "port": 587, "interval": 60, "tlsMode": tlsMode,
+		})
+		require.NoError(t, err, "TLS mode %q", tlsMode)
+	}
+	_, err = createTestRecord(hub, "network_monitors", map[string]any{
+		"system": system.Id, "target": "mail.example.com", "protocol": "tcp", "port": 25, "interval": 60, "tlsMode": "ssl",
+	})
+	require.Error(t, err)
+}
+
+func TestUpdateNetworkMonitorTLSMode(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	require.NoError(t, setCollectionAuthSettings(hub))
+	bindNetworkMonitorsEvents(hub)
+
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Paused", "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+	record, err := createTestRecord(hub, "network_monitors", map[string]any{
+		"system": system.Id, "target": "mail.example.com", "protocol": "tcp", "port": 587, "interval": 60,
+	})
+	require.NoError(t, err)
+
+	token, err := user.NewAuthToken()
+	require.NoError(t, err)
+	router, err := apis.NewRouter(hub)
+	require.NoError(t, err)
+	handler, err := router.BuildMux()
+	require.NoError(t, err)
+	patch := func(id string, body map[string]any) {
+		t.Helper()
+		data, err := json.Marshal(body)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+id, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", token)
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+	}
+	only := func() *core.Record {
+		t.Helper()
+		records, err := hub.FindAllRecords("network_monitors")
+		require.NoError(t, err)
+		require.Len(t, records, 1)
+		return records[0]
+	}
+
+	// Enabling STARTTLS gives the monitor a new identity and keeps the TLS options.
+	patch(record.Id, map[string]any{"tlsMode": "starttls", "skipTlsVerify": true})
+	updated := only()
+	assert.NotEqual(t, record.Id, updated.Id)
+	assert.Equal(t, "starttls", updated.GetString("tlsMode"))
+	assert.True(t, updated.GetBool("skipTlsVerify"))
+
+	// Turning TLS off clears the verification option along with it.
+	patch(updated.Id, map[string]any{"tlsMode": ""})
+	updated = only()
+	assert.Equal(t, record.Id, updated.Id, "plain TCP returns to the original ID")
+	assert.Empty(t, updated.GetString("tlsMode"))
+	assert.False(t, updated.GetBool("skipTlsVerify"))
+
+	// Other protocols have no TLS mode.
+	patch(updated.Id, map[string]any{"tlsMode": "tls"})
+	patch(only().Id, map[string]any{"protocol": "icmp"})
+	updated = only()
+	assert.Empty(t, updated.GetString("tlsMode"))
+	assert.Zero(t, updated.GetInt("port"))
+}
+
 func TestNetworkMonitorRejectsInvalidIPVersion(t *testing.T) {
 	hub, testApp, err := createTestHub(t)
 	require.NoError(t, err)
@@ -344,6 +450,7 @@ func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 		"skipTlsVerify": true,
 		"ipVersion":     6,
 		"statusCodes":   "200-299,401",
+		"tlsMode":       "starttls",
 		"res":           1200,
 		"resAvg1h":      1300,
 		"resMin1h":      900,
@@ -364,6 +471,7 @@ func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 	assert.True(t, newRecord.GetBool("skipTlsVerify"))
 	assert.Equal(t, 6, newRecord.GetInt("ipVersion"))
 	assert.Equal(t, "200-299,401", newRecord.GetString("statusCodes"))
+	assert.Equal(t, "starttls", newRecord.GetString("tlsMode"))
 	assert.Contains(t, []string{"", "null"}, newRecord.GetString("certInfo"))
 	assert.Zero(t, newRecord.GetFloat("res"))
 	assert.Zero(t, newRecord.GetFloat("resAvg1h"))

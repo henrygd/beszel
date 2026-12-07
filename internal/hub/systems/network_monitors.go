@@ -69,18 +69,19 @@ func (sys *System) syncNetworkMonitors(req monitor.SyncRequest) (monitor.SyncRes
 	if agentVersion.LT(beszel.MinVersionNetworkMonitors) {
 		return monitor.SyncResponse{}, nil
 	}
-	// Older agents ignore the IP version and would probe with either family, so
-	// don't send them those monitors rather than report misleading results.
+	// Older agents ignore the IP version and TLS mode, and would probe with either
+	// family or without TLS, so don't send them those monitors rather than report
+	// misleading results.
 	if agentVersion.LT(beszel.MinVersionMonitorIPVersion) {
 		switch req.Action {
 		case monitor.SyncActionUpsert:
-			if req.Config.IPVersion != monitor.IPVersionAuto {
-				return monitor.SyncResponse{}, fmt.Errorf("agent %s does not support IP version for monitors; requires %s", agentVersion, beszel.MinVersionMonitorIPVersion)
+			if option := newerMonitorOption(req.Config); option != "" {
+				return monitor.SyncResponse{}, fmt.Errorf("agent %s does not support %s for monitors; requires %s", agentVersion, option, beszel.MinVersionMonitorIPVersion)
 			}
 		case monitor.SyncActionReplace:
-			configs := withoutIPVersionConfigs(req.Configs)
+			configs := withoutNewerOptionConfigs(req.Configs)
 			if skipped := len(req.Configs) - len(configs); skipped > 0 {
-				sys.manager.hub.Logger().Warn("skipping monitors with an IP version the agent does not support", "system", sys.Id, "count", skipped, "agent", agentVersion.String(), "requires", beszel.MinVersionMonitorIPVersion.String())
+				sys.manager.hub.Logger().Warn("skipping monitors with an IP version or TLS mode the agent does not support", "system", sys.Id, "count", skipped, "agent", agentVersion.String(), "requires", beszel.MinVersionMonitorIPVersion.String())
 			}
 			req.Configs = configs
 		}
@@ -97,10 +98,23 @@ func (sys *System) syncNetworkMonitors(req monitor.SyncRequest) (monitor.SyncRes
 	return result, sys.request(ctx, common.SyncNetworkMonitors, req, &result)
 }
 
-// withoutIPVersionConfigs returns the configs that use monitor.IPVersionAuto,
-// leaving the input unchanged.
-func withoutIPVersionConfigs(configs []monitor.Config) []monitor.Config {
+// newerMonitorOption names the option of config that agents older than
+// beszel.MinVersionMonitorIPVersion ignore, or returns "" if it uses none.
+func newerMonitorOption(config monitor.Config) string {
+	switch {
+	case config.IPVersion != monitor.IPVersionAuto:
+		return "IP version"
+	case config.TLSMode != monitor.TLSModeNone:
+		return "TLS mode"
+	default:
+		return ""
+	}
+}
+
+// withoutNewerOptionConfigs returns the configs that older agents can probe as
+// configured (see newerMonitorOption), leaving the input unchanged.
+func withoutNewerOptionConfigs(configs []monitor.Config) []monitor.Config {
 	return slices.DeleteFunc(slices.Clone(configs), func(config monitor.Config) bool {
-		return config.IPVersion != monitor.IPVersionAuto
+		return newerMonitorOption(config) != ""
 	})
 }
