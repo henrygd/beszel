@@ -8,7 +8,7 @@ msgstr ""
 "Language: no\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-11-12 19:12\n"
+"PO-Revision-Date: 2026-12-08 23:52\n"
 "Last-Translator: \n"
 "Language-Team: Norwegian\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
@@ -1647,7 +1647,7 @@ msgstr "Fortid"
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Patch"
-msgstr ""
+msgstr "Programrettelse"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/system-actions-button.tsx
@@ -2177,7 +2177,7 @@ msgstr "Mål"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "target[,protocol[,port[,interval[,server]]]]"
-msgstr ""
+msgstr "mål [,protokoll[,port[,interval[,server]]]"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Tasks"
@@ -2255,7 +2255,7 @@ msgstr "Token"
 #. placeholder {0}: fingerprint.expand.system.name
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Token for {0}"
-msgstr ""
+msgstr "Token til {0}"
 
 #: src/components/token-value.tsx
 msgid "Token hidden"
