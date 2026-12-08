@@ -35,6 +35,12 @@ Beszel consists of two main components: the **hub** and the **agent**.
 
 The [quick start guide](https://beszel.dev/guide/getting-started) and other documentation is available on our website, [beszel.dev](https://beszel.dev). You'll be up and running in a few minutes.
 
+## Managed hosting
+
+Don't want to run it yourself? [CoreHost](https://corehost.io/p/beszel?utm_source=github&utm_medium=readme) runs Beszel for you as a managed app, with automatic updates and nightly backups, in Australia, the US and Poland.
+
+<a href="https://corehost.io/p/beszel?utm_source=github&utm_medium=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="https://api.corehost.io/public/v1/apps/beszel/badge/price?theme=dark"><img alt="Beszel on CoreHost: from US$1.50/mo" src="https://api.corehost.io/public/v1/apps/beszel/badge/price?theme=light"></picture></a>
+
 ## Screenshots
 
 ![Dashboard](https://beszel.dev/image/dashboard.png)
