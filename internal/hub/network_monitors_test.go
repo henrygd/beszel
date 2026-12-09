@@ -323,6 +323,52 @@ func TestNetworkMonitorShortIDRequests(t *testing.T) {
 	}
 }
 
+func TestNetworkMonitorNameEditsPreserveHistory(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Example", "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+	// A display-only edit should also work for imported monitors with an existing ID.
+	record, err := createTestRecord(hub, "network_monitors", map[string]any{
+		"id": "imported01", "system": system.Id, "target": "http://LOCALHOST:80/health",
+		"protocol": "http", "interval": 60, "enabled": true,
+	})
+	require.NoError(t, err)
+	sample, err := createTestRecord(hub, "network_monitor_stats", map[string]any{
+		"system": system.Id, "monitor": record.Id, "type": "1m", "created": 1234567890000, "total_count": 1,
+	})
+	require.NoError(t, err)
+	bindNetworkMonitorsEvents(hub)
+	token, err := user.NewAuthToken()
+	require.NoError(t, err)
+	router, err := apis.NewRouter(hub)
+	require.NoError(t, err)
+	handler, err := router.BuildMux()
+	require.NoError(t, err)
+	for _, name := range []string{"Health check", "API health", ""} {
+		data, err := json.Marshal(map[string]string{"name": name})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+record.Id, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		saved, err := hub.FindRecordById("network_monitors", record.Id)
+		require.NoError(t, err)
+		assert.Equal(t, name, saved.GetString("name"))
+		assert.Equal(t, record.GetString("target"), saved.GetString("target"))
+	}
+	savedSample, err := hub.FindRecordById("network_monitor_stats", sample.Id)
+	require.NoError(t, err)
+	assert.Equal(t, record.Id, savedSample.GetString("monitor"))
+}
+
 func TestNetworkMonitorNameUniquePerSystem(t *testing.T) {
 	hub, testApp, err := createTestHub(t)
 	require.NoError(t, err)

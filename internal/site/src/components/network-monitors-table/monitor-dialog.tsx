@@ -869,6 +869,8 @@ function MonitorDialogContent({
 				monitor ? monitor.enabled : true
 			)
 			if (monitor) {
+				// The stored target is part of the monitor ID. Keep its exact spelling when editing other fields.
+				if (target === monitor.target && protocol === monitor.protocol) payload.target = monitor.target
 				await pb.collection("network_monitors").update(monitor.id, payload)
 			} else {
 				for (const system of targetSystems) {
