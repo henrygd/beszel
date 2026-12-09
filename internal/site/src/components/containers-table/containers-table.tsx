@@ -85,17 +85,26 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 						return
 					}
 					setData((curItems) => {
-						const lastUpdated = Math.max(items[0].updated, items.at(-1)?.updated ?? 0)
-						const containerIds = new Set()
+						// newest update per system; records are unordered and systems report at different times
+						const latestBySystem = new Map<string, number>()
+						for (const item of items) {
+							latestBySystem.set(item.system, Math.max(latestBySystem.get(item.system) ?? 0, item.updated))
+						}
+						// hide containers that are stale relative to their own system's latest update
+						const isFresh = (item: ContainerRecord) => {
+							const latest = latestBySystem.get(item.system)
+							return latest === undefined || latest - item.updated < 70_000
+						}
+						const containerIds = new Set<string>()
 						const newItems: ContainerRecord[] = []
 						for (const item of items) {
-							if (Math.abs(lastUpdated - item.updated) < 70_000) {
+							if (isFresh(item)) {
 								containerIds.add(item.id)
 								newItems.push(item)
 							}
 						}
 						for (const item of curItems ?? []) {
-							if (!containerIds.has(item.id) && lastUpdated - item.updated < 70_000) {
+							if (!containerIds.has(item.id) && isFresh(item)) {
 								newItems.push(item)
 							}
 						}
