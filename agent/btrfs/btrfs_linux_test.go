@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/henrygd/beszel/agent/utils"
 	"github.com/stretchr/testify/assert"
@@ -304,21 +305,34 @@ func TestReadScrub(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
 
-	assert.Equal(t, Scrub{}, readScrub(path), "no record")
+	assert.Equal(t, Scrub{}, readScrub(path, 0), "no record")
 
 	// Errors are counted like `btrfs scrub status`: read, csum, verify and super, across devices.
 	write("scrub status:1\n" + record("1", 0, 0, 0, 0, 1) + record("2", 2, 3, 1, 0, 1))
-	assert.Equal(t, Scrub{State: "FINISHED", Errors: 8}, readScrub(path))
+	assert.Equal(t, Scrub{State: "FINISHED", Errors: 8}, readScrub(path, 20480))
 
 	write("scrub status:1\n" + record("1", 0, 0, 0, 0, 1) + record("2", 0, 0, 0, 1, 0))
-	assert.Equal(t, Scrub{State: "CANCELED", Errors: 2}, readScrub(path))
+	assert.Equal(t, Scrub{State: "CANCELED", Errors: 2}, readScrub(path, 20480))
 
-	// Running or interrupted on one device.
+	// btrfs-progs keeps rewriting the record of a running scrub. Progress is
+	// the 5120 bytes scrubbed on each device out of the raw bytes in use.
 	write("scrub status:1\n" + record("1", 0, 0, 0, 0, 1) + record("2", 0, 0, 0, 0, 0))
-	assert.Equal(t, Scrub{}, readScrub(path))
+	assert.Equal(t, Scrub{State: "SCANNING", Progress: "50.00%", Errors: 2}, readScrub(path, 20480))
+	assert.Equal(t, Scrub{State: "SCANNING", Progress: "100.00%", Errors: 2}, readScrub(path, 4096), "progress is capped")
+	assert.Equal(t, Scrub{State: "SCANNING", Errors: 2}, readScrub(path, 0), "unknown used bytes")
+
+	// An unfinished record that stopped being rewritten was interrupted.
+	stale := time.Now().Add(-2 * scrubStaleAfter)
+	require.NoError(t, os.Chtimes(path, stale, stale))
+	assert.Equal(t, Scrub{}, readScrub(path, 20480))
+
+	// Ended scrubs are reported however old the record is.
+	write("scrub status:1\n" + record("1", 0, 0, 0, 0, 1))
+	require.NoError(t, os.Chtimes(path, stale, stale))
+	assert.Equal(t, Scrub{State: "FINISHED", Errors: 1}, readScrub(path, 20480))
 
 	write("scrub status:2\n" + record("1", 0, 0, 0, 0, 1))
-	assert.Equal(t, Scrub{}, readScrub(path), "unknown file version")
+	assert.Equal(t, Scrub{}, readScrub(path, 20480), "unknown file version")
 }
 
 func TestLocalBtrfsUsage(t *testing.T) {
