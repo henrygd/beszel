@@ -141,7 +141,7 @@ func memoryModule(s structure) hardware.MemoryModule {
 	// Many modules leave the manufacturer string as "Unknown"; SMBIOS 3.2+ also
 	// carries the JEDEC manufacturer code.
 	if m.Manufacturer == "" {
-		m.Manufacturer = jedecManufacturer(s.word(0x2A))
+		m.Manufacturer = jedecManufacturer(s.word(0x2C)) // Module Manufacturer ID
 	}
 	switch size := s.word(0x0C); {
 	case size == 0 || size == 0xFFFF: // empty slot / unknown

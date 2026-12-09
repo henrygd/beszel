@@ -99,3 +99,24 @@ func TestJEDECManufacturer(t *testing.T) {
 	assert.Equal(t, "JEDEC bank 9 0x01", jedecManufacturer(0x0108))
 	assert.Equal(t, "", jedecManufacturer(0))
 }
+
+// SMBIOS 3.2+ type 17: the JEDEC Module Manufacturer ID is the word at 0x2C. The
+// bytes just before it (Operating Mode Capability, Firmware Version string index)
+// once decoded as "JEDEC bank 1 0x06" on a Gigabyte X470 with Corsair DIMMs.
+func TestMemoryModuleJEDECOffset(t *testing.T) {
+	dimm := func(size uint16, mfrID uint16) []byte {
+		return smbiosStruct(17, 0x54, func(f []byte) {
+			binary.LittleEndian.PutUint16(f[0x0C:], size)
+			f[0x10], f[0x17], f[0x1A] = 1, 2, 3
+			binary.LittleEndian.PutUint16(f[0x29:], 0x0004) // volatile memory
+			f[0x2B] = 6                                     // firmware version string index
+			binary.LittleEndian.PutUint16(f[0x2C:], mfrID)
+		}, "P0 CHANNEL A DIMM 1", "Unknown", "CMK64GX4M2E3200C16")
+	}
+	table := append(dimm(32768, 0x9E02), dimm(0, 0)...)
+	d, err := parseSMBIOS(append(table, smbiosStruct(127, 4, nil)...))
+	require.NoError(t, err)
+	require.Len(t, d.Memory, 2)
+	assert.Equal(t, "Corsair", d.Memory[0].Manufacturer)
+	assert.Equal(t, "", d.Memory[1].Manufacturer, "empty slot has no maker")
+}
