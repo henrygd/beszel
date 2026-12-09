@@ -505,6 +505,22 @@ func TestAverageSystemStatsSlice_GPUData(t *testing.T) {
 	assert.Equal(t, 20.0, gpu.Engines["Video"])
 }
 
+// Tests that GPU package power (Intel / AMD) survives averaging into longer records.
+func TestAverageSystemStatsSlice_GPUPowerPkg(t *testing.T) {
+	input := []system.Stats{
+		{GPUData: map[string]system.GPUData{"0": {Name: "Arc A380", Power: 10.0, PowerPkg: 20.0}}},
+		{GPUData: map[string]system.GPUData{"0": {Name: "Arc A380", Power: 14.0, PowerPkg: 30.0}}},
+		{GPUData: map[string]system.GPUData{"0": {Name: "Arc A380", Power: 12.0, PowerPkg: 25.5}}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	require.NotNil(t, result.GPUData)
+	gpu := result.GPUData["0"]
+	assert.Equal(t, 12.0, gpu.Power)
+	assert.Equal(t, 25.17, gpu.PowerPkg)
+}
+
 func TestAverageSystemStatsSlice_MultipleGPUs(t *testing.T) {
 	input := []system.Stats{
 		{
