@@ -37,6 +37,13 @@ const roundToStep = (val: number, step: number) => Number((Math.round(val / step
 /** Number input step and minimum for a unit, which may be finer than the slider */
 const getInputRange = ({ min, step, inputStep = step }: AlertUnit) => ({ step: inputStep, min: Math.min(min, inputStep) })
 
+/** Convert a base-unit value to a selectable unit, clamped to its input range */
+function convertToUnit(value: number, unit: AlertUnit) {
+	const inputRange = getInputRange(unit)
+	const converted = roundToStep(value / unit.factor, inputRange.step)
+	return Math.min(Math.max(converted, inputRange.min), unit.max)
+}
+
 function DurationUnitLabel({ unit, value }: { unit: string; value: number }) {
 	switch (unit) {
 		case "hours":
@@ -293,6 +300,8 @@ export function AlertContent({
 	)
 	const durationUnit = durationUnits?.[durationUnitIndex]
 	const durationFactor = durationUnit?.factor ?? 1
+	const durationMin = durationUnit?.min ?? 1
+	const durationMax = durationUnit?.max ?? 60
 	const durationDisplayValue = durationUnit ? min / durationFactor : min
 	const { units } = alertData
 	const storedValue = alert?.value ?? (noThreshold ? 0 : (alertData.start ?? 80))
@@ -441,10 +450,8 @@ export function AlertContent({
 											value={String(unitIndex)}
 											onValueChange={(index) => {
 												const next = units[Number(index)]
-												const nextInput = getInputRange(next)
 												// convert the current threshold to the new unit, clamped to its range
-												const val = roundToStep((value * factor) / next.factor, nextInput.step)
-												const clamped = Math.min(Math.max(val, nextInput.min), next.max)
+												const clamped = convertToUnit(value * factor, next)
 												setUnitIndex(Number(index))
 												setValue(clamped)
 												sendUpsert(min, clamped, next.factor)
@@ -474,14 +481,17 @@ export function AlertContent({
 											{` `}
 										</>
 									)}
-									<Trans>
-										For <strong className="text-foreground">{durationDisplayValue}</strong>{" "}
-										{durationUnit ? (
+									{durationUnit ? (
+										<Trans>
+											For <strong className="text-foreground">{durationDisplayValue}</strong>{" "}
 											<DurationUnitLabel unit={durationUnit.unit} value={durationDisplayValue} />
-										) : (
+										</Trans>
+									) : (
+										<Trans>
+											For <strong className="text-foreground">{min}</strong>{" "}
 											<Plural value={min} one="minute" other="minutes" />
-										)}
-									</Trans>
+										</Trans>
+									)}
 								</p>
 								<div className="flex gap-3 items-center">
 									<Slider
@@ -493,8 +503,8 @@ export function AlertContent({
 											sendUpsert(nextMin, value)
 										}}
 										onValueChange={(val) => setMin(Math.round(val[0] * durationFactor))}
-										min={durationUnit?.min ?? (noDuration ? 0 : 1)}
-										max={durationUnit?.max ?? 60}
+										min={durationMin}
+										max={durationMax}
 										step={durationUnit?.step ?? 1}
 									/>
 									<Input
@@ -503,14 +513,14 @@ export function AlertContent({
 										onChange={(e) => {
 											let val = parseInt(e.target.value, 10)
 											if (!Number.isNaN(val)) {
-												val = Math.max(durationUnit?.min ?? (noDuration ? 0 : 1), Math.min(val, durationUnit?.max ?? 60))
+												val = Math.max(durationMin, Math.min(val, durationMax))
 												const nextMin = Math.round(val * durationFactor)
 												setMin(nextMin)
 												sendUpsert(nextMin, value)
 											}
 										}}
-										min={durationUnit?.min ?? (noDuration ? 0 : 1)}
-										max={durationUnit?.max ?? 60}
+										min={durationMin}
+										max={durationMax}
 										step={durationUnit?.step ?? 1}
 										className="w-16 h-8 text-center px-1"
 									/>
@@ -520,10 +530,7 @@ export function AlertContent({
 											onValueChange={(index) => {
 												const nextIndex = Number(index)
 												const nextUnit = durationUnits[nextIndex]
-												const nextValue = Math.min(
-													Math.max(roundToStep(min / nextUnit.factor, nextUnit.step), nextUnit.min),
-													nextUnit.max
-												)
+												const nextValue = convertToUnit(min, nextUnit)
 												const nextMin = Math.round(nextValue * nextUnit.factor)
 												setDurationUnitIndex(nextIndex)
 												setMin(nextMin)
@@ -536,7 +543,7 @@ export function AlertContent({
 											<SelectContent>
 												{durationUnits.map(({ unit }, i) => (
 													<SelectItem key={unit} value={String(i)}>
-														{unit}
+														<DurationUnitLabel unit={unit} value={2} />
 													</SelectItem>
 												))}
 											</SelectContent>
