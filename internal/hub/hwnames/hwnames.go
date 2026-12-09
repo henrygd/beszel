@@ -21,7 +21,7 @@ import (
 var searchDirs = []string{"/usr/share/hwdata", "/usr/share/misc", "/usr/share"}
 
 // names maps "vendor" and "vendor:device" IDs (lowercase hex) to names.
-// For pci.ids it also maps "class:XXXX" (class + subclass) to class names.
+// For pci.ids it also maps "class:XXXX" (class + subclass) and "class:XX" (class) to names.
 type names map[string]string
 
 var load = sync.OnceValues(func() (names, names) {
@@ -39,9 +39,7 @@ func Resolve(inv *hardware.Inventory) {
 		d := &inv.PCI[i]
 		d.VendorName = pci[d.Vendor]
 		d.DeviceName = pci[d.Vendor+":"+d.Device]
-		if len(d.Class) >= 4 {
-			d.ClassName = pci["class:"+d.Class[:4]]
-		}
+		d.ClassName = className(pci, d.Class)
 	}
 	for i := range inv.USB {
 		d := &inv.USB[i]
@@ -64,6 +62,18 @@ func readFirst(dirs []string, file string) names {
 	return names{}
 }
 
+// className names a 6-digit PCI class code by its subclass, or by its class when
+// pci.ids lists no subclasses for it (e.g. 13 Non-Essential Instrumentation).
+func className(pci map[string]string, class string) string {
+	if len(class) < 4 {
+		return ""
+	}
+	if name := pci["class:"+class[:4]]; name != "" {
+		return name
+	}
+	return pci["class:"+class[:2]]
+}
+
 // parse reads the ids format: a top-level "vvvv  Vendor" line followed by
 // tab-indented "dddd  Device" lines, and in pci.ids a "C cc  Class" section with
 // tab-indented "ss  Subclass" lines. Deeper levels and other sections are skipped.
@@ -82,6 +92,7 @@ func parse(scanner *bufio.Scanner) names {
 		switch depth := len(line) - len(strings.TrimLeft(line, "\t")); {
 		case depth == 0 && strings.HasPrefix(id, "C "):
 			section, parent = "class", strings.ToLower(id[2:])
+			out["class:"+parent] = name
 		case depth == 0 && len(id) == 4:
 			section, parent = "vendor", strings.ToLower(id)
 			out[parent] = name
