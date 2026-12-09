@@ -60,6 +60,8 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 		name := alertData.Name
 		var val float64
 		unit := "%"
+		// names the disk or sensor behind val in a one-minute notification
+		var descriptor string
 
 		switch name {
 		case "CPU":
@@ -71,30 +73,38 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			unit = " MB/s"
 		case "Disk":
 			maxUsedPct := data.Info.DiskPct
-			for _, fs := range data.Stats.ExtraFs {
+			maxKey := "root"
+			for key, fs := range data.Stats.ExtraFs {
 				if fs == nil {
 					continue
 				}
 				usedPct := fs.DiskUsed / fs.DiskTotal * 100
 				if usedPct > maxUsedPct {
 					maxUsedPct = usedPct
+					maxKey = key
 				}
 			}
-			for _, pool := range data.Stats.ZfsPools {
+			for key, pool := range data.Stats.ZfsPools {
 				if pool != nil && !pool.Raw && pool.Total > 0 {
 					usedPct := pool.Used / pool.Total * 100
 					if usedPct > maxUsedPct {
 						maxUsedPct = usedPct
+						maxKey = zfsDiskAlertKey(zfsPoolName(key, pool))
 					}
 				}
 			}
 			val = maxUsedPct
+			descriptor = diskAlertDescriptor(maxKey)
 		case "Temperature":
 			// DashboardTemp may be a single PRIMARY_SENSOR or leave out GPU
 			// temperatures, so check every sensor like the averaged path below.
 			val = data.Info.DashboardTemp
-			for _, temp := range data.Stats.Temperatures {
-				val = max(val, temp)
+			for key, temp := range data.Stats.Temperatures {
+				// >= so the sensor is named when it is also the dashboard temperature
+				if temp >= val {
+					val = temp
+					descriptor = fmt.Sprintf("Highest sensor %s", key)
+				}
 			}
 			if val < 1 {
 				continue
@@ -162,6 +172,7 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			} else {
 				alert.triggered = val > threshold
 			}
+			alert.descriptor = descriptor
 			go am.sendSystemAlert(alert)
 			continue
 		}
@@ -328,8 +339,8 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 					maxPct = sumPct
 					alert.descriptor = diskAlertDescriptor(key)
 					if poolKey, ok := strings.CutPrefix(key, "zfs:"); ok {
-						if pool := data.Stats.ZfsPools[poolKey]; pool != nil && pool.DisplayName != "" {
-							alert.descriptor = diskAlertDescriptor(zfsDiskAlertKey(pool.DisplayName))
+						if pool := data.Stats.ZfsPools[poolKey]; pool != nil {
+							alert.descriptor = diskAlertDescriptor(zfsDiskAlertKey(zfsPoolName(poolKey, pool)))
 						}
 					}
 				}
@@ -379,6 +390,14 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 
 func zfsDiskAlertKey(poolName string) string {
 	return "zfs:" + poolName
+}
+
+// zfsPoolName returns the pool's display name, or its map key if it has none.
+func zfsPoolName(key string, pool *system.ZfsPool) string {
+	if pool.DisplayName != "" {
+		return pool.DisplayName
+	}
+	return key
 }
 
 func diskAlertDescriptor(key string) string {

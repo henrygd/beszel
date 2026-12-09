@@ -261,3 +261,88 @@ func TestCPUStateAlertWithoutBreakdown(t *testing.T) {
 		assert.Zero(t, fixture.hub.TestMailer.TotalSend(), "No email should be sent without CPU breakdown data")
 	})
 }
+
+// TestSystemAlertsOneMinDescriptor checks that one-minute Temperature and Disk
+// notifications name the sensor or disk over the threshold, like the averaged path.
+func TestSystemAlertsOneMinDescriptor(t *testing.T) {
+	tests := []struct {
+		name      string
+		alertName string
+		data      system.CombinedData
+		want      string
+	}{
+		{
+			name:      "temperature from a sensor left out of the dashboard",
+			alertName: "Temperature",
+			data: system.CombinedData{
+				Info:  system.Info{DashboardTemp: 50},
+				Stats: system.Stats{Temperatures: map[string]float64{"cpu_temp": 50, "GPU0": 90}},
+			},
+			want: "Highest sensor GPU0 averaged 90.00°C",
+		},
+		{
+			name:      "temperature from the dashboard sensor",
+			alertName: "Temperature",
+			data: system.CombinedData{
+				Info:  system.Info{DashboardTemp: 90},
+				Stats: system.Stats{Temperatures: map[string]float64{"cpu_temp": 90, "nvme": 40}},
+			},
+			want: "Highest sensor cpu_temp averaged 90.00°C",
+		},
+		{
+			name:      "root disk",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 90},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 40}}},
+			},
+			want: "Usage of root averaged 90.00%",
+		},
+		{
+			name:      "extra filesystem",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 30},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 90}}},
+			},
+			want: "Usage of data averaged 90.00%",
+		},
+		{
+			name:      "zfs pool with a display name",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 30},
+				Stats: system.Stats{ZfsPools: map[string]*system.ZfsPool{"tank": {DisplayName: "Tank", Total: 100, Used: 90}}},
+			},
+			want: "Usage of storage pool Tank averaged 90.00%",
+		},
+		{
+			name:      "zfs pool without a display name",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 30},
+				Stats: system.Stats{ZfsPools: map[string]*system.ZfsPool{"tank": {Total: 100, Used: 90}}},
+			},
+			want: "Usage of storage pool tank averaged 90.00%",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newSystemAlertTestFixture(t, tt.alertName, 1, 80)
+			defer fixture.cleanup()
+
+			synctest.Test(t, func(t *testing.T) {
+				require.NoError(t, fixture.submit(&tt.data))
+				waitForSystemAlert(time.Second)
+
+				fixture.assertTriggered(t, true, "Alert should be triggered")
+				messages := fixture.hub.TestMailer.Messages()
+				require.Len(t, messages, 1)
+				assert.Contains(t, messages[0].Text, tt.want)
+
+				waitForSystemAlert(time.Minute)
+			})
+		})
+	}
+}
