@@ -35,6 +35,10 @@ Beszel consists of two main components: the **hub** and the **agent**.
 
 The [quick start guide](https://beszel.dev/guide/getting-started) and other documentation is available on our website, [beszel.dev](https://beszel.dev). You'll be up and running in a few minutes.
 
+You can also deploy it on a VPS with NodeRings:
+
+[![Deploy on NodeRings](https://noderings.com/badges/deploy-on-noderings.svg)](https://noderings.com/deploy/beszel-hub)
+
 ## Screenshots
 
 ![Dashboard](https://beszel.dev/image/dashboard.png)
