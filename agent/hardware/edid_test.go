@@ -3,6 +3,7 @@ package hardware
 import (
 	"testing"
 
+	"github.com/henrygd/beszel/internal/entities/hardware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -45,4 +46,26 @@ func FuzzParseEDID(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		_, _ = parseEDID(b)
 	})
+}
+
+// Two Acer KG271U monitors on one desktop carry the same truncated text serial
+// but different numeric header serials.
+func TestDisambiguateSerials(t *testing.T) {
+	ds := []hardware.Display{
+		{Connector: "DP-1", Serial: "TATAA0028524"},
+		{Connector: "DP-2", Serial: "TATAA0028524"},
+		{Connector: "HDMI-A-1", Serial: "UNIQUE1"},
+		{Connector: "HDMI-A-2", Serial: "SAME"},
+		{Connector: "HDMI-A-3", Serial: "SAME"},
+	}
+	disambiguateSerials(ds, []string{"2422222662", "2422222664", "77", "", ""})
+	assert.Equal(t, "TATAA0028524 (2422222662)", ds[0].Serial)
+	assert.Equal(t, "TATAA0028524 (2422222664)", ds[1].Serial)
+	assert.Equal(t, "UNIQUE1", ds[2].Serial, "unique serials are left alone")
+	assert.Equal(t, "SAME", ds[3].Serial, "no numeric serial to add")
+
+	b := sampleEDID()
+	b[12], b[13], b[14], b[15] = 0x46, 0x2f, 0x60, 0x90
+	assert.Equal(t, "2422222662", edidNumericSerial(b))
+	assert.Equal(t, "", edidNumericSerial(sampleEDID()))
 }

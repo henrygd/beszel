@@ -64,3 +64,34 @@ func descriptorText(b []byte) string {
 	}
 	return clean(string(b))
 }
+
+// edidNumericSerial returns the 32-bit serial from the EDID header, or "".
+func edidNumericSerial(b []byte) string {
+	if len(b) < 16 {
+		return ""
+	}
+	if serial := binary.LittleEndian.Uint32(b[12:16]); serial != 0 {
+		return fmt.Sprintf("%d", serial)
+	}
+	return ""
+}
+
+// disambiguateSerials appends the numeric EDID serial to text serials that
+// several displays share. The text descriptor holds at most 13 characters, so
+// some vendors (e.g. Acer) store a truncated serial that is identical across
+// monitors of one batch, while the numeric header serial still differs.
+// numeric[i] is the numeric serial of displays[i].
+func disambiguateSerials(displays []hardware.Display, numeric []string) {
+	count := map[string]int{}
+	for _, d := range displays {
+		if d.Serial != "" {
+			count[d.Serial]++
+		}
+	}
+	for i := range displays {
+		d := &displays[i]
+		if count[d.Serial] > 1 && numeric[i] != "" && numeric[i] != d.Serial {
+			d.Serial += " (" + numeric[i] + ")"
+		}
+	}
+}

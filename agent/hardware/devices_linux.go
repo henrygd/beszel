@@ -132,6 +132,7 @@ func nics(sys sysfs) []hardware.NIC {
 func displays(sys sysfs) []hardware.Display {
 	const dir = "sys/class/drm/"
 	var out []hardware.Display
+	var numeric []string
 	for _, name := range sys.list(dir) {
 		card, connector, ok := strings.Cut(name, "-")
 		if !ok || !strings.HasPrefix(card, "card") || sys.text(dir+name+"/status") != "connected" {
@@ -147,6 +148,8 @@ func displays(sys sysfs) []hardware.Display {
 		}
 		d.Connector = connector
 		out = append(out, d)
+		numeric = append(numeric, edidNumericSerial(edid))
 	}
+	disambiguateSerials(out, numeric)
 	return out
 }
