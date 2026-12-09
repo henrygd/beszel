@@ -148,6 +148,26 @@ func TestMdraidSmartStatus(t *testing.T) {
 	if got := mdraidSmartStatus(mdraidHealth{arrayState: "clean", degraded: 1, faultyDisks: 0, raidDisks: 4, populatedDisks: 3}); got != "FAILED" {
 		t.Fatalf("mdraidSmartStatus(missing member) = %q, want FAILED", got)
 	}
+	// Synology-style: RAID1 system array sized to 8 bays with 5 drives installed.
+	if got := mdraidSmartStatus(mdraidHealth{level: "raid1", arrayState: "clean", degraded: 3, faultyDisks: 0, raidDisks: 8, populatedDisks: 5}); got != "WARNING" {
+		t.Fatalf("mdraidSmartStatus(synology raid1 sparse bays) = %q, want WARNING", got)
+	}
+	// A 3-way mirror missing one member still has two copies.
+	if got := mdraidSmartStatus(mdraidHealth{level: "raid1", arrayState: "clean", degraded: 1, faultyDisks: 0, raidDisks: 3, populatedDisks: 2}); got != "WARNING" {
+		t.Fatalf("mdraidSmartStatus(3-way mirror missing member) = %q, want WARNING", got)
+	}
+	// A 2-disk mirror missing one member has no redundancy left.
+	if got := mdraidSmartStatus(mdraidHealth{level: "raid1", arrayState: "clean", degraded: 1, faultyDisks: 0, raidDisks: 2, populatedDisks: 1}); got != "FAILED" {
+		t.Fatalf("mdraidSmartStatus(2-disk mirror missing member) = %q, want FAILED", got)
+	}
+	// A faulty member still fails a mirror even with other members active.
+	if got := mdraidSmartStatus(mdraidHealth{level: "raid1", arrayState: "clean", degraded: 1, faultyDisks: 1, raidDisks: 3, populatedDisks: 3}); got != "FAILED" {
+		t.Fatalf("mdraidSmartStatus(mirror with faulty member) = %q, want FAILED", got)
+	}
+	// Parity arrays missing a member still fail.
+	if got := mdraidSmartStatus(mdraidHealth{level: "raid6", arrayState: "clean", degraded: 1, faultyDisks: 0, raidDisks: 5, populatedDisks: 4}); got != "FAILED" {
+		t.Fatalf("mdraidSmartStatus(raid6 missing member) = %q, want FAILED", got)
+	}
 	// Degraded with no member-state info at all (e.g. sysfs read failed) must
 	// still fail rather than being silently treated as a sparse QNAP array.
 	if got := mdraidSmartStatus(mdraidHealth{arrayState: "clean", degraded: 1, faultyDisks: 0, raidDisks: 4, populatedDisks: 0}); got != "FAILED" {
@@ -190,5 +210,24 @@ func TestMdraidSmartStatus(t *testing.T) {
 	}
 	if got := mdraidSmartStatus(mdraidHealth{arrayState: "unknown"}); got != "UNKNOWN" {
 		t.Fatalf("mdraidSmartStatus(unknown) = %q, want UNKNOWN", got)
+	}
+}
+
+func TestReadMdraidBlockCapacityBytesUsesSectors(t *testing.T) {
+	tmp := t.TempDir()
+	queueDir := filepath.Join(tmp, "block", "md0", "queue")
+	if err := os.MkdirAll(queueDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(queueDir, "logical_block_size"), []byte("4096\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "block", "md0", "size"), []byte("2048\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, ok := readMdraidBlockCapacityBytes("md0", tmp)
+	if !ok || got != 2048*512 {
+		t.Fatalf("readMdraidBlockCapacityBytes() = (%d, %v), want (%d, true)", got, ok, 2048*512)
 	}
 }
