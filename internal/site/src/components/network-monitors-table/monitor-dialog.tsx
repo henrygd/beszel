@@ -347,7 +347,9 @@ export function MonitorMultiSelect({
 		.map((monitor) => {
 			let label = getMonitorLabel(monitor)
 			// Show the URL scheme when it's all that tells http and https monitors apart.
-			if (!monitor.name && monitor.protocol === "http" && (labelCounts.get(label) ?? 0) > 1) label = monitor.target
+			if (monitor.protocol === "http" && (labelCounts.get(label) ?? 0) > 1) {
+				label = getMonitorLabel(monitor, monitor.target)
+			}
 			return { id: monitor.id, label, server: monitor.server }
 		})
 		.sort((a, b) => a.label.localeCompare(b.label))
@@ -946,15 +948,27 @@ function MonitorDialogContent({
 				)}
 				<div className="grid gap-2">
 					<Label htmlFor="monitor-name">
-						<Trans>Name</Trans>
+						<Trans>Name (optional)</Trans>
+					</Label>
+					<Input id="monitor-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+				</div>
+				<div className="grid gap-2">
+					<Label htmlFor="monitor-target">
+						<Trans>Target</Trans>
 					</Label>
 					<Input
-						id="monitor-name"
-						value={name}
-						onChange={(e) => setName(e.target.value)}
-						placeholder={t`Optional`}
-						maxLength={100}
+						id="monitor-target"
+						value={target}
+						onChange={(e) => setTarget(e.target.value)}
+						placeholder={protocol === "http" ? "http://localhost:8090" : protocol === "dns" ? "example.com" : "1.1.1.1"}
+						aria-invalid={dnsTargetIsIp}
+						required
 					/>
+					{dnsTargetIsIp && (
+						<p className="text-xs text-destructive">
+							<Trans>Enter a domain name to look up. Put the resolver's IP in DNS Server.</Trans>
+						</p>
+					)}
 				</div>
 				<div className="grid gap-2">
 					<Label>
@@ -972,23 +986,6 @@ function MonitorDialogContent({
 							<SelectItem value="dns">DNS</SelectItem>
 						</SelectContent>
 					</Select>
-				</div>
-				<div className="grid gap-2">
-					<Label>
-						<Trans>Target</Trans>
-					</Label>
-					<Input
-						value={target}
-						onChange={(e) => setTarget(e.target.value)}
-						placeholder={protocol === "http" ? "http://localhost:8090" : protocol === "dns" ? "example.com" : "1.1.1.1"}
-						aria-invalid={dnsTargetIsIp}
-						required
-					/>
-					{dnsTargetIsIp && (
-						<p className="text-xs text-destructive">
-							<Trans>Enter a domain name to look up. Put the resolver's IP in DNS Server.</Trans>
-						</p>
-					)}
 				</div>
 				{protocol === "tcp" && (
 					<div className="grid gap-2">

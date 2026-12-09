@@ -51,7 +51,6 @@ import {
 	ArrowLeftRightIcon,
 	ArrowUpDownIcon,
 	ArrowUpIcon,
-	CrosshairIcon,
 	EthernetPortIcon,
 	EyeIcon,
 	GlobeIcon,
@@ -105,6 +104,14 @@ export default function NetworkMonitorsTableNew({
 	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
 		() => $userSettings.get().monitorCols ?? JSON.parse(localStorage.getItem("besz-monitor-cols") || "{}")
 	)
+	// If a saved layout hides Target, keep the name visible unless explicitly hidden too.
+	const visibleFields = useMemo(
+		() => ({ name: columnVisibility.target === false, ...columnVisibility }),
+		[columnVisibility]
+	)
+	const separateNameColumn = visibleFields.name
+	// The sorted row model caches by sorting state, and the Target sort key changes with the layout.
+	const tableSorting = useMemo(() => (separateNameColumn ? [...sorting] : sorting), [sorting, separateNameColumn])
 	const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
@@ -244,6 +251,7 @@ export default function NetworkMonitorsTableNew({
 
 	const columns = useMemo(() => {
 		let columns = getMonitorColumns({
+			separateNameColumn,
 			onEdit: setEditingMonitor,
 			onDelete: handleDeleteRequest,
 			onSetEnabled: handleSetEnabled,
@@ -251,7 +259,7 @@ export default function NetworkMonitorsTableNew({
 		columns = systemId ? columns.filter((col) => col.id !== "system") : columns
 		columns = canManageMonitors ? columns : columns.filter((col) => col.id !== "actions")
 		return columns
-	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, systemId])
+	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, separateNameColumn, systemId])
 
 	const table = useReactTable({
 		data: monitors,
@@ -273,9 +281,9 @@ export default function NetworkMonitorsTableNew({
 			minSize: 0,
 		},
 		state: {
-			sorting,
+			sorting: tableSorting,
 			columnFilters,
-			columnVisibility,
+			columnVisibility: visibleFields,
 			rowSelection,
 			globalFilter,
 			pagination,
@@ -291,7 +299,7 @@ export default function NetworkMonitorsTableNew({
 			const systemName = $allSystemsById.get()[monitor.system]?.name ?? ""
 			// Include the raw target so searches for the hidden URL scheme still match.
 			const searchString =
-				`${monitor.name}${getMonitorTarget(monitor)}${monitor.target}${monitor.protocol}${systemName}`.toLocaleLowerCase()
+				`${monitor.name} ${getMonitorTarget(monitor)} ${monitor.target} ${monitor.protocol} ${systemName}`.toLocaleLowerCase()
 			return matchesFilterGroups(searchString, parseFilterGroups(value))
 		},
 	})
@@ -722,26 +730,20 @@ function NetworkMonitorSheetContent({
 	const hasMonitorStats = comparing
 		? monitorStats.some((record) => record.stats != null)
 		: monitorStats.some((record) => record.stats?.[monitor.id] != null)
-	// The IP version is shown in the description row, and so is a tcp monitor's port.
-	const monitorLabel = monitor.protocol === "tcp" ? monitor.target : getMonitorTarget({ ...monitor, ipVersion: 0 })
+	// The IP version is shown in the description row, so leave it out of the title.
+	const monitorTarget = getMonitorTarget({ ...monitor, ipVersion: 0 })
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent className="w-full sm:max-w-220 overflow-auto p-4 sm:p-6">
 				<SheetHeader className="mb-0 border-b p-0 pb-4">
-					<SheetTitle>{monitor.name || monitorLabel}</SheetTitle>
+					<SheetTitle className="break-words">{monitor.name || monitorTarget}</SheetTitle>
 					<SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+						{monitor.name && <span className="w-full break-all">{monitorTarget}</span>}
 						<ServerIcon className="size-3.5 text-muted-foreground" />
 						<Link className="hover:underline" href={getPagePath($router, "system", { id: system?.id ?? "" })}>
 							{system?.name ?? ""}
 						</Link>
-						{monitor.name && (
-							<>
-								<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
-								<CrosshairIcon className="size-3.5 text-muted-foreground" />
-								<span className="break-all">{monitor.target}</span>
-							</>
-						)}
 						<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
 						<ArrowLeftRightIcon className="size-3.5 text-muted-foreground -me-0.5" />
 						{getMonitorProtocolLabel(monitor).toUpperCase()}

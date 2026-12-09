@@ -18,9 +18,11 @@ export function getMonitorTarget(monitor: MonitorTarget) {
 	return `${host}:${monitor.port}${family}`
 }
 
-/** The monitor's name, or its target when it has none. */
-export function getMonitorLabel(monitor: MonitorTarget & Partial<Pick<NetworkMonitorRecord, "name">>) {
-	return monitor.name || getMonitorTarget(monitor)
+export function getMonitorLabel(
+	monitor: MonitorTarget & Partial<Pick<NetworkMonitorRecord, "name">>,
+	target = getMonitorTarget(monitor)
+) {
+	return monitor.name ? `${monitor.name} (${target})` : target
 }
 
 export function isHttpsTarget(target: string) {
@@ -121,10 +123,12 @@ export function getMonitorCompareState({
 	const counts = new Map<string, number>()
 	const getSeriesLabel = (m: NetworkMonitorRecord, target: string) => {
 		const systemName = getSystemName(m.system)
-		return multiSystem && multiTarget ? `${systemName} · ${target}` : multiTarget ? target : systemName
+		if (!multiTarget) return systemName
+		const label = getMonitorLabel(m, target)
+		return multiSystem ? `${systemName} · ${label}` : label
 	}
 	for (const m of compareMonitors) {
-		const label = getSeriesLabel(m, getMonitorLabel(m))
+		const label = getSeriesLabel(m, getMonitorTarget(m))
 		labels.set(m.id, label)
 		counts.set(label, (counts.get(label) ?? 0) + 1)
 	}
