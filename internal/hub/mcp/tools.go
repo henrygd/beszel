@@ -1356,6 +1356,7 @@ func (h *mcphub) listNetworkMonitors(ctx context.Context, req *mcpsdk.CallToolRe
 		Monitors: make([]networkMonitor, 0, len(records))}
 	for _, monitorRecord := range records {
 		monitor := networkMonitor{
+			Name:     monitorRecord.GetString("name"),
 			Target:   monitorRecord.GetString("target"),
 			System:   names[monitorRecord.GetString("system")],
 			Protocol: monitorRecord.GetString("protocol"), // icmp, tcp, http or dns
@@ -1388,6 +1389,7 @@ func microsecondsToMs(us float64) *float64 {
 }
 
 type networkMonitor struct {
+	Name         string   `json:"name,omitempty"`
 	Target       string   `json:"target"`
 	System       string   `json:"system,omitempty"`   // system name (only when listing across systems)
 	Protocol     string   `json:"protocol,omitempty"` // icmp, tcp, http or dns
