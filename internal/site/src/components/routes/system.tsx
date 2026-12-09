@@ -14,14 +14,17 @@ import { BandwidthChart, ContainerNetworkChart } from "./system/charts/network-c
 import { TemperatureChart, FanChart, BatteryChart } from "./system/charts/sensor-charts"
 import { WiFiChart } from "./system/charts/wifi-chart"
 import { GpuPowerChart, GpuCharts } from "./system/charts/gpu-charts"
+import { ProxmoxCharts } from "./system/charts/proxmox-charts"
 import {
 	LazyContainersTable,
 	LazyNetworkMonitorsTable,
 	LazyHardwareInventory,
 	LazyPackageUpdatesTable,
+	LazyProxmoxTable,
 	LazySmartTable,
 	LazySystemdTable,
 	LazyZfsTable,
+	ProxmoxTable,
 	SystemdTable,
 } from "./system/lazy-tables"
 import { LoadAverageChart } from "./system/charts/load-average-chart"
@@ -34,7 +37,7 @@ import {
 	PackageIcon,
 	TerminalSquareIcon,
 } from "lucide-react"
-import { GpuIcon } from "../ui/icons"
+import { GpuIcon, ProxmoxIcon } from "../ui/icons"
 import ContainersTable from "../containers-table/containers-table"
 
 const SEMVER_0_14_0 = parseSemVer("0.14.0")
@@ -49,6 +52,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 		containerData,
 		chartData,
 		containerChartConfigs,
+		pveData,
 		details,
 		grid,
 		setGrid,
@@ -82,6 +86,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	const hasContainersTable = hasContainers && compareSemVer(chartData.agentVersion, SEMVER_0_14_0) >= 0
 	const hasSystemd = system.info.sv
 	const hasGpu = hasGpuData || hasGpuPowerData
+	const hasProxmox = pveData.length > 0 || !!system.info?.pvc
 	const hasZfs = Object.keys(systemStats.at(-1)?.stats?.z ?? {}).length > 0
 	const hasNetworkMonitors = supportsNetworkMonitors(system)
 	const hasHardware = system.status === SystemStatus.Up && !!system.info.hw
@@ -92,6 +97,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	const tabs = ["core", "network", "disk"]
 	if (hasGpu) tabs.push("gpu")
 	if (hasContainers) tabs.push("containers")
+	if (hasProxmox) tabs.push("proxmox")
 	if (hasSystemd) tabs.push("services")
 	if (packageUpdates) tabs.push("updates")
 	if (hasHardware) tabs.push("hardware")
@@ -157,6 +163,12 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 					{hasGpuPowerData && <GpuPowerChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />}
 				</div>
 
+				{pveData.length > 0 && (
+					<div className="grid xl:grid-cols-2 gap-4">
+						<ProxmoxCharts systemData={systemData} />
+					</div>
+				)}
+
 				{hasGpuData && lastGpus && (
 					<GpuCharts
 						chartData={chartData}
@@ -174,6 +186,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 				{hasZfs && <LazyZfsTable systemId={system.id} />}
 
 				{maybeHasSmartData && <LazySmartTable systemId={system.id} />}
+
+				{hasProxmox && <LazyProxmoxTable systemId={system.id} />}
 
 				{hasContainersTable && <LazyContainersTable systemId={system.id} />}
 
@@ -214,6 +228,12 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						<TabsTrigger value="containers" className="w-full flex items-center gap-2">
 							<ContainerIcon className="size-3.5" />
 							<Trans>Containers</Trans>
+						</TabsTrigger>
+					)}
+					{hasProxmox && (
+						<TabsTrigger value="proxmox" className="w-full flex items-center gap-2">
+							<ProxmoxIcon className="size-3.5" />
+							Proxmox
 						</TabsTrigger>
 					)}
 					{hasSystemd && (
@@ -317,6 +337,21 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 									/>
 								</div>
 								{hasContainersTable && <ContainersTable systemId={system.id} />}
+							</>
+						)}
+					</TabsContent>
+				)}
+
+				{hasProxmox && (
+					<TabsContent value="proxmox" forceMount className={activeTab === "proxmox" ? "contents" : "hidden"}>
+						{mountedTabs.has("proxmox") && (
+							<>
+								{pveData.length > 0 && (
+									<div className="grid xl:grid-cols-2 gap-4">
+										<ProxmoxCharts systemData={systemData} />
+									</div>
+								)}
+								<ProxmoxTable key={system.id} systemId={system.id} />
 							</>
 						)}
 					</TabsContent>

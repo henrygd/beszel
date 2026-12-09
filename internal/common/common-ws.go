@@ -30,6 +30,8 @@ const (
 	GetPackageUpdates
 	// Request recent logs for a systemd service from the agent.
 	GetSystemdLogs
+	// Request live details for a Proxmox VE guest from the agent.
+	GetProxmoxGuestDetails
 	// Request the hardware inventory from the agent
 	GetHardwareInventory
 	// Add new actions here...
@@ -92,4 +94,8 @@ type SystemdInfoRequest struct {
 
 type SystemdLogsRequest struct {
 	ServiceName string `cbor:"0,keyasint"`
+}
+
+type ProxmoxGuestDetailsRequest struct {
+	VMID uint32 `cbor:"0,keyasint"`
 }
