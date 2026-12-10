@@ -61,6 +61,7 @@ func NewHandlerRegistry() *HandlerRegistry {
 	registry.Register(common.GetZfsData, &GetZfsDataHandler{})
 	registry.Register(common.GetPackageUpdates, &GetPackageUpdatesHandler{})
 	registry.Register(common.GetProxmoxGuestDetails, &GetProxmoxGuestDetailsHandler{})
+	registry.Register(common.GetHardwareInventory, &GetHardwareInventoryHandler{})
 
 	return registry
 }

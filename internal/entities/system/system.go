@@ -219,6 +219,7 @@ type Info struct {
 	Proxmox []uint16 `json:"pve,omitempty" cbor:"28,keyasint,omitempty"`
 	// ProxmoxConfigured is set even if the last poll failed, so the UI can keep showing Proxmox data.
 	ProxmoxConfigured bool `json:"pvc,omitzero" cbor:"29,keyasint,omitempty"`
+	HardwareInventory bool `json:"hw,omitzero" cbor:"30,keyasint,omitempty"` // agent reports a hardware inventory
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table
