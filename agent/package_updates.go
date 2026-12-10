@@ -277,7 +277,7 @@ func newDnfCheck(dataDir string) packageUpdatesCheck {
 // checkDnf uses the system metadata cache only (-C), so it never downloads metadata.
 // check-update lists only available versions, so installed versions come from rpm.
 func checkDnf(ctx context.Context, env []string) (packageUpdatesResult, error) {
-	out, err := runPackageCommandEnv(ctx, env, []int{100}, "dnf", "-q", "-C", "check-update")
+	out, err := runDnfCheckUpdate(ctx, env)
 	if err != nil {
 		return packageUpdatesResult{}, err
 	}
@@ -297,7 +297,7 @@ func checkDnf(ctx context.Context, env []string) (packageUpdatesResult, error) {
 		}
 	}
 
-	out, err = runPackageCommandEnv(ctx, env, []int{100}, "dnf", "-q", "-C", "check-update", "--security")
+	out, err = runDnfCheckUpdate(ctx, env, "--security")
 	if err == nil {
 		// --security lists the lowest version that fixes an advisory, which may be
 		// older than the version check-update offers, so match on name.arch only
@@ -319,6 +319,21 @@ func checkDnf(ctx context.Context, env []string) (packageUpdatesResult, error) {
 		result.counts = append(result.counts, countSecurity(packages))
 	}
 	return result, nil
+}
+
+// runDnfCheckUpdate runs `dnf check-update`. A repo the agent user cannot read
+// (CloudLinux ELS tokens are root-only) makes the whole command fail before it
+// lists anything. Retry once, skipping repos that cannot be read (#2928).
+func runDnfCheckUpdate(ctx context.Context, env []string, extra ...string) (string, error) {
+	args := append([]string{"-q", "-C"}, extra...)
+	args = append(args, "check-update")
+	out, err := runPackageCommandEnv(ctx, env, []int{100}, "dnf", args...)
+	if err == nil {
+		return out, nil
+	}
+	retry := append([]string{"-q", "-C", "--setopt=skip_if_unavailable=True"}, extra...)
+	retry = append(retry, "check-update")
+	return runPackageCommandEnv(ctx, env, []int{100}, "dnf", retry...)
 }
 
 // newZypperCheck lists package updates. Security updates come from patches, which
