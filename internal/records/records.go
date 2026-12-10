@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/henrygd/beszel/internal/entities/adguard"
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/henrygd/beszel/internal/entities/proxmox"
@@ -92,8 +93,8 @@ func (rm *RecordManager) CreateLongerRecords() {
 	err := rm.app.RunInTransaction(func(txApp core.App) error {
 		var err error
 
-		collections := [3]*core.Collection{}
-		for i, name := range [3]string{"system_stats", "container_stats", "pve_stats"} {
+		collections := [4]*core.Collection{}
+		for i, name := range [4]string{"system_stats", "container_stats", "pve_stats", "adguard_stats"} {
 			collections[i], err = txApp.FindCachedCollectionByNameOrId(name)
 			if err != nil {
 				return err
@@ -177,6 +178,8 @@ func (rm *RecordManager) CreateLongerRecords() {
 						longerRecord.Set("stats", AverageContainerStats(shorterRecords))
 					case "pve_stats":
 						longerRecord.Set("stats", AverageProxmoxStats(shorterRecords))
+					case "adguard_stats":
+						longerRecord.Set("stats", SumAdguardStats(shorterRecords))
 					}
 					if err := txApp.SaveNoValidate(longerRecord); err != nil {
 						txApp.Logger().Error("failed to save longer record", "err", err)
@@ -713,6 +716,19 @@ func AverageProxmoxStats(records []StatsRecord) []proxmox.GuestStats {
 		allStats = append(allStats, gs)
 	}
 	return AverageProxmoxStatsSlice(allStats)
+}
+
+// SumAdguardStats adds AdGuard samples. Counts and upstream time sum. Tops merge.
+func SumAdguardStats(records []StatsRecord) adguard.Sample {
+	samples := make([]adguard.Sample, 0, len(records))
+	for _, record := range records {
+		var sample adguard.Sample
+		if err := json.Unmarshal(record.Stats, &sample); err != nil {
+			continue
+		}
+		samples = append(samples, sample)
+	}
+	return adguard.SumSamples(samples)
 }
 
 // AverageProxmoxStatsSlice averages guest stats by VMID across records. Only

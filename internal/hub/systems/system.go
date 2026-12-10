@@ -312,6 +312,12 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 			}
 		}
 
+		if data.Adguard != nil {
+			if err := createAdguardRecord(txApp, data.Adguard, sys.Id); err != nil {
+				return err
+			}
+		}
+
 		// Update systemd service records when the agent reports a fresh snapshot.
 		// The length check keeps snapshots from older agents working, while the
 		// explicit marker lets newer agents report that a fresh snapshot is empty.

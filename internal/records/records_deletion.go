@@ -63,7 +63,7 @@ func deleteOldAlertsHistory(app core.App, countToKeep, countBeforeDeletion int) 
 // Deletes system_stats records older than what is displayed in the UI
 func deleteOldSystemStats(app core.App) error {
 	// Collections to process
-	collections := [4]string{"system_stats", "container_stats", "network_monitor_stats", "pve_stats"}
+	collections := [5]string{"system_stats", "container_stats", "network_monitor_stats", "pve_stats", "adguard_stats"}
 
 	// Record types and their retention periods
 	type RecordDeletionData struct {
