@@ -415,6 +415,23 @@ mkdir -p "$(dirname "` + repomd + `")" && touch "` + repomd + `"`,
 		require.NoError(t, err)
 		assert.NoFileExists(t, staleFile)
 	})
+
+	// An unreadable repo fails the first check. The retry skips it and still
+	// reports updates from the repos the agent can read (#2928).
+	t.Run("unreadable repo is skipped", func(t *testing.T) {
+		fakeCommands(t, map[string]string{
+			"dnf": `case "$*" in
+*--security*) exit 1 ;;
+*skip_if_unavailable*) echo "bash.x86_64 5.1.8-9.el9 baseos"; exit 100 ;;
+*) echo "Error: Cannot read file" >&2; exit 1 ;;
+esac`,
+			"rpm": `echo "bash.x86_64 5.1.8-6.el9_1"`,
+		})
+		result, err := newDnfCheck(t.TempDir())(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []uint16{1}, result.counts)
+		assert.Equal(t, []system.PackageUpdate{{Name: "bash", Current: "5.1.8-6.el9_1", Available: "5.1.8-9.el9"}}, result.packages)
+	})
 }
 
 func TestDetectPackageManager(t *testing.T) {
