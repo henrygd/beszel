@@ -19,15 +19,7 @@ import {
 	WifiIcon,
 } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
-import {
-	BatteryState,
-	ConnectionType,
-	connectionTypeLabels,
-	ContainerHealth,
-	ContainerHealthLabels,
-	MeterState,
-	SystemStatus,
-} from "@/lib/enums"
+import { BatteryState, ConnectionType, connectionTypeLabels, MeterState, SystemStatus } from "@/lib/enums"
 import { $userSettings } from "@/lib/stores"
 import { cn, decimalString, formatBytes, formatTemperature, parseSemVer, secondsToUptimeString } from "@/lib/utils"
 import { batteryStateTranslations } from "@/lib/i18n"
@@ -383,11 +375,13 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			header: sortableHeader,
 			hideSort: true,
 			sortingFn: (a, b) => {
-				// sort priorities: 1) unhealthy containers, 2) total containers
+				// sort priorities: 1) has unhealthy containers (dot color), 2) total containers
 				const [totalCountA, numUnhealthyA] = a.original.info.cn ?? [0, 0]
 				const [totalCountB, numUnhealthyB] = b.original.info.cn ?? [0, 0]
-				if (numUnhealthyA !== numUnhealthyB) {
-					return numUnhealthyA - numUnhealthyB
+				const hasUnhealthyA = numUnhealthyA > 0 ? 1 : 0
+				const hasUnhealthyB = numUnhealthyB > 0 ? 1 : 0
+				if (hasUnhealthyA !== hasUnhealthyB) {
+					return hasUnhealthyA - hasUnhealthyB
 				}
 				return totalCountA - totalCountB
 			},
@@ -397,19 +391,35 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				if (sys.status !== SystemStatus.Up || totalCount === 0) {
 					return null
 				}
-				return (
+				const content = (
 					<span className="tabular-nums whitespace-nowrap flex gap-1.5 items-center">
 						<span
 							className={cn("block size-2 rounded-full", {
-								[STATUS_COLORS[SystemStatus.Down]]: numUnhealthy > 0,
-								[STATUS_COLORS[SystemStatus.Up]]: numUnhealthy === 0,
+								[STATUS_COLORS.pending]: numUnhealthy > 0,
+								[STATUS_COLORS.up]: numUnhealthy === 0,
 							})}
 						/>
-						{totalCount}{" "}
-						<span className="text-muted-foreground text-sm -ms-0.5">
-							({ContainerHealthLabels[ContainerHealth.Unhealthy].toLowerCase()}: {numUnhealthy})
-						</span>
+						{plural(totalCount, { one: "# container", other: "# containers" })}
 					</span>
+				)
+				if (numUnhealthy === 0) {
+					return content
+				}
+				return (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Link
+								href={getPagePath($router, "system", { id: sys.id })}
+								tabIndex={-1}
+								className="relative z-10 w-fit block"
+							>
+								{content}
+							</Link>
+						</TooltipTrigger>
+						<TooltipContent>
+							{plural(numUnhealthy, { one: "# unhealthy container", other: "# unhealthy containers" })}
+						</TooltipContent>
+					</Tooltip>
 				)
 			},
 		},
