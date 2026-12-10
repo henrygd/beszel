@@ -197,9 +197,11 @@ export function useSystemData(id: string) {
 					if (containerPoint) {
 						setContainerData((prev) => appendData(prev, [containerPoint], expectedInterval, 60))
 					}
-					if (pvePoint) {
-						setPveData((prev) => appendData(prev, [pvePoint], expectedInterval, 60))
-					}
+					setPveData((prev) => {
+						if (!pvePoint && !prev.length) return prev
+						// Keep the window moving even when no guests are running.
+						return appendData(prev, [pvePoint ?? makePvePoint(now, [])], expectedInterval, 60)
+					})
 				},
 				{ query: { system: system.id } }
 			)

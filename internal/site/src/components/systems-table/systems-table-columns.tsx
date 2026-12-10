@@ -3,14 +3,16 @@ import { plural, t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import { getPagePath } from "@nanostores/router"
-import type { CellContext, ColumnDef, HeaderContext } from "@tanstack/react-table"
+import type { CellContext, ColumnDef, HeaderContext, Row } from "@tanstack/react-table"
 import type { ClassValue } from "clsx"
 import {
 	ArrowUpDownIcon,
 	ChevronRightSquareIcon,
 	ClockArrowUp,
+	ContainerIcon,
 	CpuIcon,
 	HardDriveIcon,
+	type LucideIcon,
 	MemoryStickIcon,
 	PackageIcon,
 	ServerIcon,
@@ -365,63 +367,22 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				)
 			},
 		},
-		{
-			accessorFn: ({ info }) => info.sv?.[0],
+		issueCountColumn({
+			id: "containers",
+			key: "cn",
+			name: () => t`Containers`,
+			Icon: ContainerIcon,
+			label: (n) => plural(n, { one: "# container", other: "# containers" }),
+			issueLabel: (n) => plural(n, { one: "# unhealthy container", other: "# unhealthy containers" }),
+		}),
+		issueCountColumn({
 			id: "services",
+			key: "sv",
 			name: () => t`Services`,
-			size: 50,
 			Icon: TerminalSquareIcon,
-			header: sortableHeader,
-			hideSort: true,
-			sortingFn: (a, b) => {
-				// sort priorities: 1) has failed services (dot color), 2) total services
-				const [totalCountA, numFailedA] = a.original.info.sv ?? [0, 0]
-				const [totalCountB, numFailedB] = b.original.info.sv ?? [0, 0]
-				const hasFailedA = numFailedA > 0 ? 1 : 0
-				const hasFailedB = numFailedB > 0 ? 1 : 0
-				if (hasFailedA !== hasFailedB) {
-					return hasFailedA - hasFailedB
-				}
-				return totalCountA - totalCountB
-			},
-			cell(info) {
-				const sys = info.row.original
-				const [totalCount, numFailed] = sys.info.sv ?? [0, 0]
-				if (sys.status !== SystemStatus.Up || totalCount === 0) {
-					return null
-				}
-				const content = (
-					<span className="tabular-nums whitespace-nowrap flex gap-1.5 items-center">
-						<span
-							className={cn("block size-2 rounded-full", {
-								[STATUS_COLORS.pending]: numFailed > 0,
-								[STATUS_COLORS.up]: numFailed === 0,
-							})}
-						/>
-						{plural(totalCount, { one: "# service", other: "# services" })}
-					</span>
-				)
-				if (numFailed === 0) {
-					return content
-				}
-				return (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Link
-								href={getPagePath($router, "system", { id: sys.id })}
-								tabIndex={-1}
-								className="relative z-10 w-fit block"
-							>
-								{content}
-							</Link>
-						</TooltipTrigger>
-						<TooltipContent>
-							{plural(numFailed, { one: "# failed service", other: "# failed services" })}
-						</TooltipContent>
-					</Tooltip>
-				)
-			},
-		},
+			label: (n) => plural(n, { one: "# service", other: "# services" }),
+			issueLabel: (n) => plural(n, { one: "# failed service", other: "# failed services" }),
+		}),
 		{
 			accessorFn: ({ info }) => info.pu?.[0],
 			id: "updates",
@@ -534,6 +495,82 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			),
 		},
 	] as ColumnDef<SystemRecord>[]
+}
+
+/**
+ * Column for a `[total, numWithIssues]` count in system info (e.g. services, containers).
+ * Shows a yellow dot and a tooltip linking to the system when any item has an issue.
+ */
+function issueCountColumn({
+	id,
+	key,
+	name,
+	Icon,
+	label,
+	issueLabel,
+}: {
+	id: string
+	key: "sv" | "cn"
+	name: () => string
+	Icon: LucideIcon
+	label: (count: number) => string
+	issueLabel: (count: number) => string
+}) {
+	return {
+		accessorFn: ({ info }: SystemRecord) => info[key]?.[0],
+		id,
+		name,
+		size: 50,
+		Icon,
+		header: sortableHeader,
+		hideSort: true,
+		sortingFn: (a: Row<SystemRecord>, b: Row<SystemRecord>) => {
+			// sort priorities: 1) has items with issues (dot color), 2) total items
+			const [totalA, issuesA] = a.original.info[key] ?? [0, 0]
+			const [totalB, issuesB] = b.original.info[key] ?? [0, 0]
+			const hasIssuesA = issuesA > 0 ? 1 : 0
+			const hasIssuesB = issuesB > 0 ? 1 : 0
+			if (hasIssuesA !== hasIssuesB) {
+				return hasIssuesA - hasIssuesB
+			}
+			return totalA - totalB
+		},
+		cell(info: CellContext<SystemRecord, unknown>) {
+			const sys = info.row.original
+			const [total, numIssues] = sys.info[key] ?? [0, 0]
+			if (sys.status !== SystemStatus.Up || total === 0) {
+				return null
+			}
+			const content = (
+				<span className="tabular-nums whitespace-nowrap flex gap-1.5 items-center">
+					<span
+						className={cn("block size-2 rounded-full", {
+							[STATUS_COLORS.pending]: numIssues > 0,
+							[STATUS_COLORS.up]: numIssues === 0,
+						})}
+					/>
+					{label(total)}
+				</span>
+			)
+			if (numIssues === 0) {
+				return content
+			}
+			return (
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<Link
+							href={getPagePath($router, "system", { id: sys.id })}
+							tabIndex={-1}
+							className="relative z-10 w-fit block"
+						>
+							{content}
+						</Link>
+					</TooltipTrigger>
+					<TooltipContent>{issueLabel(numIssues)}</TooltipContent>
+				</Tooltip>
+			)
+		},
+	}
 }
 
 function sortableHeader(context: HeaderContext<SystemRecord, unknown>) {
