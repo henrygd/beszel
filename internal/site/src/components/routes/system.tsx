@@ -15,6 +15,7 @@ import { TemperatureChart, FanChart, BatteryChart } from "./system/charts/sensor
 import { WiFiChart } from "./system/charts/wifi-chart"
 import { GpuPowerChart, GpuCharts } from "./system/charts/gpu-charts"
 import { ProxmoxCharts } from "./system/charts/proxmox-charts"
+import { AdguardPanel } from "./system/adguard-panel"
 import {
 	LazyContainersTable,
 	LazyNetworkMonitorsTable,
@@ -157,6 +158,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						<ProxmoxCharts systemData={systemData} />
 					</div>
 				)}
+
+				<AdguardPanel systemId={system.id} configured={!!system.info?.agc} />
 
 				{hasGpuData && lastGpus && (
 					<GpuCharts

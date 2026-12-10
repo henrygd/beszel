@@ -100,6 +100,8 @@ export interface SystemInfo {
 	pve?: [number, number]
 	/** proxmox monitoring is configured on the agent */
 	pvc?: boolean
+	/** AdGuard Home monitoring is configured on the agent */
+	agc?: boolean
 }
 
 export interface SystemStats {
