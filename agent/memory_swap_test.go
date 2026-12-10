@@ -26,6 +26,7 @@ func TestUpdateMemoryStatsDarwinSwap(t *testing.T) {
 		assert.Equal(t, [2]uint64{4 * gib, 3 * gib}, stats.SwapBytes, goos)
 		assert.Equal(t, float64(4), stats.Swap, goos)
 		assert.Equal(t, float64(3), stats.SwapUsed, goos)
+		assert.Equal(t, float64(75), stats.SwapPct, goos)
 	}
 
 	// Linux keeps the VirtualMemory values.

@@ -68,6 +68,7 @@ type Stats struct {
 	MemBytes          [4]uint64            `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`  // [total, used, buff/cache, zfs arc] bytes
 	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
 	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
+	SwapPct           float64              `json:"sp" cbor:"43,keyasint"`
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
@@ -218,7 +219,8 @@ type Info struct {
 	// successfully (including [0, 0]), so the hub can tell an empty guest list from a failed poll.
 	Proxmox []uint16 `json:"pve,omitempty" cbor:"28,keyasint,omitempty"`
 	// ProxmoxConfigured is set even if the last poll failed, so the UI can keep showing Proxmox data.
-	ProxmoxConfigured bool `json:"pvc,omitzero" cbor:"29,keyasint,omitempty"`
+	ProxmoxConfigured bool    `json:"pvc,omitzero" cbor:"29,keyasint,omitempty"`
+	SwapPct           float64 `json:"sp" cbor:"30,keyasint"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table
