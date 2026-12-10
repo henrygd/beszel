@@ -41,6 +41,7 @@ type Agent struct {
 	netInterfaceDeltaTrackers map[uint16]*deltatracker.DeltaTracker[string, uint64] // Per-cache-time NIC delta trackers
 	dockerManager             *dockerManager                                        // Manages Docker API requests
 	proxmoxManager            *proxmoxManager                                       // Manages Proxmox VE API requests
+	adguardManager            *adguardManager                                       // Polls AdGuard Home when configured
 	sensorConfig              *SensorConfig                                         // Sensors config
 	tempsReading              atomic.Bool                                           // A temperature read is still running (possibly blocked in the kernel)
 	fansReading               atomic.Bool                                           // A fan read is still running (possibly blocked in the kernel)
@@ -125,6 +126,7 @@ func NewAgent(dataDir ...string) (agent *Agent, err error) {
 
 	// initialize proxmox manager (nil unless PROXMOX_TOKEN is set)
 	agent.proxmoxManager = newProxmoxManager()
+	agent.adguardManager = newAdguardManager(agent.dataDir)
 
 	// initialize system info
 	agent.refreshSystemDetails()
@@ -243,6 +245,13 @@ func (a *Agent) gatherStats(options common.DataRequestOptions) *system.CombinedD
 			slog.Debug("Proxmox", "guests", len(guests))
 		} else {
 			slog.Debug("Proxmox", "err", err)
+		}
+	}
+
+	if a.adguardManager != nil {
+		data.Info.AdguardConfigured = true
+		if sample := a.adguardManager.Poll(context.Background()); sample != nil {
+			data.Adguard = sample
 		}
 	}
 

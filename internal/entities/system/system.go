@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/henrygd/beszel/internal/entities/adguard"
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/henrygd/beszel/internal/entities/proxmox"
@@ -219,6 +220,8 @@ type Info struct {
 	Proxmox []uint16 `json:"pve,omitempty" cbor:"28,keyasint,omitempty"`
 	// ProxmoxConfigured is set even if the last poll failed, so the UI can keep showing Proxmox data.
 	ProxmoxConfigured bool `json:"pvc,omitzero" cbor:"29,keyasint,omitempty"`
+	// AdguardConfigured is set when the agent has AdGuard Home credentials, even if a poll was skipped.
+	AdguardConfigured bool `json:"agc,omitzero" cbor:"30,keyasint,omitempty"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table
@@ -251,4 +254,6 @@ type CombinedData struct {
 	Monitors               map[string]monitor.Result `cbor:"6,keyasint"`
 	// Proxmox holds Proxmox VE guests on the agent's node. Only meaningful when Info.Proxmox is set.
 	Proxmox []*proxmox.Guest `json:"-" cbor:"7,keyasint,omitempty"`
+	// Adguard is set only when this poll produced a sample. A skipped poll leaves it empty.
+	Adguard *adguard.Sample `json:"-" cbor:"8,keyasint,omitempty"`
 }
