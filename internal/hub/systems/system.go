@@ -344,6 +344,7 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 
 		// update system record (do this last because it triggers alerts and we need above records to be inserted first)
 		systemRecord.Set("status", up)
+		data.Info.Containers = getContainerCounts(data.Containers)
 		// Distinguish an idle GPU from a system without GPU data (#2312)
 		info := struct {
 			system.Info
@@ -383,6 +384,19 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 	}
 	return systemRecord, err
+}
+
+func getContainerCounts(stats []*container.Stats) []uint16 {
+	if len(stats) == 0 {
+		return nil
+	}
+	unhealthy := uint16(0)
+	for _, stat := range stats {
+		if stat.Health == container.DockerHealthUnhealthy {
+			unhealthy++
+		}
+	}
+	return []uint16{uint16(len(stats)), unhealthy}
 }
 
 // sanitizeNilEntries removes null elements from agent-supplied slices and maps

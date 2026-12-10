@@ -100,6 +100,8 @@ export interface SystemInfo {
 	pve?: [number, number]
 	/** proxmox monitoring is configured on the agent */
 	pvc?: boolean
+	/** containers [totalContainers, numUnhealthyContainers] */
+	cn?: [number, number]
 }
 
 export interface SystemStats {
