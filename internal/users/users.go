@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/henrygd/beszel/internal/hub/utils"
 	"github.com/henrygd/beszel/internal/migrations"
@@ -48,6 +49,69 @@ func (um *UserManager) InitializeOAuthUserRole(e *core.RecordAuthWithOAuth2Reque
 		e.CreateData["role"] = oauthDefaultRole(e.App)
 	}
 	return e.Next()
+}
+
+// LowercaseEmail stores auth emails in canonical form. Mailbox names are
+// case-insensitive in practice, and a mixed-case address otherwise cannot
+// sign in as its lowercase equivalent (#1887).
+func (um *UserManager) LowercaseEmail(e *core.RecordEvent) error {
+	email := strings.ToLower(strings.TrimSpace(e.Record.GetString("email")))
+	if email != "" && email != e.Record.GetString("email") {
+		e.Record.SetEmail(email)
+	}
+	return e.Next()
+}
+
+// NormalizeAuthEmail finds the account for a password login without requiring
+// the typed address to match the stored casing. An existing mixed-case address
+// still matches, and when two records differ only by case the one whose
+// password validates is used.
+func (um *UserManager) NormalizeAuthEmail(e *core.RecordAuthWithPasswordRequestEvent) error {
+	identity := strings.ToLower(strings.TrimSpace(e.Identity))
+	if identity == "" || !strings.Contains(identity, "@") {
+		return e.Next()
+	}
+	e.Identity = identity
+	if e.Record == nil {
+		records, err := e.App.FindRecordsByFilter(
+			e.Collection,
+			"email:lower = {:email}",
+			"",
+			0,
+			0,
+			dbx.Params{"email": identity},
+		)
+		if err != nil {
+			return err
+		}
+		e.Record = matchEmailRecord(records, identity, e.Password)
+	}
+	return e.Next()
+}
+
+func matchEmailRecord(records []*core.Record, identity, password string) *core.Record {
+	switch len(records) {
+	case 0:
+		return nil
+	case 1:
+		return records[0]
+	}
+	var fallback *core.Record
+	for _, record := range records {
+		if !strings.EqualFold(record.GetString("email"), identity) {
+			continue
+		}
+		if record.ValidatePassword(password) {
+			return record
+		}
+		if fallback == nil && record.GetString("email") == identity {
+			fallback = record
+		}
+	}
+	if fallback != nil {
+		return fallback
+	}
+	return records[0]
 }
 
 // Initialize user role if not set
@@ -128,7 +192,7 @@ func (um *UserManager) CreateFirstUser(e *core.RequestEvent) error {
 			return err
 		}
 		user := core.NewRecord(collection)
-		user.SetEmail(data.Email)
+		user.SetEmail(strings.ToLower(strings.TrimSpace(data.Email)))
 		user.SetPassword(data.Password)
 		user.Set("role", "admin")
 		user.Set("verified", true)
@@ -141,7 +205,7 @@ func (um *UserManager) CreateFirstUser(e *core.RequestEvent) error {
 			return err
 		}
 		adminUser := core.NewRecord(collection)
-		adminUser.SetEmail(data.Email)
+		adminUser.SetEmail(strings.ToLower(strings.TrimSpace(data.Email)))
 		adminUser.SetPassword(data.Password)
 		if err := txApp.Save(adminUser); err != nil {
 			return err

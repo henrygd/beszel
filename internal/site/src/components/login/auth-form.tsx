@@ -97,7 +97,7 @@ export function UserAuthForm({
 					return
 				}
 				const { password, passwordConfirm } = result.output
-				email = result.output.email
+				email = result.output.email.trim().toLowerCase()
 				if (isFirstRun) {
 					// check that passwords match
 					if (password !== passwordConfirm) {

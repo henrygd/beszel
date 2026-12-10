@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/henrygd/beszel/internal/migrations"
@@ -170,4 +172,61 @@ func TestCreateFirstUserAtomic(t *testing.T) {
 			require.NotEqual(t, migrations.TempAdminEmail, admins[0].Email())
 		})
 	}
+}
+
+func TestEmailLoginIsCaseInsensitive(t *testing.T) {
+	h, err := beszelTests.NewTestHub(t.TempDir())
+	require.NoError(t, err)
+	defer h.Cleanup()
+	h.StartHub()
+
+	collection, err := h.FindCollectionByNameOrId("users")
+	require.NoError(t, err)
+	user := core.NewRecord(collection)
+	user.SetEmail("Foo@Bar.com")
+	user.SetPassword("password123")
+	user.SetVerified(true)
+	require.NoError(t, h.Save(user))
+
+	stored, err := h.FindRecordById("users", user.Id)
+	require.NoError(t, err)
+	require.Equal(t, "foo@bar.com", stored.Email())
+
+	r, err := apis.NewRouter(h.App)
+	require.NoError(t, err)
+	mux, err := r.BuildMux()
+	require.NoError(t, err)
+	login := func(collectionName, identity, password string) *httptest.ResponseRecorder {
+		body := `{"identity":"` + identity + `","password":"` + password + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/collections/"+collectionName+"/auth-with-password", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		return res
+	}
+
+	res := login("users", "FOO@bar.com", "password123")
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	res = login("users", "foo@bar.com", "wrong-password-1")
+	require.Equal(t, http.StatusBadRequest, res.Code, res.Body.String())
+
+	// A row created before emails were normalized keeps its original casing.
+	_, err = h.DB().NewQuery("UPDATE users SET email = {:email} WHERE id = {:id}").Bind(dbx.Params{
+		"email": "Foo@Bar.com",
+		"id":    user.Id,
+	}).Execute()
+	require.NoError(t, err)
+	res = login("users", "foo@bar.com", "password123")
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+
+	admin, err := beszelTests.CreateSuperuser(h, "Admin@Example.com", "password123")
+	require.NoError(t, err)
+	require.Equal(t, "admin@example.com", admin.Email())
+	_, err = h.DB().NewQuery("UPDATE _superusers SET email = {:email} WHERE id = {:id}").Bind(dbx.Params{
+		"email": "Admin@Example.com",
+		"id":    admin.Id,
+	}).Execute()
+	require.NoError(t, err)
+	res = login(core.CollectionNameSuperusers, "admin@example.com", "password123")
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
 }
