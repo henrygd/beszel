@@ -3,9 +3,9 @@ set -e
 
 [ "$1" = "configure" ] || exit 0
 
-CONFIG_FILE=/etc/beszel-agent.conf
-SERVICE=beszel-agent
-SERVICE_USER=beszel
+CONFIG_FILE=/etc/infrarr-agent.conf
+SERVICE=infrarr-agent
+SERVICE_USER=infrarr-agent
 
 . /usr/share/debconf/confmodule
 
@@ -32,6 +32,14 @@ if getent group docker >/dev/null 2>&1; then
 	fi
 fi
 
+# Read S.M.A.R.T. data (only if disk group exists)
+if getent group disk >/dev/null 2>&1; then
+	if ! getent group disk | grep -q "$SERVICE_USER"; then
+		echo "Adding $SERVICE_USER to disk group"
+		usermod -aG disk "$SERVICE_USER"
+	fi
+fi
+
 # Create config file if it doesn't already exist
 if [ ! -f "$CONFIG_FILE" ]; then
 	touch "$CONFIG_FILE"
@@ -41,7 +49,7 @@ fi;
 
 # Only add key to config if it's not already present
 if ! grep -q "^KEY=" "$CONFIG_FILE"; then
-	db_get beszel-agent/key
+	db_get infrarr-agent/key
 	echo "KEY=$RET" > "$CONFIG_FILE"
 fi;
 

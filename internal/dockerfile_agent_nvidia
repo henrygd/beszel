@@ -10,7 +10,7 @@ COPY . ./
 
 # Build
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags glibc -ldflags "-w -s" -o /agent ./internal/cmd/agent
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags glibc -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
 
 # --------------------------
 # Smartmontools builder stage
@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y \
 # Final image: GPU-enabled agent with nvidia-smi
 # --------------------------
 FROM nvidia/cuda:12.2.2-base-ubuntu22.04
-COPY --from=builder /agent /agent
+COPY --from=builder /infrarr-agent /infrarr-agent
 
 # AMD GPU name lookup (used by agent on hybrid laptops when /usr/share/libdrm/amdgpu.ids is read)
 COPY --from=builder /app/agent/test-data/amdgpu.ids /usr/share/libdrm/amdgpu.ids
@@ -49,6 +49,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Ensure data persistence across container recreations
-VOLUME ["/var/lib/beszel-agent"]
+VOLUME ["/var/lib/infrarr-agent"]
 
-ENTRYPOINT ["/agent"]
+ENTRYPOINT ["/infrarr-agent"]

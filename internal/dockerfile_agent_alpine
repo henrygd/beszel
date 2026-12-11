@@ -13,15 +13,15 @@ ARG TARGETOS TARGETARCH TARGETVARIANT
 RUN if [ "$TARGETARCH" = "arm" ] && [ -n "$TARGETVARIANT" ]; then \
     export GOARM="${TARGETVARIANT#v}"; \
   fi; \
-  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o /agent ./internal/cmd/agent
+  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
 
 RUN rm -rf /tmp/*
 
 # --------------------------
-# Final image: default scratch-based agent
+# Final image: infrarr-agent
 # --------------------------
 FROM alpine:3.24
-COPY --from=builder /agent /agent
+COPY --from=builder /infrarr-agent /infrarr-agent
 
 # AMD GPU name lookup (used by agent on Linux when /usr/share/libdrm/amdgpu.ids is read)
 COPY --from=builder /app/agent/test-data/amdgpu.ids /usr/share/libdrm/amdgpu.ids
@@ -29,6 +29,6 @@ COPY --from=builder /app/agent/test-data/amdgpu.ids /usr/share/libdrm/amdgpu.ids
 RUN apk add --no-cache smartmontools zfs
 
 # Ensure data persistence across container recreations
-VOLUME ["/var/lib/beszel-agent"]
+VOLUME ["/var/lib/infrarr-agent"]
 
-ENTRYPOINT ["/agent"]
+ENTRYPOINT ["/infrarr-agent"]

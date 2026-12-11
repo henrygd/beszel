@@ -1,8 +1,8 @@
 Format: http://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: Beszel
-Upstream-Contact: henrygd <hank@henrygd.me>
-Source: https://beszel.dev/
+Upstream-Name: infrarr-agent (derived from Beszel)
+Source: https://github.com/henrygd/beszel
 
 Files: *
 Copyright: 2024 henrygd
+           Infrarr agent contributors
 License: MIT

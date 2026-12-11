@@ -10,7 +10,7 @@ COPY . ./
 
 # Build
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o /agent ./internal/cmd/agent
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
 
 # --------------------------
 # Final image
@@ -18,11 +18,11 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o
 # --------------------------
 FROM alpine:3.24
 
-COPY --from=builder /agent /agent
+COPY --from=builder /infrarr-agent /infrarr-agent
 
 RUN apk add --no-cache -X https://dl-cdn.alpinelinux.org/alpine/edge/testing igt-gpu-tools nvtop smartmontools zfs
 
 # Ensure data persistence across container recreations
-VOLUME ["/var/lib/beszel-agent"]
+VOLUME ["/var/lib/infrarr-agent"]
 
-ENTRYPOINT ["/agent"]
+ENTRYPOINT ["/infrarr-agent"]

@@ -1,24 +1,21 @@
-# Specialized images available for Nvidia / Intel GPUs
-#
-# Docs: https://beszel.dev/guide/agent-installation
-# Env vars: https://beszel.dev/guide/environment-variables
+# Example infrarr-agent service. Replace <owner> with the GitHub account that
+# publishes the images. Image tags: latest (scratch), alpine (smartmontools),
+# nvidia, intel. See the README for the settings and what each feature needs.
 
 services:
-  beszel-agent:
-    image: henrygd/beszel-agent
-    container_name: beszel-agent
+  infrarr-agent:
+    image: ghcr.io/<owner>/infrarr-agent:latest
+    container_name: infrarr-agent
     restart: unless-stopped
     network_mode: host
     volumes:
-      - ./beszel_agent_data:/var/lib/beszel-agent
+      - ./infrarr_agent_data:/var/lib/infrarr-agent
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # monitor other disks / partitions by mounting a folder in /extra-filesystems
-      # - /mnt/disk1/.beszel:/extra-filesystems/disk1:ro
+      # - /mnt/disk1/.infrarr:/extra-filesystems/disk1:ro
     environment:
       LISTEN: 45876
-      KEY: "<public key>"
-      HUB_URL: "<hub url>"
-      TOKEN: "<token>"
-    # healthcheck:
-    #   test: ['CMD', '/agent', 'health']
-    #   interval: 120s
+      KEY: "<public key of the caller>"
+    healthcheck:
+      test: ["CMD", "/infrarr-agent", "health"]
+      interval: 120s

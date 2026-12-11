@@ -1,5 +1,5 @@
-Template: beszel-agent/key
+Template: infrarr-agent/key
 Type: string
-Description: SSH public key provided by beszel hub:
+Description: SSH public key of the caller allowed to connect:
  If you leave this blank, you will need to configure it in 
- /etc/beszel-agent.conf before starting Beszel.
+ /etc/infrarr-agent.conf before starting the agent.
