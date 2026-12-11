@@ -10,6 +10,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/henrygd/beszel/internal/hub/systems"
+	"github.com/henrygd/beszel/internal/hub/utils"
 )
 
 // generateMonitorID creates a stable hash ID for a monitor based on its configuration and the system it belongs to.
@@ -69,7 +70,7 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 		// from the manager; their monitors will sync when they reconnect.
 		system, err := hub.sm.GetSystem(e.Record.GetString("system"))
 		if err == nil && system.GetStatus() == "up" {
-			go hub.upsertNetworkMonitor(e.Record, true)
+			utils.SafeGo("network monitor upsert", func() { _ = hub.upsertNetworkMonitor(e.Record, true) })
 		}
 		return nil
 	})

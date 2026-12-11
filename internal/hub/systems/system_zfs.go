@@ -11,6 +11,7 @@ import (
 	"github.com/henrygd/beszel"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/entities/zfs"
+	"github.com/henrygd/beszel/internal/hub/utils"
 )
 
 var errIncompleteZfsData = errors.New("incomplete ZFS pool inventory")
@@ -32,7 +33,15 @@ func (sys *System) FetchAndSaveZfsPools(force bool) error {
 		sys.recordZfsFetchResult(err, 0)
 		return err
 	}
-	err = sys.saveZfsPools(zfsData)
+	// Same as the SMART fetch: the system may be gone by the time the agent answers.
+	if err := sys.contextErr(); err != nil {
+		return err
+	}
+	// As with SMART: a panic while saving still records a failed fetch.
+	err = utils.SafeCall("zfs save", func() error { return sys.saveZfsPools(zfsData) })
+	if sys.contextErr() != nil {
+		return err
+	}
 	poolCount := 0
 	if zfsData != nil {
 		poolCount = len(zfsData.Pools)
@@ -73,6 +82,15 @@ func (sys *System) zfsFetchInterval() time.Duration {
 		return sys.zfsInterval
 	}
 	return time.Hour
+}
+
+// startBackgroundZfsFetch fetches and stores ZFS pool data without blocking the
+// update loop, recovering from panics for the same reason as the SMART fetch.
+func (sys *System) startBackgroundZfsFetch() {
+	utils.SafeGo("zfs fetch", func() {
+		defer sys.zfsFetching.Store(false)
+		_ = sys.FetchAndSaveZfsPools(false)
+	})
 }
 
 // saveZfsPools saves ZFS pool detail data to the zfs_pools collection and

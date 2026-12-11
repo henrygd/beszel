@@ -10,6 +10,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/entities/smart"
+	"github.com/henrygd/beszel/internal/hub/utils"
 )
 
 type smartFetchState struct {
@@ -24,7 +25,21 @@ func (sys *System) FetchAndSaveSmartDevices() error {
 		sys.recordSmartFetchResult(err, 0)
 		return err
 	}
-	err = sys.saveSmartDevices(response.Data, response.Complete)
+	// The fetch can take up to a minute, long enough for the system to be removed
+	// or the hub to start shutting down, after which the database may be gone.
+	if err := sys.contextErr(); err != nil {
+		return err
+	}
+	// A panic while saving, such as one on malformed device data, still counts
+	// as a failed fetch, so the cooldown holds instead of the next update
+	// fetching from the agent again within a minute.
+	err = utils.SafeCall("smart save", func() error {
+		return sys.saveSmartDevices(response.Data, response.Complete)
+	})
+	// Shutdown can begin during the save, and then the app must be left alone.
+	if sys.contextErr() != nil {
+		return err
+	}
 	sys.recordSmartFetchResult(err, len(response.Data))
 	return err
 }
@@ -61,6 +76,17 @@ func (sys *System) smartFetchInterval() time.Duration {
 		return sys.smartInterval
 	}
 	return time.Hour
+}
+
+// startBackgroundSmartFetch fetches and stores SMART data without blocking the
+// update loop. The goroutine is detached, so a panic in it would take the whole
+// hub down (#2154): the fetch can still be in flight when the app shuts down,
+// after PocketBase has set its database handles to nil.
+func (sys *System) startBackgroundSmartFetch() {
+	utils.SafeGo("smart fetch", func() {
+		defer sys.smartFetching.Store(false)
+		_ = sys.FetchAndSaveSmartDevices()
+	})
 }
 
 // saveSmartDevices saves SMART device data and, after a complete refresh,

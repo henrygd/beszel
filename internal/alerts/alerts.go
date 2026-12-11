@@ -12,6 +12,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/mailer"
 	"github.com/henrygd/beszel/internal/email"
+	"github.com/henrygd/beszel/internal/hub/utils"
 	"github.com/nicholas-fedor/shoutrrr"
 )
 
@@ -117,14 +118,26 @@ func NewAlertManager(app hubLike) *AlertManager {
 	return am
 }
 
+// recoverHook keeps a panic in an alert hook from escaping the save that fired
+// it. These hooks run in the after-commit callbacks of the system updater's and
+// the SMART/ZFS fetches' transactions: a panic there would skip the callbacks
+// after it, including the systems record's own, and mark a reachable system
+// down. The panic is logged and the save reported as successful, which it was.
+func recoverHook(task string, hook func(*core.RecordEvent) error) func(*core.RecordEvent) error {
+	return func(e *core.RecordEvent) error {
+		defer utils.RecoverPanic(task)
+		return hook(e)
+	}
+}
+
 // Bind events to the alerts collection lifecycle
 func (am *AlertManager) bindEvents() {
 	am.bindNetworkMonitorAlertEvents()
 	am.hub.OnRecordAfterUpdateSuccess("alerts").BindFunc(updateHistoryOnAlertUpdate)
 	am.hub.OnRecordAfterDeleteSuccess("alerts").BindFunc(resolveHistoryOnAlertDelete)
-	am.hub.OnRecordAfterUpdateSuccess("smart_devices").BindFunc(am.handleSmartDeviceAlert)
-	am.hub.OnRecordAfterCreateSuccess("zfs_pools").BindFunc(am.handleZfsPoolCreateAlert)
-	am.hub.OnRecordAfterUpdateSuccess("zfs_pools").BindFunc(am.handleZfsPoolAlert)
+	am.hub.OnRecordAfterUpdateSuccess("smart_devices").BindFunc(recoverHook("smart device alert", am.handleSmartDeviceAlert))
+	am.hub.OnRecordAfterCreateSuccess("zfs_pools").BindFunc(recoverHook("zfs pool alert", am.handleZfsPoolCreateAlert))
+	am.hub.OnRecordAfterUpdateSuccess("zfs_pools").BindFunc(recoverHook("zfs pool alert", am.handleZfsPoolAlert))
 	am.hub.OnRecordAfterDeleteSuccess("zfs_pools").BindFunc(resolveZfsPoolHistoryOnDelete)
 
 	am.hub.OnServe().BindFunc(func(e *core.ServeEvent) error {

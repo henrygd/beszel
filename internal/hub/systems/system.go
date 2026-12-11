@@ -131,8 +131,8 @@ func (sys *System) StartUpdater() {
 	// update immediately if system is not paused (only for ws connections)
 	// we'll wait a minute before connecting via SSH to prioritize ws connections
 	if sys.GetStatus() != paused && sys.ctx.Err() == nil {
-		if err := sys.update(); err != nil {
-			_ = sys.setDown(err)
+		if err := sys.safeUpdate(); err != nil {
+			sys.safeSetDown(err)
 		}
 	}
 
@@ -145,20 +145,36 @@ func (sys *System) StartUpdater() {
 		case <-sys.ctx.Done():
 			return
 		case <-sys.updateTicker.C:
-			if err := sys.update(); err != nil {
-				_ = sys.setDown(err)
+			if err := sys.safeUpdate(); err != nil {
+				sys.safeSetDown(err)
 			}
 		case <-downChan:
 			sys.WsConn = nil
 			downChan = nil
-			_ = sys.setDown(nil)
+			sys.safeSetDown(nil)
 		case <-jitter:
 			sys.updateTicker.Reset(time.Duration(interval) * time.Millisecond)
-			if err := sys.update(); err != nil {
-				_ = sys.setDown(err)
+			if err := sys.safeUpdate(); err != nil {
+				sys.safeSetDown(err)
 			}
 		}
 	}
+}
+
+// safeUpdate runs update and turns a panic into an error. A panic that escaped
+// would end the updater while the record still says "up", so the system would
+// never be polled again, marked down or alerted on until the hub restarted.
+// As an error, the updater marks the system down and retries on the next tick.
+// Alert handlers and hooks run on data that is already stored, so their panics
+// are contained where they run instead (see createRecords).
+func (sys *System) safeUpdate() error {
+	return utils.SafeCall("system update", sys.update)
+}
+
+// safeSetDown marks the system down from the updater loop, which a panic here,
+// such as one in the status hooks the save triggers, must not end either.
+func (sys *System) safeSetDown(cause error) {
+	_ = utils.SafeCall("system set down", func() error { return sys.setDown(cause) })
 }
 
 // update updates the system data and records.
@@ -222,10 +238,7 @@ func (sys *System) update() error {
 		}
 		if sys.shouldFetchSmart() && sys.smartFetching.CompareAndSwap(false, true) {
 			sys.manager.hub.Logger().Info("SMART fetch", "system", sys.Id, "interval", sys.smartInterval.String())
-			go func() {
-				defer sys.smartFetching.Store(false)
-				_ = sys.FetchAndSaveSmartDevices()
-			}()
+			sys.startBackgroundSmartFetch()
 		}
 	}
 
@@ -236,10 +249,7 @@ func (sys *System) update() error {
 		}
 		if sys.shouldFetchZfs() && sys.zfsFetching.CompareAndSwap(false, true) {
 			sys.manager.hub.Logger().Info("ZFS fetch", "system", sys.Id, "interval", sys.zfsInterval.String())
-			go func() {
-				defer sys.zfsFetching.Store(false)
-				_ = sys.FetchAndSaveZfsPools(false)
-			}()
+			sys.startBackgroundZfsFetch()
 		}
 	}
 
@@ -381,7 +391,15 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 	}
 	if err == nil {
-		if alertErr := hub.HandleNetworkMonitorAlerts(systemRecord, data.Monitors); alertErr != nil {
+		// Alerts run on data that is already committed, so a panic in evaluating
+		// them says nothing about whether the system is reachable. Contained here
+		// instead of in safeUpdate, it is logged and the system stays up; escaping,
+		// it would flip the system down every tick, and the pending down alert
+		// would be cancelled by the next up before it could fire.
+		alertErr := utils.SafeCall("network monitor alerts", func() error {
+			return hub.HandleNetworkMonitorAlerts(systemRecord, data.Monitors)
+		})
+		if alertErr != nil {
 			hub.Logger().Error("Error handling network monitor alerts", "err", alertErr)
 		}
 	}
@@ -760,6 +778,15 @@ func (sys *System) setDown(originalError error) error {
 	sys.detailsFetched.Store(false)
 	record.Set("status", down)
 	return sys.manager.hub.SaveNoValidate(record)
+}
+
+// contextErr reports whether the system has been removed or the hub is shutting
+// down, after which background work must not touch the database any more.
+func (sys *System) contextErr() error {
+	if sys.ctx == nil {
+		return nil
+	}
+	return sys.ctx.Err()
 }
 
 func (sys *System) getContext(ctx context.Context) (context.Context, context.CancelFunc) {

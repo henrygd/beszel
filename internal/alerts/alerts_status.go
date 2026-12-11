@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"github.com/henrygd/beszel/internal/hub/utils"
 )
 
 type alertInfo struct {
@@ -73,6 +74,9 @@ func (am *AlertManager) schedulePendingStatusAlert(systemName string, alertData 
 
 	stored := storedAlert.(*alertInfo)
 	stored.timer = time.AfterFunc(time.Until(stored.expireTime), func() {
+		// The timer runs its own goroutine, which a panic here would end
+		// together with the hub; the alert is lost instead.
+		defer utils.RecoverPanic("status alert")
 		am.processPendingAlert(alertData.Id)
 	})
 	return true

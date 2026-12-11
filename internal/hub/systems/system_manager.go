@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/henrygd/beszel/internal/hub/utils"
 	"github.com/henrygd/beszel/internal/hub/ws"
 
 	"github.com/henrygd/beszel/internal/entities/monitor"
@@ -115,7 +116,7 @@ func (sm *SystemManager) Initialize() error {
 	}
 
 	// Start systems in background with staggered timing
-	go func() {
+	utils.SafeGo("system manager startup", func() {
 		// Calculate staggered delay between system starts (max 2 seconds per system)
 		delta := interval / max(1, len(systems))
 		delta = min(delta, 2_000)
@@ -127,7 +128,7 @@ func (sm *SystemManager) Initialize() error {
 			}
 			_ = sm.AddSystem(system)
 		}
-	}()
+	})
 	return nil
 }
 
@@ -230,7 +231,7 @@ func (sm *SystemManager) onRecordAfterUpdateSuccess(e *core.RecordEvent) error {
 		_ = deactivateAlerts(e.App, e.Record.Id, true)
 		// Resume monitoring, preferring existing WebSocket connection
 		if ok && system.WsConn != nil {
-			go system.update()
+			go func() { _ = system.safeUpdate() }()
 			return e.Next()
 		}
 		// Start new monitoring session
@@ -249,12 +250,18 @@ func (sm *SystemManager) onRecordAfterUpdateSuccess(e *core.RecordEvent) error {
 		return sm.AddRecord(e.Record, nil)
 	}
 
-	// Trigger system alerts when system comes online
+	// Trigger system alerts when system comes online. These run after the save
+	// has committed, often inside the updater, so a panic is logged here rather
+	// than marking a reachable system down (see createRecords).
 	if newStatus == up {
-		if err := sm.hub.HandleSystemAlerts(e.Record, system.data); err != nil {
+		if err := utils.SafeCall("system alerts", func() error {
+			return sm.hub.HandleSystemAlerts(e.Record, system.data)
+		}); err != nil {
 			e.App.Logger().Error("Error handling system alerts", "err", err)
 		}
-		if err := sm.hub.HandleContainerAlerts(e.Record, system.data, system.FetchContainerLogsFromAgent); err != nil {
+		if err := utils.SafeCall("container alerts", func() error {
+			return sm.hub.HandleContainerAlerts(e.Record, system.data, system.FetchContainerLogsFromAgent)
+		}); err != nil {
 			e.App.Logger().Error("Error handling container alerts", "err", err)
 		}
 	}
@@ -262,7 +269,9 @@ func (sm *SystemManager) onRecordAfterUpdateSuccess(e *core.RecordEvent) error {
 	// A connection-setting update moves a down system through pending before it
 	// comes up, so recover active status alerts on any non-up -> up transition.
 	if (newStatus == down && prevStatus == up) || (newStatus == up && prevStatus != up) {
-		if err := sm.hub.HandleStatusAlerts(newStatus, e.Record); err != nil {
+		if err := utils.SafeCall("status alerts", func() error {
+			return sm.hub.HandleStatusAlerts(newStatus, e.Record)
+		}); err != nil {
 			e.App.Logger().Error("Error handling status alerts", "err", err)
 		}
 	}
@@ -293,8 +302,14 @@ func (sm *SystemManager) AddSystem(sys *System) error {
 	sys.data = &system.CombinedData{}
 	sm.systems.Set(sys.Id, sys)
 
-	// Start monitoring in background
-	sm.updaters.Go(sys.StartUpdater)
+	// Start monitoring in background. safeUpdate and safeSetDown contain panics
+	// per tick; this is the last resort for the loop around them. The recover
+	// has to sit inside the function: WaitGroup.Go runs it in its own goroutine
+	// and re-panics, so nothing outside could stop the panic from killing the hub.
+	sm.updaters.Go(func() {
+		defer utils.RecoverPanic("system updater")
+		sys.StartUpdater()
+	})
 	return nil
 }
 
@@ -362,7 +377,7 @@ func (sm *SystemManager) AddWebSocketSystem(systemId string, agentVersion semver
 	}
 
 	// Sync network monitors to the newly connected agent
-	go system.syncPendingNetworkMonitors()
+	utils.SafeGo("network monitor sync", system.syncPendingNetworkMonitors)
 
 	return nil
 }
