@@ -36,6 +36,37 @@ func TestGetContainerCounts(t *testing.T) {
 			},
 			expected: []uint16{4, 2},
 		},
+		{
+			name: "leaves stopped and paused containers out of the counts",
+			stats: []*container.Stats{
+				{Status: "Up 2 hours", Health: container.DockerHealthUnhealthy},
+				{Status: "Up 3 days"},
+				{Status: "Exited (0) 2 hours ago", Health: container.DockerHealthUnhealthy},
+				{Status: "Up 2 days (Paused)"},
+				{Status: "Created"},
+			},
+			expected: []uint16{2, 1},
+		},
+		{
+			name: "counts crashed stopped containers as issues",
+			stats: []*container.Stats{
+				{Status: "Up 2 hours"},
+				{Status: "Exited (1) 5 minutes ago"},
+				{Status: "Exited (143) 5 minutes ago"},
+				{Status: "Restarting (1) 5 seconds ago"},
+			},
+			expected: []uint16{1, 2},
+		},
+		{
+			name:     "only cleanly stopped containers",
+			stats:    []*container.Stats{{Status: "Exited (0) 5 minutes ago"}},
+			expected: []uint16{0, 0},
+		},
+		{
+			name:     "only crashed containers",
+			stats:    []*container.Stats{{Status: "Exited (137) 5 minutes ago"}},
+			expected: []uint16{0, 1},
+		},
 	}
 
 	for _, tt := range tests {
@@ -49,6 +80,51 @@ func TestGetContainerCounts(t *testing.T) {
 					t.Fatalf("expected %v, got %v", tt.expected, got)
 				}
 			}
+		})
+	}
+}
+
+func TestIsStoppedContainer(t *testing.T) {
+	tests := []struct {
+		status  string
+		stopped bool
+	}{
+		{"", false}, // older agents send running containers without a status
+		{"Up 2 hours", false},
+		{"Up Less than a second", false},
+		{"Up 2 days (Paused)", true},
+		{"Exited (0) 2 hours ago", true},
+		{"Created", true},
+		{"Restarting (1) 5 seconds ago", true},
+		{"Dead", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			require.Equal(t, tt.stopped, isStoppedContainer(&container.Stats{Status: tt.status}))
+		})
+	}
+}
+
+func TestIsCrashedContainer(t *testing.T) {
+	tests := []struct {
+		status  string
+		crashed bool
+	}{
+		{"", false},
+		{"Up 2 hours", false},
+		{"Up 2 days (Paused)", false},
+		{"Created", false},
+		{"Exited (0) 2 hours ago", false},
+		{"Exited (143) 2 hours ago", false}, // SIGTERM from docker stop
+		{"Exited (137) 2 hours ago", true},  // SIGKILL, usually OOM
+		{"Exited (1) 2 hours ago", true},
+		{"Exited (255) Less than a second ago", true},
+		{"Restarting (1) 5 seconds ago", true},
+		{"Dead", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			require.Equal(t, tt.crashed, isCrashedContainer(&container.Stats{Status: tt.status}))
 		})
 	}
 }
