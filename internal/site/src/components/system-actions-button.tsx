@@ -34,9 +34,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
-import { isReadOnlyUser, pb } from "@/lib/api"
+import { isReadOnlyUser, pb, saveUserSettings } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
-import { $alerts } from "@/lib/stores"
+import { $alerts, $userSettings } from "@/lib/stores"
 import { cn, copyToClipboard } from "@/lib/utils"
 import type { SystemRecord } from "@/types"
 
@@ -54,6 +54,10 @@ const AlertsMenuItem = ({ systemId, onSelect }: { systemId: string; onSelect: ()
 
 async function deleteSystem({ id, name }: SystemRecord) {
 	await pb.collection("systems").delete(id)
+	// single node mode has nothing to point at once its system is gone
+	if ($userSettings.get().singleNodeMode) {
+		await saveUserSettings({ singleNodeMode: false })
+	}
 	// leave the dashboard of the system that was just deleted (route param may be the id or legacy name slug)
 	const page = $router.get()
 	if (page?.route === "system" && (page.params.id === id || page.params.id === name)) {
