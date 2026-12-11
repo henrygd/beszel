@@ -48,8 +48,8 @@ func parseKeyOrFile(value string) ([]ssh.PublicKey, error) {
 type cmdOptions struct {
 	key    string // key is the public key(s) for SSH authentication.
 	listen string // listen is the address or port to listen on.
-	hubURL string // hubURL is the URL of the Beszel hub.
-	token  string // token is the token to use for authentication.
+	hubURL string // hubURL is ignored: the agent has no hub client.
+	token  string // token is ignored: the agent has no hub client.
 }
 
 // parse parses the command line flags and populates the config struct.
@@ -69,20 +69,16 @@ func (opts *cmdOptions) parse() bool {
 		}
 		fmt.Print("ok")
 		return true
-	case "fingerprint":
-		handleFingerprint()
-		return true
 	}
 
 	// pflag.CommandLine.ParseErrorsWhitelist.UnknownFlags = true
 	pflag.StringVarP(&opts.key, "key", "k", "", "Public key(s) for SSH authentication: inline key material or path to a key file")
 	pflag.StringVarP(&opts.listen, "listen", "l", "", "Address or port to listen on")
-	pflag.StringVarP(&opts.hubURL, "url", "u", "", "URL of the Beszel hub")
-	pflag.StringVarP(&opts.token, "token", "t", "", "Token to use for authentication")
-	chinaMirrors := pflag.BoolP("china-mirrors", "c", false, "Use mirror for update (gh.beszel.dev) instead of GitHub")
-	if ghupdate.SelfUpdateDisabled {
-		_ = pflag.CommandLine.MarkHidden("china-mirrors")
-	}
+	// Kept so existing command lines still parse; Start warns that they are ignored.
+	pflag.StringVarP(&opts.hubURL, "url", "u", "", "Ignored: the agent has no hub client")
+	pflag.StringVarP(&opts.token, "token", "t", "", "Ignored: the agent has no hub client")
+	_ = pflag.CommandLine.MarkHidden("url")
+	_ = pflag.CommandLine.MarkHidden("token")
 	version := pflag.BoolP("version", "v", false, "Show version information")
 	help := pflag.BoolP("help", "h", false, "Show this help message")
 
@@ -108,7 +104,6 @@ func (opts *cmdOptions) parse() bool {
 		builder.WriteString(os.Args[0])
 		builder.WriteString(" [command] [flags]\n")
 		builder.WriteString("\nCommands:\n")
-		builder.WriteString("  fingerprint  View or reset the agent fingerprint\n")
 		builder.WriteString("  health       Check if the agent is running\n")
 		if !ghupdate.SelfUpdateDisabled {
 			builder.WriteString("  update       Update to the latest version\n")
@@ -130,7 +125,7 @@ func (opts *cmdOptions) parse() bool {
 		pflag.Usage()
 		return true
 	case subcommand == "update":
-		agent.Update(*chinaMirrors)
+		agent.Update(false)
 		return true
 	}
 
@@ -179,38 +174,6 @@ func isBenignStartupError(err error, goos string) bool {
 	}
 	var noKeyErr noKeyProvidedError
 	return errors.As(err, &noKeyErr)
-}
-
-// handleFingerprint handles the "fingerprint" command with subcommands "view" and "reset".
-func handleFingerprint() {
-	subCmd := ""
-	if len(os.Args) > 2 {
-		subCmd = os.Args[2]
-	}
-
-	switch subCmd {
-	case "", "view":
-		dataDir, _ := agent.GetDataDir()
-		fp := agent.GetFingerprint(dataDir, "", "")
-		fmt.Println(fp)
-	case "help", "-h", "--help":
-		fmt.Print(fingerprintUsage())
-	case "reset":
-		dataDir, err := agent.GetDataDir()
-		if err != nil {
-			log.Fatal(err)
-		}
-		if err := agent.DeleteFingerprint(dataDir); err != nil {
-			log.Fatal(err)
-		}
-		fmt.Println("Fingerprint reset. A new one will be generated on next start.")
-	default:
-		log.Fatalf("Unknown command: %q\n\n%s", subCmd, fingerprintUsage())
-	}
-}
-
-func fingerprintUsage() string {
-	return fmt.Sprintf("Usage: %s fingerprint [view|reset]\n\nCommands:\n  view   Print fingerprint (default)\n  reset  Reset saved fingerprint\n", os.Args[0])
 }
 
 func main() {

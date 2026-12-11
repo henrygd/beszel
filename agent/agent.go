@@ -6,23 +6,29 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
+	"os/signal"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/gliderlabs/ssh"
 	"github.com/henrygd/beszel"
 	"github.com/henrygd/beszel/agent/deltatracker"
+	"github.com/henrygd/beszel/agent/health"
 	"github.com/henrygd/beszel/agent/utils"
 	"github.com/henrygd/beszel/internal/common"
 	"github.com/henrygd/beszel/internal/entities/system"
-	gossh "golang.org/x/crypto/ssh"
 )
 
 const defaultDataCacheTimeMs uint16 = 60_000
+
+// healthRefreshInterval is how often Start refreshes the health file while the SSH server listens.
+var healthRefreshInterval = 90 * time.Second
 
 type Agent struct {
 	sync.Mutex                                                                      // Used to lock agent while collecting data
@@ -48,19 +54,15 @@ type Agent struct {
 	detailsDirty              bool                                                  // Whether system details have changed and need to be resent
 	gpuManager                *GPUManager                                           // Manages GPU data
 	cache                     *systemDataCache                                      // Cache for system stats based on cache time
-	connectionManager         *ConnectionManager                                    // Channel to signal connection events
 	handlerRegistry           *HandlerRegistry                                      // Registry for routing incoming messages
 	server                    *ssh.Server                                           // SSH server
 	serverListener            net.Listener                                          // SSH listener, also closed if Serve has not started yet
 	serverMu                  sync.Mutex                                            // Guards server and serverListener
 	dataDir                   string                                                // Directory for persisting data
-	keys                      []gossh.PublicKey                                     // SSH public keys
 	smartManager              *SmartManager                                         // Manages SMART data
 	systemdManager            *systemdManager                                       // Manages systemd services
-	monitorManager            *MonitorManager                                       // Manages network monitors
 	storagePoolManager        *StoragePoolManager                                   // Manages storage pool and dataset data
 	packageUpdates            *packageUpdatesManager                                // Checks for pending package updates
-	lastHubRequest            atomic.Int64                                          // Wall clock Unix nanoseconds of the last hub stats request
 }
 
 // NewAgent creates a new agent with the given data directory for persisting data.
@@ -135,14 +137,8 @@ func NewAgent(dataDir ...string) (agent *Agent, err error) {
 		}
 	}
 
-	// initialize connection manager
-	agent.connectionManager = newConnectionManager(agent)
-
 	// initialize handler registry
 	agent.handlerRegistry = NewHandlerRegistry()
-
-	// initialize monitor manager
-	agent.monitorManager = newMonitorManager(agent)
 
 	agent.storagePoolManager = newStoragePoolManager()
 
@@ -192,18 +188,6 @@ func NewAgent(dataDir ...string) (agent *Agent, err error) {
 	return agent, nil
 }
 
-// markHubRequest records a hub stats request. It doesn't use the agent lock,
-// which gatherStats holds through collection.
-func (a *Agent) markHubRequest() {
-	a.lastHubRequest.Store(time.Now().UnixNano())
-}
-
-// hubIdleFor reports whether the hub hasn't requested stats for at least d.
-// Wall time counts host suspend toward idle.
-func (a *Agent) hubIdleFor(d time.Duration) bool {
-	return time.Now().UnixNano()-a.lastHubRequest.Load() >= int64(d)
-}
-
 func (a *Agent) gatherStats(options common.DataRequestOptions) *system.CombinedData {
 	a.Lock()
 	defer a.Unlock()
@@ -229,11 +213,6 @@ func (a *Agent) gatherStats(options common.DataRequestOptions) *system.CombinedD
 		} else {
 			slog.Debug("Containers", "err", err)
 		}
-	}
-
-	if a.monitorManager != nil {
-		data.Monitors = a.monitorManager.GetResults(cacheTimeMs)
-		slog.Debug("Monitors", "data", data.Monitors)
 	}
 
 	// skip updating systemd services if cache time is not the default 60sec interval
@@ -288,17 +267,56 @@ func (a *Agent) gatherStats(options common.DataRequestOptions) *system.CombinedD
 	return a.attachSystemDetails(data, cacheTimeMs, options.IncludeDetails)
 }
 
-// Start initializes and starts the agent with optional WebSocket connection.
-// It runs until ctx is cancelled or the process receives SIGINT or SIGTERM.
+// Start serves requests over SSH until ctx is cancelled or the process
+// receives SIGINT or SIGTERM. It refreshes the health file every
+// healthRefreshInterval while the SSH server listens and removes it on exit.
+// It returns an error if the server cannot listen or stops on its own.
 func (a *Agent) Start(ctx context.Context, serverOptions ServerOptions) error {
-	a.keys = serverOptions.Keys
-	err := a.connectionManager.Start(ctx, serverOptions)
+	if ignored := ignoredHubSettings(); len(ignored) > 0 {
+		slog.Warn("Ignoring hub settings: this agent only serves SSH", "settings", strings.Join(ignored, ","))
+	}
+
+	sigCtx, stopSignals := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
+
+	server, listener, err := a.prepareSSHServer(serverOptions)
 	if err != nil {
 		a.cleanupSensorShadow()
+		return err
 	}
-	return err
+	served := make(chan error, 1)
+	go func() { served <- a.serveSSHServer(server, listener) }()
+
+	_ = health.Update()
+	healthTicker := time.NewTicker(healthRefreshInterval)
+	defer healthTicker.Stop()
+
+	for {
+		select {
+		case <-healthTicker.C:
+			_ = health.Update()
+		case err := <-served:
+			a.cleanupSensorShadow()
+			_ = health.CleanUp()
+			return fmt.Errorf("SSH server stopped: %w", err)
+		case <-sigCtx.Done():
+			slog.Info("Shutting down", "cause", context.Cause(sigCtx))
+			_ = a.StopServer()
+			<-served
+			a.cleanupSensorShadow()
+			return health.CleanUp()
+		}
+	}
 }
 
-func (a *Agent) getFingerprint() string {
-	return GetFingerprint(a.dataDir, a.systemDetails.Hostname, a.systemDetails.CpuModel)
+// ignoredHubSettings lists the hub client settings that are set. The agent has
+// no hub client, so they have no effect.
+func ignoredHubSettings() []string {
+	var set []string
+	for _, name := range []string{"HUB_URL", "TOKEN"} {
+		if value, _ := utils.GetEnv(name); value != "" {
+			set = append(set, name)
+		}
+	}
+	return set
 }

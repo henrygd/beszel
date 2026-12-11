@@ -104,9 +104,11 @@ func TestHandlerRegistry(t *testing.T) {
 		assert.True(t, exists)
 		assert.IsType(t, &GetDataHandler{}, getDataHandler)
 
-		fingerprintHandler, exists := registry.GetHandler(common.CheckFingerprint)
-		assert.True(t, exists)
-		assert.IsType(t, &CheckFingerprintHandler{}, fingerprintHandler)
+		for _, action := range []common.WebSocketAction{common.CheckFingerprint, common.SyncNetworkMonitors} {
+			handler, exists := registry.GetHandler(action)
+			assert.True(t, exists)
+			assert.IsType(t, &UnsupportedHandler{}, handler)
+		}
 	})
 
 	t.Run("custom handler registration", func(t *testing.T) {
@@ -132,46 +134,10 @@ func TestHandlerRegistry(t *testing.T) {
 			Request: &common.HubRequest[cbor.RawMessage]{
 				Action: common.WebSocketAction(255), // Unknown action
 			},
-			HubVerified: true,
 		}
 
 		err := registry.Handle(ctx)
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "unknown action: 255")
-	})
-
-	t.Run("verification required", func(t *testing.T) {
-		registry := NewHandlerRegistry()
-		ctx := &HandlerContext{
-			Request: &common.HubRequest[cbor.RawMessage]{
-				Action: common.GetData, // Requires verification
-			},
-			HubVerified: false, // Not verified
-		}
-
-		err := registry.Handle(ctx)
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "hub not verified")
-	})
-}
-
-// TestCheckFingerprintHandler tests the CheckFingerprint handler
-func TestCheckFingerprintHandler(t *testing.T) {
-	handler := &CheckFingerprintHandler{}
-
-	t.Run("handle with invalid data", func(t *testing.T) {
-		client := &WebSocketClient{}
-		ctx := &HandlerContext{
-			Client:      client,
-			HubVerified: false,
-			Request: &common.HubRequest[cbor.RawMessage]{
-				Action: common.CheckFingerprint,
-				Data:   cbor.RawMessage{}, // Empty/invalid data
-			},
-		}
-
-		// Should fail to decode the fingerprint request
-		err := handler.Handle(ctx)
-		assert.Error(t, err)
 	})
 }

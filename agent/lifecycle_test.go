@@ -4,15 +4,11 @@ package agent
 
 import (
 	"context"
-	"crypto/ed25519"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/ssh"
 )
 
 func TestAgentCancellationReleasesListener(t *testing.T) {
@@ -35,46 +31,6 @@ func TestAgentCancellationReleasesListener(t *testing.T) {
 		requireAgentStopped(t, done, "agent did not stop after cancellation")
 		requirePortReleased(t, opts.Addr)
 	}
-}
-
-func TestAgentCancellationJoinsReconnect(t *testing.T) {
-	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "unavailable", http.StatusServiceUnavailable)
-	}))
-	defer hub.Close()
-	t.Setenv("BESZEL_AGENT_HUB_URL", hub.URL)
-	t.Setenv("BESZEL_AGENT_TOKEN", "test-token")
-	a := createTestAgent(t)
-	opts := createTestServerOptions(t)
-	_, key, err := ed25519.GenerateKey(nil)
-	require.NoError(t, err)
-	signer, err := ssh.NewSignerFromKey(key)
-	require.NoError(t, err)
-	opts.Keys = []ssh.PublicKey{signer.PublicKey()}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- a.Start(ctx, opts) }()
-	var client *ssh.Client
-	require.Eventually(t, func() bool {
-		client, err = ssh.Dial("tcp", opts.Addr, &ssh.ClientConfig{
-			User: "test", Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
-			HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: time.Second,
-		})
-		return err == nil
-	}, 2*time.Second, 10*time.Millisecond)
-	defer client.Close()
-	session, err := client.NewSession()
-	require.NoError(t, err)
-	require.NoError(t, session.Shell())
-	cm := a.connectionManager
-	require.Eventually(t, func() bool { return cm.getState() == SSHConnected }, time.Second, time.Millisecond)
-	require.NoError(t, client.Close())
-	require.Eventually(t, cm.isConnectingNow, time.Second, time.Millisecond)
-	cancel()
-	requireAgentStopped(t, done, "agent did not join its pending reconnect")
-	require.False(t, cm.isConnectingNow())
-	requirePortReleased(t, opts.Addr)
 }
 
 // requireAgentStopped waits for Start to return after the context is cancelled.
@@ -104,28 +60,4 @@ func requirePortReleased(t *testing.T, addr string) {
 		_ = listener.Close()
 		return true
 	}, 2*time.Second, 10*time.Millisecond, "stopped agent must release its listening port %s", addr)
-}
-
-func TestAgentCancellationDuringHandshake(t *testing.T) {
-	entered := make(chan struct{})
-	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(entered)
-		<-r.Context().Done()
-	}))
-	defer hub.Close()
-	t.Setenv("BESZEL_AGENT_HUB_URL", hub.URL)
-	t.Setenv("BESZEL_AGENT_TOKEN", "test-token")
-	a := createTestAgent(t)
-	opts := createTestServerOptions(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- a.Start(ctx, opts) }()
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("agent did not reach the HTTP upgrade")
-	}
-	cancel()
-	requireAgentStopped(t, done, "agent did not cancel its pending handshake")
 }

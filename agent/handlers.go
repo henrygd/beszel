@@ -7,24 +7,19 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/henrygd/beszel/internal/common"
-	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/henrygd/beszel/internal/entities/smart"
 	"github.com/henrygd/beszel/internal/entities/system"
-	"github.com/lxzan/gws"
 
 	"log/slog"
 )
 
 // HandlerContext provides context for request handlers
 type HandlerContext struct {
-	Client         *WebSocketClient
-	Conn           *gws.Conn // WebSocket that carried this request, if any
 	Agent          *Agent
 	Request        *common.HubRequest[cbor.RawMessage]
 	RequestID      *uint32
-	HubVerified    bool
 	ConnectionType system.ConnectionType // Transport that carried this request
-	// SendResponse abstracts how a handler sends responses (WS or SSH)
+	// SendResponse abstracts how a handler sends responses
 	SendResponse func(data any, requestID *uint32) error
 }
 
@@ -34,7 +29,7 @@ type RequestHandler interface {
 	Handle(hctx *HandlerContext) error
 }
 
-// Responder sends handler responses back to the hub (over WS or SSH)
+// Responder sends handler responses back to the hub
 type Responder interface {
 	SendResponse(data any, requestID *uint32) error
 }
@@ -51,13 +46,13 @@ func NewHandlerRegistry() *HandlerRegistry {
 	}
 
 	registry.Register(common.GetData, &GetDataHandler{})
-	registry.Register(common.CheckFingerprint, &CheckFingerprintHandler{})
+	registry.Register(common.CheckFingerprint, &UnsupportedHandler{})
 	registry.Register(common.GetContainerLogs, &GetContainerLogsHandler{})
 	registry.Register(common.GetContainerInfo, &GetContainerInfoHandler{})
 	registry.Register(common.GetSmartData, &GetSmartDataHandler{})
 	registry.Register(common.GetSystemdInfo, &GetSystemdInfoHandler{})
 	registry.Register(common.GetSystemdLogs, &GetSystemdLogsHandler{})
-	registry.Register(common.SyncNetworkMonitors, &SyncNetworkMonitorsHandler{})
+	registry.Register(common.SyncNetworkMonitors, &UnsupportedHandler{})
 	registry.Register(common.GetZfsData, &GetZfsDataHandler{})
 	registry.Register(common.GetPackageUpdates, &GetPackageUpdatesHandler{})
 
@@ -74,11 +69,6 @@ func (hr *HandlerRegistry) Handle(hctx *HandlerContext) error {
 	handler, exists := hr.handlers[hctx.Request.Action]
 	if !exists {
 		return fmt.Errorf("unknown action: %d", hctx.Request.Action)
-	}
-
-	// Check verification requirement - default to requiring verification
-	if hctx.Request.Action != common.CheckFingerprint && !hctx.HubVerified {
-		return errors.New("hub not verified")
 	}
 
 	// Log handler execution for debugging
@@ -103,7 +93,6 @@ func (h *GetDataHandler) Handle(hctx *HandlerContext) error {
 	var options common.DataRequestOptions
 	_ = cbor.Unmarshal(hctx.Request.Data, &options)
 
-	hctx.Agent.markHubRequest()
 	sysStats := hctx.Agent.gatherStats(options)
 	// Cached stats may be shared by concurrent SSH and WebSocket requests.
 	// Set the transport on the response copy, not on the cached data.
@@ -115,11 +104,15 @@ func (h *GetDataHandler) Handle(hctx *HandlerContext) error {
 ////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////
 
-// CheckFingerprintHandler handles authentication challenges
-type CheckFingerprintHandler struct{}
+// errUnsupported is the error answered for requests this agent does not serve.
+var errUnsupported = errors.New("unsupported")
 
-func (h *CheckFingerprintHandler) Handle(hctx *HandlerContext) error {
-	return hctx.Client.handleAuthChallenge(hctx.Request, hctx.RequestID, hctx.Conn)
+// UnsupportedHandler answers requests that only made sense with the hub
+// client: fingerprint registration and hub-configured network monitors.
+type UnsupportedHandler struct{}
+
+func (h *UnsupportedHandler) Handle(*HandlerContext) error {
+	return errUnsupported
 }
 
 ////////////////////////////////////////////////////////////////////////////
@@ -276,22 +269,4 @@ func (h *GetSystemdLogsHandler) Handle(hctx *HandlerContext) error {
 	}
 
 	return hctx.SendResponse(logs, hctx.RequestID)
-}
-
-////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////
-
-// SyncNetworkMonitorsHandler handles monitor configuration sync from hub
-type SyncNetworkMonitorsHandler struct{}
-
-func (h *SyncNetworkMonitorsHandler) Handle(hctx *HandlerContext) error {
-	var req monitor.SyncRequest
-	if err := cbor.Unmarshal(hctx.Request.Data, &req); err != nil {
-		return err
-	}
-	resp, err := hctx.Agent.monitorManager.HandleSyncRequest(req)
-	if err != nil {
-		return err
-	}
-	return hctx.SendResponse(resp, hctx.RequestID)
 }

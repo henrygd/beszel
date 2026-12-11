@@ -44,7 +44,7 @@ func (a *Agent) StartServer(opts ServerOptions) error {
 var errSSHServerRunning = errors.New("server already started")
 
 // prepareSSHServer binds the listener before Serve starts so a concurrent stop
-// can always close it, including when the WebSocket wins the connection race.
+// can always close it.
 func (a *Agent) prepareSSHServer(opts ServerOptions) (*ssh.Server, net.Listener, error) {
 	a.serverMu.Lock()
 	defer a.serverMu.Unlock()
@@ -135,12 +135,10 @@ func (a *Agent) getHubVersion(sessionCtx ssh.Context) semver.Version {
 }
 
 // handleSession handles an incoming SSH session by gathering system statistics
-// and sending them to the hub. It signals connection events, determines the
-// appropriate encoding format based on hub version, and exits with appropriate
-// status codes.
+// and sending them to the hub. It determines the appropriate encoding format
+// based on hub version, and exits with appropriate status codes.
 func (a *Agent) handleSession(s ssh.Session) {
 	sessionCtx := s.Context()
-	a.connectionManager.sshConnectionOpened(sessionCtx)
 
 	hubVersion := a.getHubVersion(sessionCtx)
 
@@ -179,11 +177,6 @@ func (a *Agent) handleSession(s ssh.Session) {
 
 // handleSSHRequest builds a handler context and dispatches to the shared registry
 func (a *Agent) handleSSHRequest(w io.Writer, req *common.HubRequest[cbor.RawMessage]) error {
-	// SSH does not support fingerprint auth action
-	if req.Action == common.CheckFingerprint {
-		return cbor.NewEncoder(w).Encode(common.AgentResponse{Error: "unsupported action"})
-	}
-
 	// responder that writes AgentResponse to stdout
 	// Uses legacy typed fields for backward compatibility with <= 0.17
 	sshResponder := func(data any, requestID *uint32) error {
@@ -192,11 +185,9 @@ func (a *Agent) handleSSHRequest(w io.Writer, req *common.HubRequest[cbor.RawMes
 	}
 
 	ctx := &HandlerContext{
-		Client:         nil,
 		Agent:          a,
 		Request:        req,
 		RequestID:      nil,
-		HubVerified:    true,
 		ConnectionType: system.ConnectionTypeSSH,
 		SendResponse:   sshResponder,
 	}

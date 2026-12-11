@@ -15,8 +15,6 @@ func newAgentResponse(data any, requestID *uint32) common.AgentResponse {
 	switch v := data.(type) {
 	case *system.CombinedData:
 		response.SystemData = v
-	case *common.FingerprintResponse:
-		response.Fingerprint = v
 	case string:
 		response.String = &v
 	case map[string]smart.SmartData:
