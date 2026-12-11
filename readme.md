@@ -1,10 +1,17 @@
+<div align="center">
+
 # infrarr-agent
 
-A small, read-only monitoring agent for Linux machines. It answers requests over
-SSH with system metrics (CPU, memory, disks, network, temperatures), container
-statistics, GPU usage, S.M.A.R.T. disk health, systemd services, systemd
-timers, cron jobs and pending package updates. It is the agent Infrarr polls, and any caller that
-speaks the Beszel agent protocol can use it.
+**A small, read-only monitoring agent for Linux machines.**
+
+It answers requests over SSH with system metrics (CPU, memory, disks, network, temperatures), container statistics, GPU usage, S.M.A.R.T. disk health, systemd services and timers, cron jobs and pending package updates. It is the agent Infrarr polls, and any caller that speaks the Beszel agent protocol can use it.
+
+[![Tests](https://github.com/nathan71370/infrarr-agent/actions/workflows/test.yml/badge.svg)](https://github.com/nathan71370/infrarr-agent/actions/workflows/test.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+
+<a href="https://buymeacoffee.com/AzRoDoRzA"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="40"></a>
+
+</div>
 
 In the commands below, replace `<owner>` with the GitHub account that publishes
 the releases and images you install (`<owner>/infrarr-agent`).
@@ -494,6 +501,12 @@ if nobody can push an arbitrary commit and tag it. Maintainers (of this
 repository or a fork) must also restrict who can create, move or delete `v*`
 tags (a tag ruleset) and protect `main` (no force-push, changes through pull
 requests). See [`SECURITY.md`](SECURITY.md).
+
+## Support
+
+infrarr-agent is free and stays that way. If it is useful to you, you can buy me a coffee.
+
+<a href="https://buymeacoffee.com/AzRoDoRzA"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="48"></a>
 
 ## Licence
 
