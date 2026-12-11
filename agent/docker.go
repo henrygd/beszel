@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/henrygd/beszel/agent/deltatracker"
@@ -69,6 +70,7 @@ type dockerManager struct {
 	excludeContainers    []string                    // Patterns to exclude containers by name
 	nameTemplate         *containerNameTemplate      // Optional template to build container names from labels
 	usingPodman          bool                        // Whether the Docker Engine API is running on Podman
+	reachable            atomic.Bool                 // Whether the last container list or start-up probe reached the engine
 
 	registryClient       *http.Client                  // Client for registry requests; nil uses a client with a 10-second timeout
 	imageUpdatesDisabled bool                          // Whether image update checks are disabled by configuration
@@ -142,12 +144,15 @@ func (dm *dockerManager) shouldExcludeContainer(name string) bool {
 func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats, error) {
 	resp, err := dm.client.Get("http://localhost/containers/json")
 	if err != nil {
+		dm.reachable.Store(false)
 		return nil, err
 	}
 
 	if err := dm.decodeContainerList(resp); err != nil {
+		dm.reachable.Store(false)
 		return nil, err
 	}
+	dm.reachable.Store(true)
 
 	// Detect Podman and Windows from Server header
 	serverHeader := resp.Header.Get("Server")
@@ -780,6 +785,7 @@ func (dm *dockerManager) checkDockerVersion() (bool, error) {
 
 	dm.applyDockerVersionInfo(serverHeader, &versionInfo)
 	dm.dockerVersionChecked = true
+	dm.reachable.Store(true)
 	return true, nil
 }
 

@@ -19,6 +19,11 @@ func newSystemdManager() (*systemdManager, error) {
 	return &systemdManager{}, nil
 }
 
+// active reports false: there is no systemd outside Linux.
+func (sm *systemdManager) active() bool {
+	return false
+}
+
 // getServiceStats returns nil for non-linux systems.
 func (sm *systemdManager) getServiceStats(conn any, refresh bool) []*systemd.Service {
 	return nil

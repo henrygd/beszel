@@ -132,6 +132,12 @@ func newSystemdManager() (*systemdManager, error) {
 	return manager, nil
 }
 
+// active reports whether the manager reached systemd over D-Bus. On Linux a
+// manager is only created once that succeeded.
+func (sm *systemdManager) active() bool {
+	return sm != nil
+}
+
 func (sm *systemdManager) startWorker(conn *dbus.Conn) {
 	if sm.isRunning {
 		return

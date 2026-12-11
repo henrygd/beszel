@@ -30,7 +30,14 @@ const (
 	GetPackageUpdates
 	// Request recent logs for a systemd service from the agent.
 	GetSystemdLogs
-	// Add new actions here...
+	// Upstream actions are added above this line, in upstream order.
+)
+
+// Requests of this agent's own are numbered from 100 upward, as explicit
+// constants, so upstream additions can never collide with them.
+const (
+	// Request the agent's name, versions and available features.
+	GetCapabilities WebSocketAction = 100
 )
 
 // HubRequest defines the structure for requests sent from hub to agent.
@@ -52,6 +59,17 @@ type AgentResponse struct {
 	// Data is the generic response payload for new endpoints (0.18+)
 	Data          cbor.RawMessage `cbor:"7,keyasint,omitempty,omitzero"`
 	SmartComplete bool            `cbor:"8,keyasint,omitempty,omitzero"`
+}
+
+// Capabilities is the answer to GetCapabilities. It tells the caller which
+// agent it talks to and which optional features this process can report.
+type Capabilities struct {
+	Agent    string   `cbor:"0,keyasint"` // agent name
+	Version  string   `cbor:"1,keyasint"` // agent version
+	Protocol string   `cbor:"2,keyasint"` // Beszel version whose wire protocol the agent speaks
+	Features []string `cbor:"3,keyasint"` // available features among containers, gpu, smart, systemd
+	// Unavailable maps each feature that is not available to a short reason.
+	Unavailable map[string]string `cbor:"4,keyasint"`
 }
 
 type FingerprintRequest struct {
