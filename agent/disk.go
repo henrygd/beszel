@@ -16,6 +16,17 @@ import (
 	"github.com/shirou/gopsutil/v4/disk"
 )
 
+// diskIoCtx opts Windows IOCounters into millisecond ReadTime/WriteTime, the
+// unit every other platform uses and the I/O time math below assumes. Without
+// it gopsutil returns whole seconds on Windows. No effect on other platforms.
+// Milliseconds become the gopsutil default by Feb 2027, which removes the key.
+var diskIoCtx = context.WithValue(context.Background(), disk.WillBeDeletedOptInWindowsIOTimeMs, true) //nolint:staticcheck // key type is defined by gopsutil
+
+// diskIOCounters returns gopsutil disk I/O counters with I/O times in milliseconds.
+func diskIOCounters(names ...string) (map[string]disk.IOCountersStat, error) {
+	return disk.IOCountersWithContext(diskIoCtx, names...)
+}
+
 // fsRegistrationContext holds the shared lookup state needed to resolve a
 // filesystem into the tracked fsStats key and metadata.
 type fsRegistrationContext struct {
@@ -392,7 +403,7 @@ func (a *Agent) initializeDiskInfo() {
 		}
 	}
 
-	diskIoCounters, err := disk.IOCounters()
+	diskIoCounters, err := diskIOCounters()
 	if err != nil {
 		slog.Error("Error getting diskstats", "err", err)
 	}
@@ -411,7 +422,7 @@ func (a *Agent) initializeDiskInfo() {
 		agent:          a,
 		rootMountPoint: a.getRootMountPoint(),
 		partitions:     partitions,
-		usageFn:        disk.Usage,
+		usageFn:        diskUsage,
 		ctx:            ctx,
 	}
 
@@ -463,7 +474,7 @@ func (a *Agent) pruneDuplicateRootExtraFilesystems() {
 	if rootMountpoint == "" {
 		return
 	}
-	rootUsage, err := disk.Usage(rootMountpoint)
+	rootUsage, err := diskUsage(rootMountpoint)
 	if err != nil {
 		return
 	}
@@ -471,7 +482,7 @@ func (a *Agent) pruneDuplicateRootExtraFilesystems() {
 		if stats == nil || stats.Root {
 			continue
 		}
-		extraUsage, err := disk.Usage(stats.Mountpoint)
+		extraUsage, err := diskUsage(stats.Mountpoint)
 		if err != nil {
 			continue
 		}
@@ -696,7 +707,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 			if total > 0 {
 				usedPct = float64(used) / float64(total) * 100
 			}
-		} else if d, err := disk.Usage(stats.Mountpoint); err == nil {
+		} else if d, err := diskUsage(stats.Mountpoint); err == nil {
 			total = d.Total
 			used = d.Used
 			usedPct = d.UsedPercent
@@ -727,7 +738,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 // Updates disk I/O statistics for all monitored filesystems
 func (a *Agent) updateDiskIo(cacheTimeMs uint16, systemStats *system.Stats) {
 	// disk i/o (cache-aware per interval)
-	if ioCounters, err := disk.IOCounters(a.fsNames...); err == nil {
+	if ioCounters, err := diskIOCounters(a.fsNames...); err == nil {
 		// Ensure map for this interval exists
 		if _, ok := a.diskPrev[cacheTimeMs]; !ok {
 			a.diskPrev[cacheTimeMs] = make(map[string]prevDisk)
