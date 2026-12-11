@@ -82,6 +82,16 @@ import { Separator } from "../ui/separator"
 import { $router, Link } from "../router"
 import { getPagePath } from "@nanostores/router"
 
+// Read preferences saved when Name and Target were separate columns.
+function readMonitorSorting(sorting: SortingState): SortingState {
+	return sorting.map((sort) => (sort.id === "name" ? { ...sort, id: "target" } : sort))
+}
+
+function readMonitorVisibility({ name, ...columns }: VisibilityState): VisibilityState {
+	if (name) columns.target = true
+	return columns
+}
+
 export default function NetworkMonitorsTableNew({
 	systemId,
 	monitors,
@@ -93,25 +103,20 @@ export default function NetworkMonitorsTableNew({
 }) {
 	const sortSettingsKey = systemId ? "monitorSortModeSystem" : "monitorSortMode"
 	const sortStorageKey = `besz-sort-np-target-${systemId ? 1 : 0}`
-	const [sorting, setSorting] = useState<SortingState>(
-		() =>
+	const [sorting, setSorting] = useState<SortingState>(() =>
+		readMonitorSorting(
 			$userSettings.get()[sortSettingsKey] ??
-			JSON.parse(sessionStorage.getItem(sortStorageKey) || "null") ?? [
-				{ id: systemId ? "target" : "system", desc: false },
-			]
+				JSON.parse(sessionStorage.getItem(sortStorageKey) || "null") ?? [
+					{ id: systemId ? "target" : "system", desc: false },
+				]
+		)
 	)
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
-		() => $userSettings.get().monitorCols ?? JSON.parse(localStorage.getItem("besz-monitor-cols") || "{}")
+	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() =>
+		readMonitorVisibility(
+			$userSettings.get().monitorCols ?? JSON.parse(localStorage.getItem("besz-monitor-cols") || "{}")
+		)
 	)
-	// If a saved layout hides Target, keep the name visible unless explicitly hidden too.
-	const visibleFields = useMemo(
-		() => ({ name: columnVisibility.target === false, ...columnVisibility }),
-		[columnVisibility]
-	)
-	const separateNameColumn = visibleFields.name
-	// The sorted row model caches by sorting state, and the Target sort key changes with the layout.
-	const tableSorting = useMemo(() => (separateNameColumn ? [...sorting] : sorting), [sorting, separateNameColumn])
 	const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
@@ -128,11 +133,11 @@ export default function NetworkMonitorsTableNew({
 		return subscribeKeys($userSettings, ["monitorCols", sortSettingsKey], (vals) => {
 			if (!appliedSettings.current.has("monitorCols") && vals.monitorCols !== undefined) {
 				appliedSettings.current.add("monitorCols")
-				setColumnVisibility(vals.monitorCols)
+				setColumnVisibility(readMonitorVisibility(vals.monitorCols))
 			}
 			if (!appliedSettings.current.has(sortSettingsKey) && vals[sortSettingsKey] !== undefined) {
 				appliedSettings.current.add(sortSettingsKey)
-				setSorting(vals[sortSettingsKey] as SortingState)
+				setSorting(readMonitorSorting(vals[sortSettingsKey]))
 			}
 		})
 	}, [sortSettingsKey])
@@ -251,7 +256,6 @@ export default function NetworkMonitorsTableNew({
 
 	const columns = useMemo(() => {
 		let columns = getMonitorColumns({
-			separateNameColumn,
 			onEdit: setEditingMonitor,
 			onDelete: handleDeleteRequest,
 			onSetEnabled: handleSetEnabled,
@@ -259,7 +263,7 @@ export default function NetworkMonitorsTableNew({
 		columns = systemId ? columns.filter((col) => col.id !== "system") : columns
 		columns = canManageMonitors ? columns : columns.filter((col) => col.id !== "actions")
 		return columns
-	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, separateNameColumn, systemId])
+	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, systemId])
 
 	const table = useReactTable({
 		data: monitors,
@@ -281,9 +285,9 @@ export default function NetworkMonitorsTableNew({
 			minSize: 0,
 		},
 		state: {
-			sorting: tableSorting,
+			sorting,
 			columnFilters,
-			columnVisibility: visibleFields,
+			columnVisibility,
 			rowSelection,
 			globalFilter,
 			pagination,

@@ -18,7 +18,6 @@ import {
 	ShieldCheckIcon,
 	ShieldOffIcon,
 	Layers2Icon,
-	TagIcon,
 } from "lucide-react"
 import { t } from "@lingui/core/macro"
 import type { NetworkMonitorRecord, SystemRecord } from "@/types"
@@ -76,20 +75,16 @@ const isMuted = (record: NetworkMonitorRecord, systemRecord: SystemRecord | unde
 	!record.enabled || systemRecord?.status !== SystemStatus.Up
 
 export function getMonitorColumns({
-	separateNameColumn,
 	onEdit,
 	onDelete,
 	onSetEnabled,
 }: {
-	separateNameColumn: boolean
 	onEdit?: (monitor: NetworkMonitorRecord) => void
 	onDelete?: (monitors: NetworkMonitorRecord[]) => void | Promise<void>
 	onSetEnabled?: (monitors: NetworkMonitorRecord[], enabled: boolean) => void | Promise<void>
-}): ColumnDef<NetworkMonitorRecord>[] {
-	const targetSortValue = (row: Row<NetworkMonitorRecord>) =>
-		(!separateNameColumn && row.original.name) || row.getValue<string>("target")
+} = {}): ColumnDef<NetworkMonitorRecord>[] {
 	const compareTargets = (a: Row<NetworkMonitorRecord>, b: Row<NetworkMonitorRecord>) =>
-		targetSortValue(a).localeCompare(targetSortValue(b), undefined, { numeric: true })
+		a.getValue<string>("target").localeCompare(b.getValue<string>("target"), undefined, { numeric: true })
 
 	return [
 		{
@@ -147,35 +142,14 @@ export function getMonitorColumns({
 			},
 		},
 		{
-			id: "name",
-			meta: { label: t`Name` },
-			accessorFn: (record) => record.name ?? "",
-			sortingFn: (a, b) =>
-				(a.getValue("name") as string).localeCompare(b.getValue("name") as string, undefined, { numeric: true }),
-			header: ({ column }) => <HeaderButton column={column} name={t`Name`} Icon={TagIcon} />,
-			cell: ({ getValue }) => {
-				const name = getValue() as string
-				if (!name) {
-					return <span className="ms-1.5 text-muted-foreground">-</span>
-				}
-				return (
-					<span className="ms-1.5 block max-w-44 truncate" title={name}>
-						{name}
-					</span>
-				)
-			},
-		},
-		{
 			id: "target",
 			meta: { label: t`Target` },
 			sortingFn: compareTargets,
 			// The protocol column shows the IP version as a badge, so leave it out of the target.
-			accessorFn: (record) => getMonitorTarget({ ...record, ipVersion: 0 }),
+			accessorFn: (record) => record.name || getMonitorTarget({ ...record, ipVersion: 0 }),
 			header: ({ column }) => <HeaderButton column={column} name={t`Target`} Icon={GlobeIcon} />,
 			cell: ({ row, getValue }) => {
 				const monitor = row.original
-				const name = separateNameColumn ? "" : monitor.name
-				const target = getValue() as string
 				const { status } = useStore($allSystemsById)[monitor.system] || {}
 
 				let color = "bg-green-500"
@@ -190,12 +164,12 @@ export function getMonitorColumns({
 					<div className="ms-1.5 max-w-64 flex gap-2 items-center tabular-nums">
 						<span className={cn("shrink-0 size-2 rounded-full", color)} />
 						<div className="min-w-0">
-							<div className="truncate" title={name || monitor.target}>
-								{name || target}
+							<div className="truncate" title={monitor.name || monitor.target}>
+								{getValue<string>()}
 							</div>
-							{name && (
+							{monitor.name && (
 								<div className="truncate text-xs text-muted-foreground" title={monitor.target}>
-									{target}
+									{getMonitorTarget({ ...monitor, ipVersion: 0 })}
 								</div>
 							)}
 						</div>
