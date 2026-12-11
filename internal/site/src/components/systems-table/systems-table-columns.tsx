@@ -373,7 +373,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			name: () => t`Containers`,
 			Icon: ContainerIcon,
 			label: (n) => plural(n, { one: "# container", other: "# containers" }),
-			issueLabel: (n) => plural(n, { one: "# unhealthy container", other: "# unhealthy containers" }),
+			// unhealthy running containers plus crashed stopped ones
+			issueLabel: (n) => plural(n, { one: "# container with issues", other: "# containers with issues" }),
 		}),
 		issueCountColumn({
 			id: "services",
@@ -538,7 +539,8 @@ function issueCountColumn({
 		cell(info: CellContext<SystemRecord, unknown>) {
 			const sys = info.row.original
 			const [total, numIssues] = sys.info[key] ?? [0, 0]
-			if (sys.status !== SystemStatus.Up || total === 0) {
+			// Issues can exist without a total (e.g. only crashed, stopped containers)
+			if (sys.status !== SystemStatus.Up || (total === 0 && numIssues === 0)) {
 				return null
 			}
 			const content = (

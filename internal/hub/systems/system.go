@@ -285,19 +285,21 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 
 		// add containers and container_stats records
-		if len(data.Containers) > 0 {
-			if data.Containers[0].Id != "" {
-				if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
-					return err
-				}
+		if len(data.Containers) > 0 && data.Containers[0].Id != "" {
+			if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
+				return err
 			}
+		}
+		// Stopped containers stay in the containers list but are left out of the
+		// history: they have no stats, so they would only add empty chart series.
+		if runningContainers := slices.DeleteFunc(slices.Clone(data.Containers), isStoppedContainer); len(runningContainers) > 0 {
 			containerStatsCollection, err := txApp.FindCachedCollectionByNameOrId("container_stats")
 			if err != nil {
 				return err
 			}
 			containerStatsRecord := core.NewRecord(containerStatsCollection)
 			containerStatsRecord.Set("system", systemRecord.Id)
-			containerStatsRecord.Set("stats", data.Containers)
+			containerStatsRecord.Set("stats", runningContainers)
 			containerStatsRecord.Set("type", "1m")
 			if err := txApp.SaveNoValidate(containerStatsRecord); err != nil {
 				return err
@@ -390,13 +392,47 @@ func getContainerCounts(stats []*container.Stats) []uint16 {
 	if len(stats) == 0 {
 		return nil
 	}
-	unhealthy := uint16(0)
+	// The total counts only running containers, so stopped ones don't inflate it.
+	// Issues are unhealthy running containers plus crashed stopped ones.
+	var running, issues uint16
 	for _, stat := range stats {
+		if isStoppedContainer(stat) {
+			if isCrashedContainer(stat) {
+				issues++
+			}
+			continue
+		}
+		running++
 		if stat.Health == container.DockerHealthUnhealthy {
-			unhealthy++
+			issues++
 		}
 	}
-	return []uint16{uint16(len(stats)), unhealthy}
+	return []uint16{running, issues}
+}
+
+// isCrashedContainer reports whether a stopped container failed: it is restarting
+// (crash loop), dead, or exited with a code other than 0 (clean exit) or 143
+// (SIGTERM, a normal docker stop). 137 counts as crashed: it is usually an OOM kill.
+func isCrashedContainer(c *container.Stats) bool {
+	switch {
+	case strings.HasPrefix(c.Status, "Restarting"), strings.HasPrefix(c.Status, "Dead"):
+		return true
+	case strings.HasPrefix(c.Status, "Exited ("):
+		code, _, ok := strings.Cut(strings.TrimPrefix(c.Status, "Exited ("), ")")
+		return ok && code != "0" && code != "143"
+	}
+	return false
+}
+
+// isStoppedContainer reports whether the agent sent a container that is not
+// running (exited, created, restarting or paused), which has no stats. Older
+// agents only send running containers, some without a status, so an empty
+// status counts as running.
+func isStoppedContainer(c *container.Stats) bool {
+	if c.Status == "" {
+		return false
+	}
+	return !strings.HasPrefix(c.Status, "Up") || strings.HasSuffix(c.Status, "(Paused)")
 }
 
 // sanitizeNilEntries removes null elements from agent-supplied slices and maps

@@ -8,7 +8,9 @@ mock.module("@lingui/core/macro", () => ({
 	plural: (_count: number, forms: { other: string }) => forms.other,
 }))
 
-const { containerChartCols } = await import("../src/components/containers-table/containers-table-columns")
+const { containerChartCols, getStatusDotClass } = await import(
+	"../src/components/containers-table/containers-table-columns"
+)
 const sortStatus = containerChartCols.find((column) => column.id === "status")?.sortingFn as SortingFn<ContainerRecord>
 const row = (status: string) => ({ original: { status } }) as Row<ContainerRecord>
 
@@ -36,5 +38,22 @@ describe("container status sorting", () => {
 		["Up 2 months", "Up 59 days"],
 	])("preserves duration ordering for %s and %s", (older, newer) => {
 		expect(sortStatus(row(older), row(newer), "status")).toBeGreaterThan(0)
+	})
+})
+
+describe("container status dot", () => {
+	test.each([
+		["Up 2 hours", "bg-green-500"],
+		["Up 3 hours (unhealthy)", "bg-green-500"],
+		["Up 2 days (Paused)", "bg-primary/40"],
+		["Created", "bg-primary/40"],
+		["Restarting (1) 5 seconds ago", "bg-yellow-500"],
+		["Exited (0) 2 hours ago", "bg-primary/40"],
+		["Exited (143) 2 hours ago", "bg-primary/40"],
+		["Exited (137) 2 hours ago", "bg-red-500"],
+		["Exited (1) 5 minutes ago", "bg-red-500"],
+		["Dead", "bg-red-500"],
+	])("%s -> %s", (status, expected) => {
+		expect(getStatusDotClass(status)).toBe(expected)
 	})
 })
