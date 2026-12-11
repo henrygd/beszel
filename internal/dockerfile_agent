@@ -12,10 +12,12 @@ RUN apk add --no-cache ca-certificates && update-ca-certificates
 
 # Build
 ARG TARGETOS TARGETARCH TARGETVARIANT
+# Repository `update` installs releases from (set by CI; empty: update refused)
+ARG UPDATE_OWNER UPDATE_REPO
 RUN if [ "$TARGETARCH" = "arm" ] && [ -n "$TARGETVARIANT" ]; then \
     export GOARM="${TARGETVARIANT#v}"; \
   fi; \
-  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
+  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-w -s -X github.com/henrygd/beszel/agent.UpdateOwner=${UPDATE_OWNER} -X github.com/henrygd/beszel/agent.UpdateRepo=${UPDATE_REPO}" -o /infrarr-agent ./internal/cmd/agent
 
 RUN rm -rf /tmp/*
 
@@ -24,6 +26,7 @@ RUN rm -rf /tmp/*
 # --------------------------
 FROM scratch
 COPY --from=builder /infrarr-agent /infrarr-agent
+COPY --from=builder /app/LICENSE /app/NOTICE.md /usr/share/doc/infrarr-agent/
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 # this is so we don't need to create the /tmp directory in the scratch container

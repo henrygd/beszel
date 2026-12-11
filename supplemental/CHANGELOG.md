@@ -16,3 +16,7 @@ derived from (up to Beszel 0.21.2) is in the
 - `update` installs releases of the repository the binary was built from only.
 - Default data directory `/var/lib/infrarr-agent`; binary, service and user
   `infrarr-agent`.
+- `version` subcommand (same output as `--version`).
+- Releases are built by CI from a `vX.Y.Z` tag on `main`: archives for linux
+  amd64 (plus a glibc build), arm64 and armv7, `.deb` packages, `checksums.txt`,
+  and images `<version>`, `<version>-alpine`, `<version>-nvidia`, `<version>-intel`.

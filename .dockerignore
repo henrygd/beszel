@@ -25,6 +25,7 @@ __debug_*
 
 # Documentation and supplemental files
 *.md
+!NOTICE.md
 supplemental
 freebsd-port
 

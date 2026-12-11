@@ -1,54 +1,142 @@
-name: Make release and binaries
+name: Release
+
+# Pushing a tag vX.Y.Z publishes the GitHub release (GoReleaser) and the
+# container images. The tag must equal "v" + the agent version in beszel.go and
+# point at a commit of main; otherwise nothing is published.
 
 on:
   push:
     tags:
       - "v*"
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  goreleaser:
+  validate:
+    name: Validate the tag
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      commit: ${{ steps.check.outputs.commit }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      - name: Set up bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Install dependencies
-        run: bun install --no-save --cwd ./internal/site
-
-      - name: Build site
-        run: bun run --cwd ./internal/site build
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: stable
+          check-latest: true
+          cache: false
 
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: "9.0.x"
-
-      - name: Build .NET LHM executable for Windows sensors
+      - name: Check tag, version and branch
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          dotnet build -c Release ./agent/lhm/beszel_lhm.csproj
-        shell: bash
+          set -euo pipefail
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+          if [[ ! "$TAG" =~ $semver ]]; then
+            echo "::error::Tag '$TAG' is not vMAJOR.MINOR.PATCH[-PRERELEASE]."
+            exit 1
+          fi
+          version="${TAG#v}"
 
-      - name: GoReleaser beszel
-        uses: goreleaser/goreleaser-action@v7
+          reported="$(go run ./internal/cmd/agent --version)"
+          if [ "$reported" != "infrarr-agent $version" ]; then
+            echo "::error::Tag '$TAG' does not match the agent version ('$reported')."
+            exit 1
+          fi
+
+          commit="$(git rev-parse HEAD)"
+          tag_commit="$(git rev-parse "refs/tags/$TAG^{commit}")"
+          if [ "$commit" != "$tag_commit" ]; then
+            echo "::error::The checked-out commit is not the tag's commit."
+            exit 1
+          fi
+
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "::error::Tag '$TAG' points at $commit, which is not reachable from main."
+            exit 1
+          fi
+
+          prerelease=false
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing $TAG ($commit, prerelease: $prerelease)."
+
+  release:
+    name: GitHub release
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          workdir: ./
+          ref: ${{ needs.validate.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag still points at the validated commit
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse "refs/tags/$TAG^{commit}")" != "$COMMIT" ] || [ "$(git rev-parse HEAD)" != "$COMMIT" ]; then
+            echo "::error::Tag '$TAG' moved after validation."
+            exit 1
+          fi
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
           distribution: goreleaser
-          version: latest
+          version: v2.20.6
           args: release --clean
         env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN || secrets.GITHUB_TOKEN }}
-          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          IS_FORK: ${{ github.repository_owner != 'henrygd' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GORELEASER_CURRENT_TAG: ${{ needs.validate.outputs.tag }}
+          UPDATE_OWNER: ${{ github.repository_owner }}
+          UPDATE_REPO: ${{ github.event.repository.name }}
+
+  images:
+    name: Container images
+    needs: [validate, release]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-images.yml
+    with:
+      version: ${{ needs.validate.outputs.version }}
+      prerelease: ${{ needs.validate.outputs.prerelease == 'true' }}
+      commit: ${{ needs.validate.outputs.commit }}

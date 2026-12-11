@@ -53,8 +53,8 @@ Image tags (each also exists with the version, for example `0.1.0` and
 
 | Tag       | Base                       | Adds                                         |
 | --------- | -------------------------- | -------------------------------------------- |
-| `latest`  | scratch                    | the agent only                               |
-| `alpine`  | Alpine                     | `smartctl`, ZFS tools                        |
+| `latest`  | scratch (amd64, arm64, armv7) | the agent only                            |
+| `alpine`  | Alpine (amd64, arm64, armv7)  | `smartctl`, ZFS tools                     |
 | `nvidia`  | NVIDIA CUDA base (amd64, arm64) | `nvidia-smi` from the host runtime, `smartctl`, ZFS tools |
 | `intel`   | Alpine (amd64)             | `intel_gpu_top`, `nvtop`, `smartctl`, ZFS tools |
 
@@ -285,6 +285,16 @@ go build -o infrarr-agent \
 
 The Go module path stays `github.com/henrygd/beszel` so that upstream changes apply
 without rewriting imports.
+
+### Releases
+
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. The tag must equal
+`v` + `Version` in `beszel.go` and point at a commit of `main`, otherwise nothing
+is published. GoReleaser then publishes the GitHub release (the archives above,
+`.deb` packages and `checksums.txt`), and the images are pushed to
+`ghcr.io/<owner>/infrarr-agent` with the version tags; `latest`, `alpine`,
+`nvidia` and `intel` move only for a release that is not a prerelease. Both are
+built with the repository the workflow runs in as the update repository.
 
 ## Licence
 

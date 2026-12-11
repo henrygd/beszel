@@ -3,10 +3,12 @@ package main
 import (
 	"crypto/ed25519"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/henrygd/beszel"
 	"github.com/henrygd/beszel/agent"
 
 	"github.com/spf13/pflag"
@@ -413,6 +415,35 @@ func TestParseFlags(t *testing.T) {
 			pflag.Parse()
 
 			assert.Equal(t, tt.expected, opts)
+		})
+	}
+}
+
+func TestVersionOutput(t *testing.T) {
+	oldArgs, oldStdout := os.Args, os.Stdout
+	defer func() {
+		os.Args, os.Stdout = oldArgs, oldStdout
+		pflag.CommandLine = pflag.NewFlagSet(os.Args[0], pflag.ExitOnError)
+	}()
+
+	for _, args := range [][]string{{"cmd", "version"}, {"cmd", "--version"}, {"cmd", "-v"}} {
+		t.Run(args[1], func(t *testing.T) {
+			pflag.CommandLine = pflag.NewFlagSet(args[0], pflag.ExitOnError)
+			os.Args = args
+			r, w, err := os.Pipe()
+			require.NoError(t, err)
+			os.Stdout = w
+
+			var opts cmdOptions
+			handled := opts.parse()
+			require.NoError(t, w.Close())
+			os.Stdout = oldStdout
+			out, err := io.ReadAll(r)
+			require.NoError(t, err)
+
+			assert.True(t, handled, "the program must exit after printing the version")
+			assert.Equal(t, beszel.AppName+" "+beszel.Version+"\n", string(out))
+			assert.Equal(t, "infrarr-agent 0.1.0\n", string(out))
 		})
 	}
 }

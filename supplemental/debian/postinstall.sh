@@ -41,5 +41,8 @@ if ! grep -q "^KEY=" "$CONFIG_FILE"; then
 fi;
 
 deb-systemd-helper enable "$SERVICE".service
-systemctl daemon-reload
-deb-systemd-invoke start "$SERVICE".service || echo "could not start $SERVICE.service!"
+# Only on a running systemd (not in a chroot or a container build).
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload
+	deb-systemd-invoke start "$SERVICE".service || echo "could not start $SERVICE.service!"
+fi

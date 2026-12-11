@@ -1,171 +1,114 @@
 version: 2
 
-project_name: beszel
+project_name: infrarr-agent
 
-before:
-  hooks:
-    - go mod tidy
-    - go generate -run fetchsmartctl ./agent
+# UPDATE_OWNER and UPDATE_REPO name the repository the release is built in and
+# published to (CI sets them from github.repository_owner and the repository
+# name). They are compiled into the binary, so `infrarr-agent update` only ever
+# installs releases of that same repository. A missing value fails the build.
 
 builds:
-  - id: beszel
-    binary: beszel
-    main: internal/cmd/hub/hub.go
-    env:
-      - CGO_ENABLED=0
-    goos:
-      - linux
-      - darwin
-      - windows
-      - freebsd
-    goarch:
-      - amd64
-      - arm64
-      - arm
-    ignore:
-      - goos: windows
-        goarch: arm64
-      - goos: windows
-        goarch: arm
-      - goos: freebsd
-        goarch: arm64
-      - goos: freebsd
-        goarch: arm
-      - goos: darwin
-        goarch: arm
-
-  - id: beszel-agent
-    binary: beszel-agent
-    main: internal/cmd/agent/agent.go
-    env:
-      - CGO_ENABLED=0
-    ldflags:
-      - -s -w -X github.com/henrygd/beszel/internal/ghupdate.buildGOARM={{ .Arm }}
-    goos:
-      - linux
-      - darwin
-      - freebsd
-      - openbsd
-      - windows
-    goarch:
-      - amd64
-      - arm64
-      - arm
-      - mips64
-      - riscv64
-      - mipsle
-      - mips
-      - ppc64le
-    goarm:
-      - "5"
-      - "6"
-      - "7"
-    gomips:
-      - hardfloat
-      - softfloat
-    ignore:
-      - goos: freebsd
-        goarch: arm
-      - goos: openbsd
-        goarch: arm
-      - goos: linux
-        goarch: mips64
-        gomips: softfloat
-      - goos: linux
-        goarch: mipsle
-        gomips: hardfloat
-      - goos: linux
-        goarch: mips
-        gomips: hardfloat
-      - goos: windows
-        goarch: arm
-      - goos: darwin
-        goarch: arm
-      - goos: darwin
-        goarch: riscv64
-      - goos: windows
-        goarch: riscv64
-
-  - id: beszel-agent-linux-amd64-glibc
-    binary: beszel-agent
-    main: internal/cmd/agent/agent.go
+  - id: infrarr-agent
+    binary: infrarr-agent
+    main: ./internal/cmd/agent
     env:
       - CGO_ENABLED=0
     flags:
+      - -trimpath
+    ldflags:
+      - >-
+        -s -w
+        -X github.com/henrygd/beszel/internal/ghupdate.buildGOARM={{ .Arm }}
+        -X github.com/henrygd/beszel/agent.UpdateOwner={{ .Env.UPDATE_OWNER }}
+        -X github.com/henrygd/beszel/agent.UpdateRepo={{ .Env.UPDATE_REPO }}
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+      - arm
+    goarm:
+      - "7"
+
+  # NVML support through purego (no cgo): picked by the install script and by
+  # `update` on glibc amd64 machines.
+  - id: infrarr-agent-glibc
+    binary: infrarr-agent
+    main: ./internal/cmd/agent
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
       - -tags=glibc
+    ldflags:
+      - >-
+        -s -w
+        -X github.com/henrygd/beszel/agent.UpdateOwner={{ .Env.UPDATE_OWNER }}
+        -X github.com/henrygd/beszel/agent.UpdateRepo={{ .Env.UPDATE_REPO }}
     goos:
       - linux
     goarch:
       - amd64
 
+# Archive names are a contract with internal/ghupdate (ArchiveName) and
+# supplemental/scripts/install-agent.sh: infrarr-agent_linux_amd64.tar.gz,
+# infrarr-agent_linux_amd64_glibc.tar.gz, infrarr-agent_linux_arm64.tar.gz,
+# infrarr-agent_linux_armv7.tar.gz, each with the binary at its root.
 archives:
-  - id: beszel-agent
-    formats: [tar.gz]
+  - id: infrarr-agent
     ids:
-      - beszel-agent
+      - infrarr-agent
+    formats: [tar.gz]
+    name_template: >-
+      {{ .Binary }}_{{ .Os }}_{{ .Arch }}{{ if eq .Arch "arm" }}v{{ .Arm }}{{ end }}
     files:
-      # keep goreleaser's defaults, which setting `files` replaces
-      - LICENSE*
-      - readme*
-      # launcher script installed by Homebrew formulas next to the agent
-      - src: supplemental/scripts/beszel-agent-launcher.sh
-        strip_parent: true
-    name_template: >-
-      {{ .Binary }}_
-      {{- .Os }}_
-      {{- .Arch }}
-      {{- if ne .Arm "6" }}{{ with .Arm }}v{{ . }}{{ end }}{{ end }}
-    format_overrides:
-      - goos: windows
-        formats: [zip]
+      - LICENSE
+      - NOTICE.md
+      - readme.md
 
-  - id: beszel-agent-linux-amd64-glibc
-    formats: [tar.gz]
+  - id: infrarr-agent-glibc
     ids:
-      - beszel-agent-linux-amd64-glibc
-    name_template: >-
-      {{ .Binary }}_
-      {{- .Os }}_
-      {{- .Arch }}_glibc
+      - infrarr-agent-glibc
+    formats: [tar.gz]
+    name_template: "{{ .Binary }}_{{ .Os }}_{{ .Arch }}_glibc"
+    files:
+      - LICENSE
+      - NOTICE.md
+      - readme.md
 
-  - id: beszel
-    formats: [tar.gz]
-    ids:
-      - beszel
-    name_template: >-
-      {{ .Binary }}_
-      {{- .Os }}_
-      {{- .Arch }}
-    format_overrides:
-      - goos: windows
-        formats: [zip]
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
 
 nfpms:
-  - id: beszel-agent
-    package_name: beszel-agent
+  - id: infrarr-agent
+    package_name: infrarr-agent
     description: |-
-      Agent for Beszel
-      Beszel is a lightweight server monitoring platform that includes Docker
-      statistics, historical data, and alert functions. It has a friendly web
-      interface, simple configuration, and is ready to use out of the box.
-      It supports automatic backup, multi-user, OAuth authentication, and
-      API access.
-    maintainer: henrygd <hank@henrygd.me>
+      Read-only monitoring agent answering system, container, GPU, S.M.A.R.T.
+      and systemd metrics over SSH (Beszel agent protocol).
+    maintainer: Infrarr agent contributors
+    license: MIT
     section: net
     ids:
-      - beszel-agent
+      - infrarr-agent
     formats:
       - deb
     contents:
-      - src: ./supplemental/debian/beszel-agent.service
-        dst: lib/systemd/system/beszel-agent.service
+      - src: ./supplemental/debian/infrarr-agent.service
+        dst: lib/systemd/system/infrarr-agent.service
         packager: deb
+        file_info:
+          mode: 0644
       - src: ./supplemental/debian/copyright
-        dst: usr/share/doc/beszel-agent/copyright
+        dst: usr/share/doc/infrarr-agent/copyright
         packager: deb
+        file_info:
+          mode: 0644
       - src: ./supplemental/debian/lintian-overrides
-        dst: usr/share/lintian/overrides/beszel-agent
+        dst: usr/share/lintian/overrides/infrarr-agent
         packager: deb
+        file_info:
+          mode: 0644
     scripts:
       postinstall: ./supplemental/debian/postinstall.sh
       preremove: ./supplemental/debian/prerm.sh
@@ -178,103 +121,16 @@ nfpms:
         templates: ./supplemental/debian/templates
         config: ./supplemental/debian/config.sh
 
-scoops:
-  - ids: [beszel-agent]
-    name: beszel-agent
-    repository:
-      owner: henrygd
-      name: beszel-scoops
-    homepage: "https://beszel.dev"
-    description: "Agent for Beszel, a lightweight server monitoring platform."
-    license: MIT
-    skip_upload: '{{ if eq (tolower .Env.IS_FORK) "true" }}true{{ else }}auto{{ end }}'
-
-# # Needs choco installed, so doesn't build on linux / default gh workflow :(
-# chocolateys:
-#   - title: Beszel Agent
-#     ids: [beszel-agent]
-#     package_source_url: https://github.com/henrygd/beszel-chocolatey
-#     owners: henrygd
-#     authors: henrygd
-#     summary: 'Agent for Beszel, a lightweight server monitoring platform.'
-#     description: |
-#       Beszel is a lightweight server monitoring platform that includes Docker statistics, historical data, and alert functions.
-
-#       It has a friendly web interface, simple configuration, and is ready to use out of the box. It supports automatic backup, multi-user, OAuth authentication, and API access.
-#     license_url: https://github.com/henrygd/beszel/blob/main/LICENSE
-#     project_url: https://beszel.dev
-#     project_source_url: https://github.com/henrygd/beszel
-#     docs_url: https://beszel.dev/guide/getting-started
-#     icon_url: https://cdn.jsdelivr.net/gh/selfhst/icons/png/beszel.png
-#     bug_tracker_url: https://github.com/henrygd/beszel/issues
-#     copyright: 2025 henrygd
-#     tags: foss cross-platform admin monitoring
-#     require_license_acceptance: false
-#     release_notes: 'https://github.com/henrygd/beszel/releases/tag/v{{ .Version }}'
-
-brews:
-  - ids: [beszel-agent]
-    name: beszel-agent
-    repository:
-      owner: henrygd
-      name: homebrew-beszel
-    homepage: "https://beszel.dev"
-    description: "Agent for Beszel, a lightweight server monitoring platform."
-    license: MIT
-    skip_upload: '{{ if eq (tolower .Env.IS_FORK) "true" }}true{{ else }}auto{{ end }}'
-    extra_install: |
-      bin.install "beszel-agent-launcher.sh" => "beszel-agent-launcher"
-    service: |
-      run ["#{bin}/beszel-agent-launcher"]
-      log_path "#{Dir.home}/.cache/beszel/beszel-agent.log"
-      error_log_path "#{Dir.home}/.cache/beszel/beszel-agent.log"
-      keep_alive true
-      restart_delay 5
-      process_type :background
-
-winget:
-  - ids: [beszel-agent]
-    name: beszel-agent
-    package_identifier: henrygd.beszel-agent
-    publisher: henrygd
-    license: MIT
-    license_url: "https://github.com/henrygd/beszel/blob/main/LICENSE"
-    copyright: "2025 henrygd"
-    homepage: "https://beszel.dev"
-    release_notes_url: "https://github.com/henrygd/beszel/releases/tag/v{{ .Version }}"
-    publisher_support_url: "https://github.com/henrygd/beszel/issues"
-    short_description: "Agent for Beszel, a lightweight server monitoring platform."
-    skip_upload: '{{ if eq (tolower .Env.IS_FORK) "true" }}true{{ else }}auto{{ end }}'
-    description: |
-      Beszel is a lightweight server monitoring platform that includes Docker
-      statistics, historical data, and alert functions. It has a friendly web
-      interface, simple configuration, and is ready to use out of the box.
-      It supports automatic backup, multi-user, OAuth authentication, and
-      API access.
-    tags:
-      - homelab
-      - monitoring
-      - self-hosted
-    repository:
-      owner: henrygd
-      name: beszel-winget
-      branch: henrygd.beszel-agent-{{ .Version }}
-      token: "{{ .Env.WINGET_TOKEN }}"
-      # pull_request:
-      #   enabled: true
-      #   draft: false
-      #   base:
-      #     owner: microsoft
-      #     name: winget-pkgs
-      #     branch: master
-
 release:
-  draft: true
+  github:
+    owner: "{{ .Env.UPDATE_OWNER }}"
+    name: "{{ .Env.UPDATE_REPO }}"
+  draft: false
+  prerelease: auto
+  mode: replace
+  footer: |
+    Changes: see `supplemental/CHANGELOG.md`. Each archive is listed in
+    `checksums.txt` (SHA-256). Container images: `ghcr.io/{{ tolower .Env.UPDATE_OWNER }}/{{ tolower .Env.UPDATE_REPO }}`.
 
 changelog:
   disable: true
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"

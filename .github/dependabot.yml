@@ -10,3 +10,8 @@ updates:
     schedule:
       interval: weekly
 
+  # Base images of internal/dockerfile_agent*
+  - package-ecosystem: docker
+    directory: /internal
+    schedule:
+      interval: weekly

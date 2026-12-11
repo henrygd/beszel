@@ -10,7 +10,9 @@ COPY . ./
 
 # Build
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
+# Repository `update` installs releases from (set by CI; empty: update refused)
+ARG UPDATE_OWNER UPDATE_REPO
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-w -s -X github.com/henrygd/beszel/agent.UpdateOwner=${UPDATE_OWNER} -X github.com/henrygd/beszel/agent.UpdateRepo=${UPDATE_REPO}" -o /infrarr-agent ./internal/cmd/agent
 
 # --------------------------
 # Final image
@@ -19,6 +21,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o
 FROM alpine:3.24
 
 COPY --from=builder /infrarr-agent /infrarr-agent
+COPY --from=builder /app/LICENSE /app/NOTICE.md /usr/share/doc/infrarr-agent/
 
 RUN apk add --no-cache -X https://dl-cdn.alpinelinux.org/alpine/edge/testing igt-gpu-tools nvtop smartmontools zfs
 

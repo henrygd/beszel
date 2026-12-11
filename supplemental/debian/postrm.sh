@@ -4,5 +4,5 @@ set -e
 if [ "$1" = "purge" ]; then
 	. /usr/share/debconf/confmodule
 	db_purge
-	rm /etc/infrarr-agent.conf
+	rm -f /etc/infrarr-agent.conf
 fi

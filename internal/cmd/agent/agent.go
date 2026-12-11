@@ -105,6 +105,7 @@ func (opts *cmdOptions) parse() bool {
 		builder.WriteString(" [command] [flags]\n")
 		builder.WriteString("\nCommands:\n")
 		builder.WriteString("  health       Check if the agent is running\n")
+		builder.WriteString("  version      Print the agent name and version\n")
 		if !ghupdate.SelfUpdateDisabled {
 			builder.WriteString("  update       Update to the latest release of the repository this binary was built from\n")
 		}
@@ -118,7 +119,7 @@ func (opts *cmdOptions) parse() bool {
 
 	// Must run after pflag.Parse()
 	switch {
-	case *version:
+	case *version || subcommand == "version":
 		fmt.Println(beszel.AppName, beszel.Version)
 		return true
 	case *help || subcommand == "help":

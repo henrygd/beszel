@@ -1,138 +1,42 @@
-name: 🐛 Bug report
-description: Use this template to report a bug or issue.
-title: '[Bug]: '
-labels: ['bug']
+name: Bug report
+description: Something the agent does wrong.
+labels: ["bug"]
 body:
-  - type: checkboxes
+  - type: markdown
     attributes:
-      label: Welcome!
-      description: |
-        The issue tracker is for reporting bugs and feature requests only. For end-user related support questions, please use the **[GitHub Discussions](https://github.com/henrygd/beszel/discussions/new?category=support)** instead
-
-        Please note:
-        - For translation-related issues or requests, please use the [Crowdin project](https://crowdin.com/project/beszel).
-        - To request a change or feature, use the [feature request form](https://github.com/henrygd/beszel/issues/new?template=feature_request.yml).
-        - Any issues that can be resolved by consulting the documentation or by reviewing existing open or closed issues will be closed.
-        - Issues that don't follow this template (for example, removed sections or required fields left empty) may be closed without review.
-
-      options:
-      - label: I have read the [Documentation](https://beszel.dev/guide/getting-started)
-        required: true
-      - label: I have checked the [Common Issues Guide](https://beszel.dev/guide/common-issues) and my problem was not mentioned there.
-        required: true
-      - label: I have searched open and closed issues and my problem was not mentioned before.
-        required: true
-      - label: I have verified I am using the latest version available. You can check the latest release [here](https://github.com/henrygd/beszel/releases).
-        required: true
-
-  - type: dropdown
-    id: component
-    attributes:
-      label: Component
-      description: Which part of Beszel is this about?
-      options:
-        - Hub
-        - Agent
-        - Hub & Agent
-      default: 0
-    validations:
-      required: true
-
-  - type: textarea
-    id: description
-    attributes:
-      label: Problem Description
-      description: |
-        How to write a good bug report?
-
-        - Respect the issue template as much as possible.
-        - The title should be short and descriptive.
-        - Explain the conditions which led you to report this issue: the context.
-        - The context should lead to something, a problem that you’re facing.
-        - Remain clear and concise.
-        - Format your messages to help the reader focus on what matters and understand the structure of your message, use [Markdown syntax](https://help.github.com/articles/github-flavored-markdown)
-    validations:
-      required: true
-
-  - type: textarea
-    id: expected-behavior
-    attributes:
-      label: Expected Behavior
-      description: |
-        In a perfect world, what should have happened?
-        **Important:** Be specific. Vague descriptions like "it should work" are not helpful.
-      placeholder: When I got to the coffee pot, it should have been full.
-    validations:
-      required: true
-
-  - type: textarea
-    id: steps-to-reproduce
-    attributes:
-      label: Steps to Reproduce
-      description: |
-        Provide detailed, numbered steps that someone else can follow to reproduce the issue.
-        **Important:** Vague descriptions like "it doesn't work" or "it's broken" will result in the issue being closed.
-        Include specific actions, URLs, button clicks, and any relevant data or configuration.
-      placeholder: |
-        1. Go to the coffee pot.
-        2. Make more coffee.
-        3. Pour it into a cup.
-        4. Observe that the cup is empty instead of full.
-    validations:
-      required: true
-
-  - type: input
-    id: system
-    attributes:
-      label: OS / Architecture
-      placeholder: linux/amd64 (agent), freebsd/arm64 (hub)
-    validations:
-      required: true
-  
+      value: |
+        Security problems: do not open an issue, see SECURITY.md.
+        Remove keys, host names and addresses from anything you paste.
   - type: input
     id: version
     attributes:
-      label: Beszel version
-      description: Hub and agent version, if they differ. Run `beszel-agent -v` to check the agent version.
-      placeholder: 0.21.1 (hub), 0.21.0 (agent)
+      label: Agent version
+      description: Output of `infrarr-agent --version`.
     validations:
       required: true
-  
   - type: dropdown
-    id: install-method
+    id: install
     attributes:
-      label: Installation method
+      label: Installed as
       options:
-        - Docker
-        - Binary
-        - Nix
-        - Unraid
-        - Coolify
-        - Other (please describe above)
+        - Binary (install script)
+        - Container image
+        - Built from source
     validations:
       required: true
-  
   - type: textarea
-    id: config
+    id: description
     attributes:
-      label: Configuration
-      description: Please provide any relevant service configuration
-      render: yaml
-  
-  - type: textarea
-    id: hub-logs
-    attributes:
-      label: Hub Logs
-      description: Check the logs page in PocketBase (`/_/#/logs`) for relevant errors (copy JSON). If there are none, write `none`.
-      render: json
+      label: What happened, and what you expected
     validations:
       required: true
-  
   - type: textarea
-    id: agent-logs
+    id: steps
     attributes:
-      label: Agent Logs
-      description: Logs from the agent, started with `LOG_LEVEL=debug`. If there are none, write `none`.
-      render: shell
-    validations:
-      required: true
+      label: Steps to reproduce
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Agent logs, ideally with `LOG_LEVEL=debug`.
+      render: text

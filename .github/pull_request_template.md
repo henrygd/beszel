@@ -1,33 +1,9 @@
-## 📃 Description
+## What and why
 
-A short description of the pull request changes should go here and the sections below should list in detail all changes. You can remove the sections you don't need.
+<!-- What this changes and the reason for it. -->
 
-## 📖 Documentation
+## Checks
 
-Add a link to the PR for [documentation](https://github.com/henrygd/beszel-docs) changes.
-
-## 🪵 Changelog
-
-### ➕ Added
-
-- one
-- two
-
-### ✏️ Changed
-
-- one
-- two
-
-### 🔧 Fixed
-
-- one
-- two
-
-### 🗑️ Removed
-
-- one
-- two
-
-## 📷 Screenshots
-
-If this PR has any UI/UX changes it's strongly suggested you add screenshots here.
+- [ ] `go vet ./...` and `go test -tags testing ./...` pass
+- [ ] Requests stay read-only (no caller-chosen command or path)
+- [ ] `supplemental/CHANGELOG.md` updated if users notice the change

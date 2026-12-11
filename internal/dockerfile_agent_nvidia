@@ -10,7 +10,9 @@ COPY . ./
 
 # Build
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags glibc -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
+# Repository `update` installs releases from (set by CI; empty: update refused)
+ARG UPDATE_OWNER UPDATE_REPO
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags glibc -ldflags "-w -s -X github.com/henrygd/beszel/agent.UpdateOwner=${UPDATE_OWNER} -X github.com/henrygd/beszel/agent.UpdateRepo=${UPDATE_REPO}" -o /infrarr-agent ./internal/cmd/agent
 
 # --------------------------
 # Smartmontools builder stage
@@ -21,7 +23,8 @@ RUN apt-get update && apt-get install -y \
   wget \
   build-essential \
   && wget https://downloads.sourceforge.net/project/smartmontools/smartmontools/7.5/smartmontools-7.5.tar.gz \
-  && tar zxvf smartmontools-7.5.tar.gz \
+  && echo "690b83ca331378da9ea0d9d61008c4b22dde391387b9bbad7f29387f2595f76e  smartmontools-7.5.tar.gz" | sha256sum -c - \
+  && tar zxf smartmontools-7.5.tar.gz \
   && cd smartmontools-7.5 \
   && ./configure --prefix=/usr --sysconfdir=/etc \
   && make \
@@ -36,6 +39,7 @@ RUN apt-get update && apt-get install -y \
 # --------------------------
 FROM nvidia/cuda:12.2.2-base-ubuntu22.04
 COPY --from=builder /infrarr-agent /infrarr-agent
+COPY --from=builder /app/LICENSE /app/NOTICE.md /usr/share/doc/infrarr-agent/
 
 # AMD GPU name lookup (used by agent on hybrid laptops when /usr/share/libdrm/amdgpu.ids is read)
 COPY --from=builder /app/agent/test-data/amdgpu.ids /usr/share/libdrm/amdgpu.ids
