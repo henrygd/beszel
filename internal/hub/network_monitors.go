@@ -75,10 +75,11 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 	})
 
 	// On API update requests, if the monitor config changed in a way that requires a new ID, create a new
-	// record with the new ID and delete the old one. Otherwise, just update the existing monitor on the agent.
+	// record with the new ID and delete the old one. Sync probe changes to the agent.
 	hub.OnRecordUpdateRequest("network_monitors").BindFunc(func(e *core.RecordRequestEvent) error {
 		systemID := e.Record.GetString("system")
-		if systemID != e.Record.Original().GetString("system") {
+		original := e.Record.Original()
+		if systemID != original.GetString("system") {
 			requestInfo, err := e.RequestInfo()
 			if err != nil {
 				return err
@@ -94,6 +95,10 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 			if !canAccess {
 				return e.ForbiddenError("", nil)
 			}
+		} else if e.Record.GetBool("enabled") == original.GetBool("enabled") &&
+			*monitorConfigFromRecord(e.Record) == *monitorConfigFromRecord(original) {
+			// A display-only edit keeps the record, history and running probe in place.
+			return e.Next()
 		}
 		protocol := e.Record.GetString("protocol")
 		// only tcp uses port - set other protocols port to zero
@@ -112,13 +117,14 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 		ID := generateMonitorID(systemID, *monitorConfigFromRecord(e.Record))
 		if ID != e.Record.Id {
 			newRecord := copyMonitorToNewRecord(e.Record, ID)
-			if err := e.App.Save(newRecord); err != nil {
-				return err
-			}
-			if err := e.App.Delete(e.Record); err != nil {
-				return err
-			}
-			return nil
+			// Delete first so the new record can reuse the unique name; the transaction
+			// keeps the old record if saving the new one fails.
+			return e.App.RunInTransaction(func(tx core.App) error {
+				if err := tx.Delete(e.Record); err != nil {
+					return err
+				}
+				return tx.Save(newRecord)
+			})
 		}
 		err := e.Next()
 		if err != nil {
@@ -126,7 +132,7 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 		}
 		if e.Record.GetBool("enabled") {
 			// if the monitor is enabled, sync the updated config to the agent now
-			runNow := !e.Record.Original().GetBool("enabled")
+			runNow := !original.GetBool("enabled")
 			err = hub.upsertNetworkMonitor(e.Record, runNow)
 		} else {
 			// if the monitor is paused, remove it from the agent
@@ -201,7 +207,7 @@ func copyMonitorToNewRecord(oldRecord *core.Record, newID string) *core.Record {
 	collection := oldRecord.Collection()
 	newRecord := core.NewRecord(collection)
 	newRecord.Id = newID
-	fields := []string{"system", "target", "protocol", "port", "server", "interval", "enabled", "skipTlsVerify", "ipVersion", "statusCodes"}
+	fields := []string{"system", "name", "target", "protocol", "port", "server", "interval", "enabled", "skipTlsVerify", "ipVersion", "statusCodes"}
 	for _, field := range fields {
 		newRecord.Set(field, oldRecord.Get(field))
 	}
