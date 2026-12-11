@@ -213,7 +213,7 @@ func (client *WebSocketClient) getOptions() *gws.ClientOption {
 	}
 
 	// update the hub url to use websocket scheme and api path
-	if client.hubURL.Scheme == "https" {
+	if client.hubURL.Scheme == "https" || client.hubURL.Scheme == "wss" {
 		client.hubURL.Scheme = "wss"
 	} else {
 		client.hubURL.Scheme = "ws"
@@ -445,7 +445,15 @@ func (client *WebSocketClient) handleHubRequest(msg *common.HubRequest[cbor.RawM
 		ConnectionType: system.ConnectionTypeWebSocket,
 		SendResponse:   sendResponse,
 	}
-	return client.agent.handlerRegistry.Handle(ctx)
+	err := client.agent.handlerRegistry.Handle(ctx)
+	if err != nil && verified && requestID != nil {
+		// Reply so the hub doesn't have to wait for the request to time out.
+		if conn == nil {
+			conn = client.getConn()
+		}
+		_ = client.sendMessageOnConn(conn, common.AgentResponse{Id: requestID, Error: err.Error()})
+	}
+	return err
 }
 
 // sendMessage encodes the given data to CBOR and sends it as a binary message over the WebSocket connection to the hub.
