@@ -279,7 +279,8 @@ export default function PackageUpdatesTable({
 	}
 
 	const securityCount = isOnline ? rows.filter((pkg) => pkg.security).length : cachedCounts[1]
-	const tableRows = table.getRowModel().rows
+	// offline the last list may be stale, so only the message row is shown
+	const tableRows = isOnline && !error ? table.getRowModel().rows : []
 
 	return (
 		<Card className="@container w-full px-3 py-5 sm:py-6 sm:px-6">
@@ -341,48 +342,51 @@ export default function PackageUpdatesTable({
 					)}
 				</div>
 			</CardHeader>
-			{!isOnline ? (
-				<p className="px-2 sm:px-1 text-sm text-muted-foreground">
-					<Trans>Package details will be refreshed when the system is back online.</Trans>
-				</p>
-			) : error ? (
-				<p className="px-2 sm:px-1 text-sm text-muted-foreground">{error}</p>
-			) : (
-				<div className="max-w-full relative overflow-x-auto border rounded-md">
-					<table className="text-sm w-full text-nowrap">
-						<TableHeader className="sticky top-0 z-50 w-full border-b-2">
-							{table.getHeaderGroups().map((headerGroup) => (
-								<tr key={headerGroup.id}>
-									{headerGroup.headers.map((header) => (
-										<TableHead className={cn("px-2", header.column.id === "change" && "w-0")} key={header.id}>
-											{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-										</TableHead>
+			<div className="max-w-full relative overflow-x-auto border rounded-md">
+				<table className="text-sm w-full text-nowrap">
+					<TableHeader className="sticky top-0 z-50 w-full border-b-2">
+						{table.getHeaderGroups().map((headerGroup) => (
+							<tr key={headerGroup.id}>
+								{headerGroup.headers.map((header) => (
+									<TableHead className={cn("px-2", header.column.id === "change" && "w-0")} key={header.id}>
+										{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+									</TableHead>
+								))}
+							</tr>
+						))}
+					</TableHeader>
+					<TableBody>
+						{tableRows.length ? (
+							tableRows.map((row) => (
+								<TableRow key={row.id} className={cn(row.original.phased && "text-muted-foreground")}>
+									{row.getVisibleCells().map((cell) => (
+										<TableCell key={cell.id} className="py-2.5">
+											{flexRender(cell.column.columnDef.cell, cell.getContext())}
+										</TableCell>
 									))}
-								</tr>
-							))}
-						</TableHeader>
-						<TableBody>
-							{tableRows.length ? (
-								tableRows.map((row) => (
-									<TableRow key={row.id} className={cn(row.original.phased && "text-muted-foreground")}>
-										{row.getVisibleCells().map((cell) => (
-											<TableCell key={cell.id} className="py-2.5">
-												{flexRender(cell.column.columnDef.cell, cell.getContext())}
-											</TableCell>
-										))}
-									</TableRow>
-								))
-							) : (
-								<TableRow>
-									<TableCell colSpan={columns.length} className="h-24 text-center pointer-events-none">
-										{rows.length ? <Trans>No results.</Trans> : <Trans>Up to date</Trans>}
-									</TableCell>
 								</TableRow>
-							)}
-						</TableBody>
-					</table>
-				</div>
-			)}
+							))
+						) : (
+							<TableRow>
+								<TableCell
+									colSpan={columns.length}
+									className="h-37 text-center whitespace-normal text-muted-foreground pointer-events-none"
+								>
+									{!isOnline ? (
+										<Trans>Package details will be refreshed when the system is back online.</Trans>
+									) : error ? (
+										error
+									) : rows.length ? (
+										<Trans>No results.</Trans>
+									) : (
+										<Trans>Up to date</Trans>
+									)}
+								</TableCell>
+							</TableRow>
+						)}
+					</TableBody>
+				</table>
+			</div>
 			{isOnline && !error && <DataTablePagination table={table} showSelected={false} />}
 		</Card>
 	)
