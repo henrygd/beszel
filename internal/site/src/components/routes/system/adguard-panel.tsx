@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
 import { t } from "@lingui/core/macro"
-import { Area, AreaChart, CartesianGrid, YAxis } from "recharts"
-import { ChartContainer, xAxis } from "@/components/ui/chart"
-import { chartMargin } from "@/lib/utils"
-import { $chartTime } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
-import type { AdguardStatsRecord } from "@/types"
+import AreaChartDefault from "@/components/charts/area-chart"
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { $chartTime, $direction } from "@/lib/stores"
+import { formatNumber } from "@/lib/utils"
+import type { AdguardStatsRecord, ChartData } from "@/types"
+import { ChartCard } from "./chart-card"
 import { getStats } from "./chart-data"
 
 function mergeCounts(rows: { n: string; c: number }[][]) {
@@ -31,9 +32,15 @@ function mergeClients(rows: { ip: string; hn?: string; q: number }[][]) {
 	return [...totals.entries()].sort((a, b) => b[1].q - a[1].q || a[0].localeCompare(b[0])).slice(0, 20)
 }
 
+function share(part: number, total: number) {
+	if (total <= 0) return "—"
+	return `${((part / total) * 100).toFixed(1)}%`
+}
+
 /** AdGuard totals and tops for the same chart range as CPU and memory. */
 export function AdguardPanel({ systemId, configured }: { systemId: string; configured: boolean }) {
 	const chartTime = useStore($chartTime)
+	const direction = useStore($direction)
 	const [records, setRecords] = useState<AdguardStatsRecord[]>([])
 
 	useEffect(() => {
@@ -89,61 +96,72 @@ export function AdguardPanel({ systemId, configured }: { systemId: string; confi
 	})
 	const blockedTotal = filtering + safe + parental
 	const upstream = upstreamCount > 0 ? (upstreamMs / upstreamCount).toFixed(1) : "—"
+	const chartData: ChartData = {
+		chartTime,
+		orientation: direction === "rtl" ? "right" : "left",
+		agentVersion: { major: 0, minor: 0, patch: 0 },
+		systemStats: [],
+		containerData: [],
+	}
 
 	return (
-		<div className="rounded-lg border p-4 space-y-4">
-			<div>
-				<h3 className="font-medium">{t`AdGuard Home`}</h3>
-				<p className="text-sm text-muted-foreground">
-					{t`Totals for the selected time range.`} {off > 0 ? t`Protection was off for ${off} minute(s).` : null}
+		<div className="grid gap-4 lg:grid-cols-3">
+			<Card className="col-span-full px-3 py-5 sm:py-6 sm:px-6">
+				<CardHeader className="gap-1.5 p-0 mb-4">
+					<CardTitle>{t`AdGuard Home`}</CardTitle>
+					<CardDescription>
+						{t`Totals for the selected time range.`} {off > 0 ? t`Protection was off for ${off} minute(s).` : null}
+					</CardDescription>
+				</CardHeader>
+				<div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+					<Stat label={t`DNS queries`} value={queries} extra={share(blockedTotal, queries)} extraLabel={t`blocked`} />
+					<Stat label={t`Blocked by filters`} value={filtering} extra={share(filtering, queries)} />
+					<Stat label={t`Malware and phishing`} value={safe} extra={share(safe, queries)} />
+					<Stat label={t`Adult sites`} value={parental} extra={share(parental, queries)} />
+				</div>
+				<p className="mt-4 text-sm text-muted-foreground">
+					{t`Average upstream response time`}: {upstream} ms
 				</p>
-			</div>
-			<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-				<Stat label={t`DNS queries`} value={queries} extra={share(blockedTotal, queries)} extraLabel={t`blocked`} />
-				<Stat label={t`Blocked by filters`} value={filtering} extra={share(filtering, queries)} />
-				<Stat label={t`Malware and phishing`} value={safe} extra={share(safe, queries)} />
-				<Stat label={t`Adult sites`} value={parental} extra={share(parental, queries)} />
-			</div>
-			<p className="text-sm text-muted-foreground">
-				{t`Average upstream response time`}: {upstream} ms
-			</p>
-			{points.length > 0 && (
-				<ChartContainer className="h-48 w-full">
-					<AreaChart data={points} margin={chartMargin}>
-						<CartesianGrid vertical={false} />
-						{xAxis(chartTime, points.at(-1)?.created ?? Date.now())}
-						<YAxis width={32} />
-						<Area dataKey="queries" stroke="var(--chart-1)" fill="var(--chart-1)" fillOpacity={0.2} />
-						<Area dataKey="filtering" stroke="var(--chart-2)" fill="var(--chart-2)" fillOpacity={0.2} />
-						<Area dataKey="safe" stroke="var(--chart-3)" fill="var(--chart-3)" fillOpacity={0.2} />
-						<Area dataKey="parental" stroke="var(--chart-4)" fill="var(--chart-4)" fillOpacity={0.2} />
-					</AreaChart>
-				</ChartContainer>
-			)}
-			<div className="grid gap-4 lg:grid-cols-3">
-				<TopList
-					title={t`Top clients`}
-					rows={mergeClients(clients).map(([ip, item]) => ({
-						name: item.hn ? `${item.hn} (${ip})` : ip,
-						value: `${item.q} · ${share(item.q, queries)}`,
-					}))}
+			</Card>
+			<ChartCard
+				className="col-span-full"
+				grid
+				legend
+				empty={points.length === 0}
+				title={t`DNS queries`}
+				description={t`Totals for the selected time range.`}
+			>
+				<AreaChartDefault
+					chartData={chartData}
+					customData={points}
+					legend
+					dataPoints={[
+						{ label: t`DNS queries`, dataKey: (row) => row.queries, color: 1, opacity: 0.35 },
+						{ label: t`Blocked by filters`, dataKey: (row) => row.filtering, color: 3, opacity: 0.35 },
+						{ label: t`Malware and phishing`, dataKey: (row) => row.safe, color: 5, opacity: 0.35 },
+						{ label: t`Adult sites`, dataKey: (row) => row.parental, color: 2, opacity: 0.35 },
+					]}
+					tickFormatter={(value) => formatNumber(value)}
+					contentFormatter={({ value }) => formatNumber(value)}
 				/>
-				<TopList
-					title={t`Top queried domains`}
-					rows={mergeCounts(domains).map(([name, count]) => ({ name, value: String(count) }))}
-				/>
-				<TopList
-					title={t`Top blocked domains`}
-					rows={mergeCounts(blocked).map(([name, count]) => ({ name, value: String(count) }))}
-				/>
-			</div>
+			</ChartCard>
+			<TopList
+				title={t`Top clients`}
+				rows={mergeClients(clients).map(([ip, item]) => ({
+					name: item.hn ? `${item.hn} (${ip})` : ip,
+					value: `${formatNumber(item.q)} · ${share(item.q, queries)}`,
+				}))}
+			/>
+			<TopList
+				title={t`Top queried domains`}
+				rows={mergeCounts(domains).map(([name, count]) => ({ name, value: formatNumber(count) }))}
+			/>
+			<TopList
+				title={t`Top blocked domains`}
+				rows={mergeCounts(blocked).map(([name, count]) => ({ name, value: formatNumber(count) }))}
+			/>
 		</div>
 	)
-}
-
-function share(part: number, total: number) {
-	if (total <= 0) return "—"
-	return `${((part / total) * 100).toFixed(1)}%`
 }
 
 function Stat({
@@ -160,8 +178,8 @@ function Stat({
 	return (
 		<div>
 			<div className="text-sm text-muted-foreground">{label}</div>
-			<div className="text-2xl font-medium tabular-nums">{value}</div>
-			<div className="text-xs text-muted-foreground">
+			<div className="text-2xl font-semibold tabular-nums tracking-tight">{formatNumber(value)}</div>
+			<div className="text-sm text-muted-foreground">
 				{extra}
 				{extraLabel ? ` ${extraLabel}` : ""}
 			</div>
@@ -171,20 +189,22 @@ function Stat({
 
 function TopList({ title, rows }: { title: string; rows: { name: string; value: string }[] }) {
 	return (
-		<div>
-			<div className="mb-2 text-sm font-medium">{title}</div>
+		<Card className="px-3 py-5 sm:py-6 sm:px-6">
+			<CardHeader className="gap-1.5 p-0 mb-3 sm:mb-4">
+				<CardTitle>{title}</CardTitle>
+			</CardHeader>
 			{rows.length === 0 ? (
-				<p className="text-sm text-muted-foreground">{t`No data for this range.`}</p>
+				<CardDescription>{t`No data for this range.`}</CardDescription>
 			) : (
-				<ul className="space-y-1 text-sm">
+				<ul className="divide-y divide-border/60 text-sm">
 					{rows.map((row) => (
-						<li key={row.name} className="flex justify-between gap-3">
+						<li key={row.name} className="flex items-center justify-between gap-3 py-2">
 							<span className="truncate">{row.name}</span>
-							<span className="tabular-nums text-muted-foreground">{row.value}</span>
+							<span className="shrink-0 tabular-nums text-muted-foreground">{row.value}</span>
 						</li>
 					))}
 				</ul>
 			)}
-		</div>
+		</Card>
 	)
 }
