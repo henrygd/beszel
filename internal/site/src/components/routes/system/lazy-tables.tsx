@@ -14,6 +14,18 @@ export function LazyContainersTable({ systemId }: { systemId: string }) {
 	)
 }
 
+export const ProxmoxTable = lazy(() => import("../../proxmox-table/proxmox-table"))
+
+export function LazyProxmoxTable({ systemId }: { systemId: string }) {
+	const { isIntersecting, ref } = useIntersectionObserver({ rootMargin: "90px" })
+	return (
+		<div ref={ref} className={cn(isIntersecting && "contents")}>
+			{/* key resets the table when navigating directly between systems */}
+			{isIntersecting && <ProxmoxTable key={systemId} systemId={systemId} />}
+		</div>
+	)
+}
+
 const SmartTable = lazy(() => import("./smart-table"))
 
 export function LazySmartTable({ systemId }: { systemId: string }) {
@@ -49,11 +61,19 @@ export function LazySystemdTable({ systemId }: { systemId: string }) {
 
 const PackageUpdatesTable = lazy(() => import("./package-updates-table"))
 
-export function LazyPackageUpdatesTable({ systemId, counts }: { systemId: string; counts: string }) {
+export function LazyPackageUpdatesTable({
+	systemId,
+	counts,
+	isOnline,
+}: {
+	systemId: string
+	counts: string
+	isOnline: boolean
+}) {
 	const { isIntersecting, ref } = useIntersectionObserver({ rootMargin: "90px" })
 	return (
 		<div ref={ref} className={cn(isIntersecting && "contents")}>
-			{isIntersecting && <PackageUpdatesTable systemId={systemId} counts={counts} />}
+			{isIntersecting && <PackageUpdatesTable systemId={systemId} counts={counts} isOnline={isOnline} />}
 		</div>
 	)
 }

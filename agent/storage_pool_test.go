@@ -483,7 +483,7 @@ func TestBtrfsPoolIdentities(t *testing.T) {
 	label := "tank"
 	btrfsFilesystems = func() ([]btrfs.Filesystem, error) {
 		return []btrfs.Filesystem{
-			{UUID: "11111111-1111-4111-8111-111111111111", Name: label, Size: 100, Health: "ONLINE", NRead: 100, Devices: []btrfs.Device{{Name: "first"}}},
+			{UUID: "11111111-1111-4111-8111-111111111111", Name: label, Size: 100, Health: "ONLINE", NRead: 100, Devices: []btrfs.Device{{Name: "first"}}, Scrub: btrfs.Scrub{State: "SCANNING", Progress: "42.00%", Errors: 2}},
 			{UUID: "22222222-2222-4222-8222-222222222222", Name: "tank", Size: 200, Health: "DEGRADED", NRead: 200, Devices: []btrfs.Device{{Name: "second"}}},
 		}, nil
 	}
@@ -511,6 +511,11 @@ func TestBtrfsPoolIdentities(t *testing.T) {
 	assert.Equal(t, "first", detail.Pools[1].Vdevs[0].Name)
 	assert.Empty(t, detail.Pools[1].Datasets)
 	assert.Equal(t, "second", detail.Pools[2].Vdevs[0].Name)
+	require.NotNil(t, detail.Pools[1].Scrub)
+	assert.Equal(t, "SCANNING", detail.Pools[1].Scrub.State)
+	assert.Equal(t, "42.00%", detail.Pools[1].Scrub.Progress)
+	assert.Equal(t, uint64(2), detail.Pools[1].Scrub.Errors)
+	assert.Nil(t, detail.Pools[2].Scrub, "no scrub record")
 	label = "renamed"
 	zm.backends[0].lastPoolStats = time.Time{}
 	zm.backends[1].lastPoolStats = time.Time{}

@@ -60,6 +60,7 @@ func NewHandlerRegistry() *HandlerRegistry {
 	registry.Register(common.SyncNetworkMonitors, &SyncNetworkMonitorsHandler{})
 	registry.Register(common.GetZfsData, &GetZfsDataHandler{})
 	registry.Register(common.GetPackageUpdates, &GetPackageUpdatesHandler{})
+	registry.Register(common.GetProxmoxGuestDetails, &GetProxmoxGuestDetailsHandler{})
 
 	return registry
 }
@@ -103,6 +104,7 @@ func (h *GetDataHandler) Handle(hctx *HandlerContext) error {
 	var options common.DataRequestOptions
 	_ = cbor.Unmarshal(hctx.Request.Data, &options)
 
+	hctx.Agent.markHubRequest()
 	sysStats := hctx.Agent.gatherStats(options)
 	// Cached stats may be shared by concurrent SSH and WebSocket requests.
 	// Set the transport on the response copy, not on the cached data.
@@ -293,4 +295,30 @@ func (h *SyncNetworkMonitorsHandler) Handle(hctx *HandlerContext) error {
 		return err
 	}
 	return hctx.SendResponse(resp, hctx.RequestID)
+}
+
+////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////
+
+// GetProxmoxGuestDetailsHandler handles live Proxmox VE guest detail requests
+type GetProxmoxGuestDetailsHandler struct{}
+
+func (h *GetProxmoxGuestDetailsHandler) Handle(hctx *HandlerContext) error {
+	if hctx.Agent.proxmoxManager == nil {
+		return errors.ErrUnsupported
+	}
+
+	var req common.ProxmoxGuestDetailsRequest
+	if err := cbor.Unmarshal(hctx.Request.Data, &req); err != nil {
+		return err
+	}
+	if req.VMID == 0 {
+		return errors.New("vmid is required")
+	}
+
+	details, err := hctx.Agent.proxmoxManager.guestDetails(req.VMID)
+	if err != nil {
+		return proxmoxUserError(err)
+	}
+	return hctx.SendResponse(details, hctx.RequestID)
 }
