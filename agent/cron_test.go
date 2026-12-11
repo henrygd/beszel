@@ -1,4 +1,4 @@
-//go:build testing && unix
+//go:build testing && linux
 
 package agent
 
@@ -15,6 +15,7 @@ import (
 	"github.com/henrygd/beszel/internal/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 )
 
 // writeCronFile writes content at root+rel, creating its directory.
@@ -26,18 +27,46 @@ func writeCronFile(t *testing.T, root, rel, content string) string {
 	return path
 }
 
-// readCronJobsQuickly fails the test instead of hanging when a read blocks.
+// readCronJobsQuickly fails the test instead of hanging when a read blocks,
+// and checks that no source is both read and unreadable.
 func readCronJobsQuickly(t *testing.T, root string) common.CronAnswer {
 	t.Helper()
 	done := make(chan common.CronAnswer, 1)
 	go func() { done <- readCronJobs(root) }()
 	select {
 	case answer := <-done:
+		assertCronConsistent(t, answer)
 		return answer
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("readCronJobs did not return")
 		return common.CronAnswer{}
 	}
+}
+
+func assertCronConsistent(t *testing.T, answer common.CronAnswer) {
+	t.Helper()
+	unreadable := map[string]bool{}
+	for _, source := range answer.Unreadable {
+		assert.False(t, unreadable[source], "listed twice: %s", source)
+		unreadable[source] = true
+	}
+	for _, e := range answer.Entries {
+		assert.False(t, unreadable[e.Source], "both read and unreadable: %s", e.Source)
+		if e.Line == 0 {
+			assert.False(t, unreadable[e.Command], "both listed and unreadable: %s", e.Command)
+		}
+	}
+}
+
+// bothResolvers runs a test with openat2 and with the component-by-component
+// fallback used on kernels without it.
+func bothResolvers(t *testing.T, test func(t *testing.T)) {
+	t.Run("openat2", test)
+	t.Run("fallback", func(t *testing.T) {
+		cronForceFallback = true
+		t.Cleanup(func() { cronForceFallback = false })
+		test(t)
+	})
 }
 
 func TestCronSystemAndUserFiles(t *testing.T) {
@@ -56,11 +85,21 @@ func TestCronSystemAndUserFiles(t *testing.T) {
 	writeCronFile(t, root, "etc/cron.d/alpha", "*/5 * * * * bob echo hello\n")
 	writeCronFile(t, root, "var/spool/cron/crontabs/carol", "MAILTO=carol\n0 3 * * 1 /home/carol/report.sh\n# @reboot /home/carol/start.sh\n")
 	writeCronFile(t, root, "var/spool/cron/dave", "@hourly /usr/bin/true\n")
+	writeCronFile(t, root, "etc/crontabs/erin", "0~30 * * * * /usr/bin/erin-task\n")
+	daily := writeCronFile(t, root, "etc/cron.daily/logrotate", "#!/bin/sh\nsecret content never read\n")
+	require.NoError(t, os.Chmod(daily, 0o755))
+	writeCronFile(t, root, "etc/cron.daily/not-executable", "")
+	notRunParts := writeCronFile(t, root, "etc/cron.daily/tool.sh", "")
+	require.NoError(t, os.Chmod(notRunParts, 0o755))
+	writeCronFile(t, root, "etc/cron.daily/.placeholder", "")
+	require.NoError(t, os.Mkdir(filepath.Join(root, "etc/cron.daily/subdir"), 0o755))
+	weekly := writeCronFile(t, root, "etc/cron.weekly/report", "")
+	require.NoError(t, os.Chmod(weekly, 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.hourly"), 0o755))
 
 	answer := readCronJobsQuickly(t, root)
 	assert.False(t, answer.Truncated)
 	assert.Empty(t, answer.Unreadable)
-	assert.NotNil(t, answer.Entries)
 	assert.NotNil(t, answer.Unreadable)
 	assert.Equal(t, []common.CronEntry{
 		{Source: "/etc/crontab", Command: "SHELL=/bin/sh", Line: 3, Env: true},
@@ -73,6 +112,45 @@ func TestCronSystemAndUserFiles(t *testing.T) {
 		{Source: "/var/spool/cron/crontabs/carol", User: "carol", Schedule: "0 3 * * 1", Command: "/home/carol/report.sh", Line: 2},
 		{Source: "/var/spool/cron/crontabs/carol", User: "carol", Schedule: "@reboot", Command: "/home/carol/start.sh", Line: 3, Disabled: true},
 		{Source: "/var/spool/cron/dave", User: "dave", Schedule: "@hourly", Command: "/usr/bin/true", Line: 1},
+		{Source: "/etc/crontabs/erin", User: "erin", Schedule: "0~30 * * * *", Command: "/usr/bin/erin-task", Line: 1},
+		{Source: "/etc/cron.daily", User: "root", Schedule: "@daily", Command: "/etc/cron.daily/logrotate"},
+		{Source: "/etc/cron.daily", User: "root", Schedule: "@daily", Command: "/etc/cron.daily/not-executable", Disabled: true},
+		{Source: "/etc/cron.daily", User: "root", Schedule: "@daily", Command: "/etc/cron.daily/tool.sh", Disabled: true},
+		{Source: "/etc/cron.weekly", User: "root", Schedule: "@weekly", Command: "/etc/cron.weekly/report"},
+	}, answer.Entries)
+}
+
+func TestCronRunPartsScriptsAreNeverOpened(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+	root := t.TempDir()
+	locked := writeCronFile(t, root, "etc/cron.monthly/locked", "")
+	require.NoError(t, os.Chmod(locked, 0o100)) // executable, not readable
+	require.NoError(t, syscall.Mkfifo(filepath.Join(root, "etc/cron.monthly/fifo"), 0o755))
+	answer := readCronJobsQuickly(t, root)
+	assert.Empty(t, answer.Unreadable)
+	assert.Equal(t, []common.CronEntry{
+		{Source: "/etc/cron.monthly", User: "root", Schedule: "@monthly", Command: "/etc/cron.monthly/locked"},
+	}, answer.Entries)
+}
+
+func TestCronDisabledLineCheck(t *testing.T) {
+	root := t.TempDir()
+	writeCronFile(t, root, "etc/crontab", strings.Join([]string{
+		"# 10 20 items are kept here",
+		"# --- --- --- --- --- foo",
+		"# 1 2 3 jan mon",
+		"#5 4 * jan,feb sun-sat root /bin/named",
+		"5 4 x * * root /bin/letter-in-day-of-month",
+		"0~30 * * * * root /bin/random",
+		"#*/15 1~5 * * * root /bin/disabled-random",
+	}, "\n"))
+	answer := readCronJobsQuickly(t, root)
+	assert.Equal(t, []common.CronEntry{
+		{Source: "/etc/crontab", User: "root", Schedule: "5 4 * jan,feb sun-sat", Command: "/bin/named", Line: 4, Disabled: true},
+		{Source: "/etc/crontab", User: "root", Schedule: "0~30 * * * *", Command: "/bin/random", Line: 6},
+		{Source: "/etc/crontab", User: "root", Schedule: "*/15 1~5 * * *", Command: "/bin/disabled-random", Line: 7, Disabled: true},
 	}, answer.Entries)
 }
 
@@ -83,8 +161,20 @@ func TestCronHiddenEnvValues(t *testing.T) {
 		"github_token = ghp_example",
 		"ClientSecret=s3cr3t",
 		"DB_PASSWORD=\"hunter2\"",
-		"SMTP_PASSWD=pw",
+		"DB_PASS=pw1",
+		"SMTP_PASS=pw2",
+		"SMTP_PASSWD=pw3",
+		"BASIC_AUTH=pw4",
+		"PRIVATE_PEM=pw5",
+		"SENTRY_DSN=https://pw6.example.invalid/1",
 		"AWS_CREDENTIALS_FILE=/x/y",
+		"DATABASE_URL=postgres://u:pw7@h/db",
+		"MIRROR=https://anonymous@mirror.example.invalid/",
+		"\"TOKEN\"=pw8",
+		"'Name With Space'=visible",
+		"export API_KEY=pw9",
+		"#API_KEY=pw10",
+		"# API_KEY = pw11",
 		"HOME=/root",
 	}, "\n"))
 	answer := readCronJobsQuickly(t, root)
@@ -99,10 +189,24 @@ func TestCronHiddenEnvValues(t *testing.T) {
 		"github_token=<hidden>",
 		"ClientSecret=<hidden>",
 		"DB_PASSWORD=<hidden>",
+		"DB_PASS=<hidden>",
+		"SMTP_PASS=<hidden>",
 		"SMTP_PASSWD=<hidden>",
+		"BASIC_AUTH=<hidden>",
+		"PRIVATE_PEM=<hidden>",
+		"SENTRY_DSN=<hidden>",
 		"AWS_CREDENTIALS_FILE=<hidden>",
+		"DATABASE_URL=<hidden>",
+		"MIRROR=https://anonymous@mirror.example.invalid/",
+		"\"TOKEN\"=<hidden>",
+		"'Name With Space'=visible",
 		"HOME=/root",
 	}, commands)
+	data, err := cbor.Marshal(answer)
+	require.NoError(t, err)
+	for i := 1; i <= 11; i++ {
+		assert.NotContains(t, string(data), fmt.Sprintf("pw%d", i))
+	}
 }
 
 func TestCronSkipsNamesCronSkips(t *testing.T) {
@@ -148,47 +252,165 @@ func TestCronMissingAndUnreadableSources(t *testing.T) {
 	assert.False(t, cronAvailable(root), "nothing readable left")
 }
 
-func TestCronSymlinksAndSpecialFiles(t *testing.T) {
-	root := t.TempDir()
-	outside := filepath.Join(t.TempDir(), "shadow")
-	require.NoError(t, os.WriteFile(outside, []byte("@daily root /bin/leaked\nsecret:line\n"), 0o644))
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.d"), 0o755))
-	require.NoError(t, os.Symlink(outside, filepath.Join(root, "etc/crontab")))
-	require.NoError(t, os.Symlink(outside, filepath.Join(root, "etc/cron.d/link")))
-	require.NoError(t, syscall.Mkfifo(filepath.Join(root, "etc/cron.d/fifo"), 0o644))
-	require.NoError(t, os.Mkdir(filepath.Join(root, "etc/cron.d/dirjob"), 0o755))
-	writeCronFile(t, root, "etc/cron.d/dirjob/inner", "@daily root /bin/inner\n")
-	writeCronFile(t, root, "etc/cron.d/real", "@daily root /bin/real\n")
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "var/spool/cron/crontabs"), 0o755))
-	require.NoError(t, os.Symlink(outside, filepath.Join(root, "var/spool/cron/crontabs/gina")))
+// cronOutside makes a directory outside root holding crontabs whose content
+// must never reach an answer.
+func cronOutside(t *testing.T) string {
+	t.Helper()
+	outside := t.TempDir()
+	leak := "@daily root /bin/leaked\n@daily /bin/leaked\nsecret:line\n"
+	for _, rel := range []string{"crontab", "shadow", "cron.d/job", "cron/crontabs/gina", "cron/gina", "spool/cron/crontabs/gina"} {
+		writeCronFile(t, outside, rel, leak)
+	}
+	return outside
+}
 
-	answer := readCronJobsQuickly(t, root)
-	require.Len(t, answer.Entries, 1)
-	assert.Equal(t, "/bin/real", answer.Entries[0].Command)
-	assert.Equal(t, []string{"/etc/crontab"}, answer.Unreadable, "a symlinked /etc/crontab is unreadable")
+func assertNoLeak(t *testing.T, answer common.CronAnswer) {
+	t.Helper()
 	data, err := cbor.Marshal(answer)
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), "leaked")
 	assert.NotContains(t, string(data), "secret")
 }
 
-func TestCronOpenRefusesSymlinkAndFifo(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "target")
-	require.NoError(t, os.WriteFile(target, []byte("x"), 0o644))
-	require.NoError(t, os.Symlink(target, filepath.Join(dir, "link")))
-	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "fifo"), 0o644))
+func TestCronSymlinks(t *testing.T) {
+	bothResolvers(t, func(t *testing.T) {
+		t.Run("symlinked etc", func(t *testing.T) {
+			root, outside := t.TempDir(), cronOutside(t)
+			require.NoError(t, os.Symlink(outside, filepath.Join(root, "etc")))
+			answer := readCronJobsQuickly(t, root)
+			assert.Empty(t, answer.Entries)
+			assert.Equal(t, []string{"/etc/crontab", "/etc/cron.d", "/etc/crontabs",
+				"/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly", "/etc/cron.monthly"}, answer.Unreadable)
+			assertNoLeak(t, answer)
+			assert.False(t, cronAvailable(root))
+		})
 
-	_, err := readCronFile(filepath.Join(dir, "link"))
-	assert.Error(t, err, "a symlink swapped in after listing is not followed")
-	_, err = readCronFile(filepath.Join(dir, "fifo"))
-	assert.ErrorIs(t, err, errNotRegular)
-	_, err = readCronFile(dir)
-	assert.ErrorIs(t, err, errNotRegular)
-	read, err := readCronFile(target)
-	require.NoError(t, err)
-	assert.Equal(t, "x", string(read.data))
-	assert.False(t, read.cut)
+		t.Run("symlinked cron.d", func(t *testing.T) {
+			root, outside := t.TempDir(), cronOutside(t)
+			writeCronFile(t, root, "etc/crontab", "@daily root /bin/real\n")
+			require.NoError(t, os.Symlink(filepath.Join(outside, "cron.d"), filepath.Join(root, "etc/cron.d")))
+			answer := readCronJobsQuickly(t, root)
+			require.Len(t, answer.Entries, 1)
+			assert.Equal(t, "/bin/real", answer.Entries[0].Command)
+			assert.Equal(t, []string{"/etc/cron.d"}, answer.Unreadable)
+			assertNoLeak(t, answer)
+		})
+
+		t.Run("symlinked var/spool/cron", func(t *testing.T) {
+			root, outside := t.TempDir(), cronOutside(t)
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "var/spool"), 0o755))
+			require.NoError(t, os.Symlink(filepath.Join(outside, "cron"), filepath.Join(root, "var/spool/cron")))
+			answer := readCronJobsQuickly(t, root)
+			assert.Empty(t, answer.Entries)
+			assert.Equal(t, []string{"/var/spool/cron/crontabs", "/var/spool/cron"}, answer.Unreadable)
+			assertNoLeak(t, answer)
+		})
+
+		t.Run("symlinked var", func(t *testing.T) {
+			root, outside := t.TempDir(), cronOutside(t)
+			require.NoError(t, os.Symlink(outside, filepath.Join(root, "var")))
+			answer := readCronJobsQuickly(t, root)
+			assert.Empty(t, answer.Entries)
+			assert.Equal(t, []string{"/var/spool/cron/crontabs", "/var/spool/cron"}, answer.Unreadable)
+			assertNoLeak(t, answer)
+		})
+
+		t.Run("symlinked /etc/crontab and entries", func(t *testing.T) {
+			root, outside := t.TempDir(), cronOutside(t)
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.d"), 0o755))
+			require.NoError(t, os.Symlink(filepath.Join(outside, "crontab"), filepath.Join(root, "etc/crontab")))
+			require.NoError(t, os.Symlink(filepath.Join(outside, "shadow"), filepath.Join(root, "etc/cron.d/link")))
+			require.NoError(t, os.Symlink("/etc/passwd", filepath.Join(root, "etc/cron.d/absolute")))
+			require.NoError(t, os.Symlink("../crontab", filepath.Join(root, "etc/cron.d/relative")))
+			writeCronFile(t, root, "etc/cron.d/real", "@daily root /bin/real\n")
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "var/spool/cron/crontabs"), 0o755))
+			require.NoError(t, os.Symlink(filepath.Join(outside, "cron/gina"), filepath.Join(root, "var/spool/cron/crontabs/gina")))
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.daily"), 0o755))
+			require.NoError(t, os.Symlink("/bin/sh", filepath.Join(root, "etc/cron.daily/shell")))
+
+			answer := readCronJobsQuickly(t, root)
+			require.Len(t, answer.Entries, 1)
+			assert.Equal(t, "/bin/real", answer.Entries[0].Command)
+			assert.Equal(t, []string{"/etc/crontab", "/etc/cron.d/absolute", "/etc/cron.d/link", "/etc/cron.d/relative",
+				"/var/spool/cron/crontabs/gina", "/etc/cron.daily/shell"}, answer.Unreadable)
+			assertNoLeak(t, answer)
+		})
+
+		t.Run("absolute symlink under HOST_ROOT pointing outside", func(t *testing.T) {
+			root, outside := t.TempDir(), cronOutside(t)
+			// Inside a container an absolute link would resolve against the
+			// container's own filesystem; it must not be followed at all.
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "var"), 0o755))
+			require.NoError(t, os.Symlink(filepath.Join(outside, "spool"), filepath.Join(root, "var/spool")))
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "etc"), 0o755))
+			require.NoError(t, os.Symlink(filepath.Join(outside, "cron.d"), filepath.Join(root, "etc/cron.d")))
+			answer := readCronJobsQuickly(t, root)
+			assert.Empty(t, answer.Entries)
+			assert.Equal(t, []string{"/etc/cron.d", "/var/spool/cron/crontabs", "/var/spool/cron"}, answer.Unreadable)
+			assertNoLeak(t, answer)
+		})
+	})
+}
+
+func TestCronSpecialFilesSkipped(t *testing.T) {
+	bothResolvers(t, func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.d"), 0o755))
+		require.NoError(t, syscall.Mkfifo(filepath.Join(root, "etc/cron.d/fifo"), 0o644))
+		writeCronFile(t, root, "etc/cron.d/dirjob/inner", "@daily root /bin/inner\n")
+		writeCronFile(t, root, "etc/cron.d/real", "@daily root /bin/real\n")
+		writeCronFile(t, root, "var/spool/cron/crontabs/frank", "@daily /bin/frank\n")
+		answer := readCronJobsQuickly(t, root)
+		require.Len(t, answer.Entries, 2, "the crontabs directory inside /var/spool/cron is skipped")
+		assert.Equal(t, "/bin/real", answer.Entries[0].Command)
+		assert.Equal(t, "/bin/frank", answer.Entries[1].Command)
+		assert.Empty(t, answer.Unreadable)
+	})
+
+	t.Run("crontab that is not a regular file", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/crontab"), 0o755))
+		answer := readCronJobsQuickly(t, root)
+		assert.Equal(t, []string{"/etc/crontab"}, answer.Unreadable)
+	})
+}
+
+func TestCronResolverRefusesSymlinkAndFifo(t *testing.T) {
+	bothResolvers(t, func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "target"), []byte("x"), 0o644))
+		require.NoError(t, os.Symlink("target", filepath.Join(dir, "link")))
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "sub"), 0o755))
+		require.NoError(t, os.Symlink("sub", filepath.Join(dir, "sublink")))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "sub/file"), []byte("y"), 0o644))
+		require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "fifo"), 0o644))
+
+		r, err := newCronResolver(dir)
+		require.NoError(t, err)
+		defer r.close()
+		if cronForceFallback {
+			assert.False(t, r.openat2)
+		}
+
+		_, err = r.open("link", cronFileFlags)
+		assert.ErrorIs(t, err, unix.ELOOP)
+		_, err = r.open("sublink/file", cronFileFlags)
+		assert.Error(t, err)
+		fd, err := r.open("sub/file", cronFileFlags)
+		require.NoError(t, err)
+		read, err := readCronFd(fd, "sub/file", true)
+		require.NoError(t, err)
+		assert.Equal(t, "y", string(read.data))
+
+		fd, err = r.open("fifo", cronFileFlags)
+		require.NoError(t, err, "a FIFO opens without blocking")
+		_, err = readCronFd(fd, "fifo", true)
+		assert.ErrorIs(t, err, errNotRegular)
+		fd, err = r.open("sub", cronFileFlags)
+		require.NoError(t, err)
+		_, err = readCronFd(fd, "sub", true)
+		assert.ErrorIs(t, err, errNotRegular)
+	})
 }
 
 func TestCronNulAndLongLines(t *testing.T) {
@@ -226,6 +448,29 @@ func TestCronCaps(t *testing.T) {
 		assert.Len(t, answer.Entries, cronMaxEntries)
 	})
 
+	t.Run("walk stops at the entries cap", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permissions are not enforced for root")
+		}
+		root := t.TempDir()
+		writeCronFile(t, root, "etc/crontab", strings.Repeat("@daily root /bin/true\n", cronMaxEntries+1))
+		locked := writeCronFile(t, root, "etc/cron.d/locked", "")
+		require.NoError(t, os.Chmod(locked, 0))
+		writeCronFile(t, root, "etc/cron.daily/script", "")
+		answer := readCronJobsQuickly(t, root)
+		assert.True(t, answer.Truncated)
+		assert.Len(t, answer.Entries, cronMaxEntries)
+		assert.Empty(t, answer.Unreadable, "later sources are not visited")
+	})
+
+	t.Run("exactly at the cap is not truncated", func(t *testing.T) {
+		root := t.TempDir()
+		writeCronFile(t, root, "etc/crontab", strings.Repeat("@daily root /bin/true\n", cronMaxEntries))
+		answer := readCronJobsQuickly(t, root)
+		assert.False(t, answer.Truncated)
+		assert.Len(t, answer.Entries, cronMaxEntries)
+	})
+
 	t.Run("fields", func(t *testing.T) {
 		root := t.TempDir()
 		user := strings.Repeat("u", 100)
@@ -254,9 +499,27 @@ func TestCronCaps(t *testing.T) {
 			writeCronFile(t, root, filepath.Join("etc/cron.d", fmt.Sprintf("f%04d", i)), "# nothing\n")
 		}
 		writeCronFile(t, root, "var/spool/cron/crontabs/henry", "@daily /bin/late\n")
+		writeCronFile(t, root, "etc/cron.daily/late", "")
 		answer := readCronJobsQuickly(t, root)
 		assert.True(t, answer.Truncated)
 		assert.Empty(t, answer.Entries, "files beyond the cap are not read")
+	})
+
+	t.Run("names per directory", func(t *testing.T) {
+		root := t.TempDir()
+		dir := filepath.Join(root, "etc/cron.d")
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		for i := range cronMaxDirNames - 1 {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("skipped.%05d", i)), nil, 0o644))
+		}
+		answer := readCronJobsQuickly(t, root)
+		assert.False(t, answer.Truncated, "under the listing cap")
+		for i := cronMaxDirNames - 1; i < cronMaxDirNames+50; i++ {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("skipped.%05d", i)), nil, 0o644))
+		}
+		answer = readCronJobsQuickly(t, root)
+		assert.True(t, answer.Truncated, "names beyond the listing cap are not read")
+		assert.Empty(t, answer.Entries)
 	})
 
 	t.Run("unreadable", func(t *testing.T) {
@@ -277,6 +540,8 @@ func TestCronCaps(t *testing.T) {
 func TestCronHostRoot(t *testing.T) {
 	t.Setenv("INFRARR_AGENT_HOST_ROOT", "")
 	assert.Equal(t, "", cronHostRoot())
+	t.Setenv("INFRARR_AGENT_HOST_ROOT", "/")
+	assert.Equal(t, "", cronHostRoot(), "/ means no prefix")
 	t.Setenv("INFRARR_AGENT_HOST_ROOT", "/hostfs/")
 	assert.Equal(t, "/hostfs", cronHostRoot())
 	t.Setenv("INFRARR_AGENT_HOST_ROOT", "hostfs")
@@ -348,4 +613,10 @@ func TestCronCapability(t *testing.T) {
 
 	t.Setenv("INFRARR_AGENT_SKIP_CRON", "true")
 	assert.Equal(t, "disabled by setting", (&Agent{}).capabilities().Unavailable[featureCron])
+}
+
+func TestCronCapabilityCountsRunPartsDirectories(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.weekly"), 0o755))
+	assert.True(t, cronAvailable(root), "a listable run-parts directory is a readable source")
 }

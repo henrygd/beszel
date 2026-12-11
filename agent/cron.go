@@ -1,13 +1,10 @@
 package agent
 
 import (
-	"bytes"
 	"errors"
-	"io"
 	"log/slog"
-	"os"
-	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"unicode"
@@ -26,6 +23,7 @@ const (
 	cronMaxUnreadable = 64
 	cronMaxFiles      = 256
 	cronMaxFileBytes  = 1 << 20
+	cronMaxDirNames   = 4096
 )
 
 // errCronDisabled is answered to GetCronJobs when SKIP_CRON=true.
@@ -47,8 +45,8 @@ func (h *GetCronJobsHandler) Handle(hctx *HandlerContext) error {
 
 var cronHostRootWarning sync.Once
 
-// cronHostRoot returns the HOST_ROOT setting, cleaned, or "" when unset or
-// not an absolute path (warned about once).
+// cronHostRoot returns the HOST_ROOT setting, cleaned, or "" when unset, "/"
+// or not an absolute path (warned about once).
 func cronHostRoot() string {
 	root, _ := utils.GetEnv("HOST_ROOT")
 	if root == "" {
@@ -75,79 +73,45 @@ const (
 	cronUser                         // schedule, command; user = file name
 )
 
-// cronFile is one candidate source file, path as seen by the host.
+// cronFile is one crontab file, path as seen by the host.
 type cronFile struct {
 	path string
 	kind cronSourceKind
 	user string
 }
 
-// walkCronSources calls file for each candidate file in order, and
-// unreadable for each source that exists but cannot be listed or is not a
-// regular file. Missing sources are not reported. A callback returning
-// false stops the walk.
-func walkCronSources(root string, file func(cronFile) bool, unreadable func(string) bool) {
-	// /etc/crontab: a symlink or a non-regular file counts as unreadable.
-	if info, err := os.Lstat(root + "/etc/crontab"); err == nil {
-		if !info.Mode().IsRegular() {
-			if !unreadable("/etc/crontab") {
-				return
-			}
-		} else if !file(cronFile{path: "/etc/crontab", kind: cronSystem}) {
-			return
-		}
-	} else if !os.IsNotExist(err) {
-		if !unreadable("/etc/crontab") {
-			return
-		}
-	}
+// cronRead is the bounded content of one crontab file.
+type cronRead struct {
+	data []byte
+	cut  bool // the file was longer than cronMaxFileBytes
+}
 
-	dirs := []struct {
-		path string
-		kind cronSourceKind
-	}{
-		{"/etc/cron.d", cronSystem},
-		{"/var/spool/cron/crontabs", cronUser},
-		{"/var/spool/cron", cronUser},
-	}
-	for _, dir := range dirs {
-		info, err := os.Lstat(root + dir.path)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil || !info.IsDir() {
-			if !unreadable(dir.path) {
-				return
-			}
-			continue
-		}
-		// os.ReadDir sorts by name and does not follow entries.
-		entries, err := os.ReadDir(root + dir.path)
-		if err != nil {
-			if !unreadable(dir.path) {
-				return
-			}
-			continue
-		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if !entry.Type().IsRegular() || !cronNameAccepted(name, dir.kind) {
-				continue
-			}
-			f := cronFile{path: path.Join(dir.path, name), kind: dir.kind}
-			if dir.kind == cronUser {
-				f.user = name
-			}
-			if !file(f) {
-				return
-			}
-		}
-	}
+// cronScript is one entry of a run-parts directory (/etc/cron.daily...).
+// It is listed by name only; the file is never opened.
+type cronScript struct {
+	dir        string // directory path as seen by the host
+	name       string
+	schedule   string // @hourly, @daily, @weekly or @monthly
+	executable bool   // any execute bit set
+}
+
+// cronWalk receives what walkCronSources finds, in source order. Each
+// callback returns false to stop the walk.
+type cronWalk struct {
+	// readContent reads crontab files; when false they are only opened.
+	readContent bool
+	crontab     func(f cronFile, content cronRead) bool
+	// runParts is called when a run-parts directory could be listed.
+	runParts   func(dir string) bool
+	script     func(s cronScript) bool
+	unreadable func(path string) bool
+	// cut is called when a cap of the walk itself cut something.
+	cut func()
 }
 
 // cronNameAccepted skips the names cron skips: in /etc/cron.d, any name
-// with a dot or ending in "~"; in spool directories, hidden names and names
-// ending in "~" (user names may contain dots).
+// with a dot or ending in "~"; in user crontab directories, hidden names and
+// names ending in "~" (user names may contain dots).
 func cronNameAccepted(name string, kind cronSourceKind) bool {
 	if strings.HasSuffix(name, "~") || strings.HasPrefix(name, ".") {
 		return false
@@ -155,51 +119,22 @@ func cronNameAccepted(name string, kind cronSourceKind) bool {
 	return kind == cronUser || !strings.Contains(name, ".")
 }
 
-// cronRead is the bounded content of one source file.
-type cronRead struct {
-	data []byte
-	cut  bool // the file was longer than cronMaxFileBytes
-}
+// cronRunPartsName is run-parts' rule for the scripts it runs.
+var cronRunPartsName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// readCronFile reads at most cronMaxFileBytes of a regular file without
-// following a symlink and without blocking on a FIFO.
-func readCronFile(name string) (cronRead, error) {
-	f, err := openCronFile(name)
-	if err != nil {
-		return cronRead{}, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return cronRead{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return cronRead{}, errNotRegular
-	}
-	data, err := io.ReadAll(io.LimitReader(f, cronMaxFileBytes+1))
-	if err != nil {
-		return cronRead{}, err
-	}
-	if len(data) > cronMaxFileBytes {
-		return cronRead{data: data[:cronMaxFileBytes], cut: true}, nil
-	}
-	return cronRead{data: data}, nil
-}
-
-// cronAvailable reports whether at least one cron source exists and opens
-// as a regular file. It reads no content.
+// cronAvailable reports whether at least one cron source exists and is
+// readable: a crontab file that opens as a regular file, or a run-parts
+// directory that can be listed. It reads no file content.
 func cronAvailable(root string) bool {
 	found := false
-	files := 0
-	walkCronSources(root, func(f cronFile) bool {
-		files++
-		if file, err := openCronFile(root + f.path); err == nil {
-			info, err := file.Stat()
-			found = err == nil && info.Mode().IsRegular()
-			_ = file.Close()
-		}
-		return !found && files < cronMaxFiles
-	}, func(string) bool { return true })
+	stop := func() bool { found = true; return false }
+	walkCronSources(root, cronWalk{
+		crontab:    func(cronFile, cronRead) bool { return stop() },
+		runParts:   func(string) bool { return stop() },
+		script:     func(cronScript) bool { return true },
+		unreadable: func(string) bool { return true },
+		cut:        func() {},
+	})
 	return found
 }
 
@@ -207,72 +142,100 @@ func cronAvailable(root string) bool {
 // for none) and returns their jobs, disabled jobs and environment lines.
 func readCronJobs(root string) common.CronAnswer {
 	answer := common.CronAnswer{Entries: []common.CronEntry{}, Unreadable: []string{}}
-	files := 0
-
-	addUnreadable := func(source string) bool {
-		if len(answer.Unreadable) >= cronMaxUnreadable {
-			answer.Truncated = true
-			return true
-		}
-		cleaned, cut := cronClean(source, cronMaxSource)
+	clean := func(s string, max int) string {
+		cleaned, cut := cronClean(s, max)
 		answer.Truncated = answer.Truncated || cut
-		answer.Unreadable = append(answer.Unreadable, cleaned)
-		return true
+		return cleaned
 	}
-
-	walkCronSources(root, func(f cronFile) bool {
-		if files >= cronMaxFiles {
+	// add appends an entry, or reports false once the entries cap is reached.
+	add := func(entry common.CronEntry) bool {
+		if len(answer.Entries) >= cronMaxEntries {
 			answer.Truncated = true
 			return false
 		}
-		files++
-		read, err := readCronFile(root + f.path)
-		if err != nil {
-			return addUnreadable(f.path)
-		}
-		if read.cut {
-			answer.Truncated = true
-		}
-		source, cut := cronClean(f.path, cronMaxSource)
-		answer.Truncated = answer.Truncated || cut
-		user, cut := cronClean(f.user, cronMaxUser)
-		answer.Truncated = answer.Truncated || cut
-
-		data := read.data
-		for lineNo := 1; len(data) > 0; lineNo++ {
-			var line []byte
-			if i := bytes.IndexByte(data, '\n'); i >= 0 {
-				line, data = data[:i], data[i+1:]
-			} else {
-				line, data = data, nil
-			}
-			entry, ok := parseCronLine(string(line), f.kind)
-			if !ok {
-				continue
-			}
-			if len(answer.Entries) >= cronMaxEntries {
-				answer.Truncated = true
-				return false
-			}
-			entry.Source = source
-			entry.Line = lineNo
-			if f.kind == cronUser {
-				entry.User = user
-			}
-			var cuts [3]bool
-			entry.User, cuts[0] = cronClean(entry.User, cronMaxUser)
-			entry.Schedule, cuts[1] = cronClean(entry.Schedule, cronMaxSchedule)
-			entry.Command, cuts[2] = cronClean(entry.Command, cronMaxCommand)
-			answer.Truncated = answer.Truncated || cuts[0] || cuts[1] || cuts[2]
-			answer.Entries = append(answer.Entries, entry)
-		}
+		entry.Source = clean(entry.Source, cronMaxSource)
+		entry.User = clean(entry.User, cronMaxUser)
+		entry.Schedule = clean(entry.Schedule, cronMaxSchedule)
+		entry.Command = clean(entry.Command, cronMaxCommand)
+		answer.Entries = append(answer.Entries, entry)
 		return true
-	}, addUnreadable)
+	}
+
+	walkCronSources(root, cronWalk{
+		readContent: true,
+		crontab: func(f cronFile, read cronRead) bool {
+			answer.Truncated = answer.Truncated || read.cut
+			data := read.data
+			for lineNo := 1; len(data) > 0; lineNo++ {
+				var line []byte
+				if i := indexNewline(data); i >= 0 {
+					line, data = data[:i], data[i+1:]
+				} else {
+					line, data = data, nil
+				}
+				entry, ok := parseCronLine(string(line), f.kind)
+				if !ok {
+					continue
+				}
+				entry.Source = f.path
+				entry.Line = lineNo
+				if f.kind == cronUser {
+					entry.User = f.user
+				}
+				if !add(entry) {
+					return false
+				}
+			}
+			return true
+		},
+		runParts: func(string) bool { return true },
+		script: func(s cronScript) bool {
+			return add(common.CronEntry{
+				Source:   s.dir,
+				User:     "root",
+				Schedule: s.schedule,
+				Command:  s.dir + "/" + s.name,
+				Disabled: !s.executable || !cronRunPartsName.MatchString(s.name),
+			})
+		},
+		unreadable: func(source string) bool {
+			if len(answer.Unreadable) >= cronMaxUnreadable {
+				answer.Truncated = true
+				return true
+			}
+			answer.Unreadable = append(answer.Unreadable, clean(source, cronMaxSource))
+			return true
+		},
+		cut: func() { answer.Truncated = true },
+	})
 	return answer
 }
 
+func indexNewline(data []byte) int {
+	for i, c := range data {
+		if c == '\n' {
+			return i
+		}
+	}
+	return -1
+}
+
 // cronSecretMarkers mark an environment variable whose value is hidden.
-var cronSecretMarkers = []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL"}
+var cronSecretMarkers = []string{"KEY", "TOKEN", "SECRET", "PASS", "AUTH", "PRIVATE", "DSN", "CREDENTIAL"}
+
+// cronURLPassword finds a scheme://user:password@ userinfo with a password.
+var cronURLPassword = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s/@:]*:[^\s/@]+@`)
+
+// cronSecret reports whether an environment line's value must be hidden.
+func cronSecret(name, value string) bool {
+	upper := strings.ToUpper(name)
+	for _, marker := range cronSecretMarkers {
+		if strings.Contains(upper, marker) {
+			return true
+		}
+	}
+	return cronURLPassword.MatchString(value)
+}
 
 // cronKeywords are the @ schedules cron accepts.
 var cronKeywords = map[string]bool{
@@ -298,33 +261,39 @@ func parseCronLine(line string, kind cronSourceKind) (common.CronEntry, bool) {
 	return parseCronJob(line, kind)
 }
 
-// parseCronEnv parses NAME=value or NAME = value; quotes are kept.
+// parseCronEnv parses NAME=value or NAME = value, the name possibly quoted
+// as cron allows; quotes are kept as written.
 func parseCronEnv(line string) (common.CronEntry, bool) {
-	i := 0
-	for i < len(line) && (line[i] == '_' || isASCIILetter(line[i]) || (i > 0 && line[i] >= '0' && line[i] <= '9')) {
-		i++
+	var name, written, rest string
+	if line[0] == '"' || line[0] == '\'' {
+		end := strings.IndexByte(line[1:], line[0])
+		if end <= 0 {
+			return common.CronEntry{}, false
+		}
+		name, written, rest = line[1:1+end], line[:end+2], line[end+2:]
+	} else {
+		i := 0
+		for i < len(line) && (line[i] == '_' || isASCIILetter(line[i]) || (i > 0 && isASCIIDigit(line[i]))) {
+			i++
+		}
+		if i == 0 {
+			return common.CronEntry{}, false
+		}
+		name, written, rest = line[:i], line[:i], line[i:]
 	}
-	if i == 0 {
-		return common.CronEntry{}, false
-	}
-	name := line[:i]
-	rest := strings.TrimLeft(line[i:], " \t")
+	rest = strings.TrimLeft(rest, " \t")
 	if !strings.HasPrefix(rest, "=") {
 		return common.CronEntry{}, false
 	}
 	value := strings.TrimLeft(rest[1:], " \t")
-	upper := strings.ToUpper(name)
-	for _, marker := range cronSecretMarkers {
-		if strings.Contains(upper, marker) {
-			value = "<hidden>"
-			break
-		}
+	if cronSecret(name, value) {
+		value = "<hidden>"
 	}
-	return common.CronEntry{Command: name + "=" + value, Env: true}, true
+	return common.CronEntry{Command: written + "=" + value, Env: true}, true
 }
 
 // parseCronJob parses "schedule [user] command", the schedule being five
-// fields or an @keyword. Minute and hour fields take no names, as in cron.
+// fields or an @keyword.
 func parseCronJob(line string, kind cronSourceKind) (common.CronEntry, bool) {
 	var entry common.CronEntry
 	field, rest := cronNextField(line)
@@ -339,7 +308,7 @@ func parseCronJob(line string, kind cronSourceKind) (common.CronEntry, bool) {
 			if i > 0 {
 				field, rest = cronNextField(rest)
 			}
-			if !cronScheduleField(field, i < 2) {
+			if !cronScheduleField(field, i >= 3) {
 				return entry, false
 			}
 			fields = append(fields, field)
@@ -369,25 +338,33 @@ func cronNextField(s string) (string, string) {
 	return s[:end], s[end:]
 }
 
-// cronScheduleField accepts 0-9 * / , - and, unless numericOnly, letters.
-func cronScheduleField(field string, numericOnly bool) bool {
-	if field == "" {
-		return false
-	}
+// cronScheduleField accepts one of the five schedule fields: made of
+// 0-9 * / , - ~ (~ for cronie's random ranges) and, in the month and
+// day-of-week fields (named), letters; with at least one digit or *, or a
+// letter in a named field, so a line of dashes is not a schedule.
+func cronScheduleField(field string, named bool) bool {
+	meaningful := false
 	for i := 0; i < len(field); i++ {
 		c := field[i]
 		switch {
-		case c >= '0' && c <= '9', c == '*', c == '/', c == ',', c == '-':
-		case !numericOnly && isASCIILetter(c):
+		case isASCIIDigit(c), c == '*':
+			meaningful = true
+		case c == '/', c == ',', c == '-', c == '~':
+		case named && isASCIILetter(c):
+			meaningful = true
 		default:
 			return false
 		}
 	}
-	return true
+	return meaningful
 }
 
 func isASCIILetter(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isASCIIDigit(c byte) bool {
+	return c >= '0' && c <= '9'
 }
 
 // cronClean makes s valid UTF-8 without control characters (tab kept) and

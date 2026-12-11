@@ -146,8 +146,9 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 			assert.Equal(t, allFeatures, caps.Features)
 			assert.Empty(t, caps.Unavailable)
 		} else {
-			assert.Equal(t, []string{featureContainers, featureGPU, featureSmart, featureCron}, caps.Features)
-			assert.Equal(t, map[string]string{featureSystemd: "no systemd bus", featureTimers: "no systemd bus"}, caps.Unavailable)
+			assert.Equal(t, []string{featureContainers, featureGPU, featureSmart}, caps.Features)
+			assert.Equal(t, map[string]string{featureSystemd: "no systemd bus", featureTimers: "no systemd bus",
+				featureCron: "no readable crontab"}, caps.Unavailable)
 		}
 		assert.NotNil(t, caps.Unavailable)
 	})

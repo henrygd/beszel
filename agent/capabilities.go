@@ -35,8 +35,9 @@ func (h *GetCapabilitiesHandler) Handle(hctx *HandlerContext) error {
 }
 
 // capabilities reads the state the managers already hold; it runs no
-// command and opens no connection; for cron it only opens source files. Settings are read the way the managers
-// read them, to tell a feature turned off from one that is missing.
+// command and opens no connection. For cron it opens the sources until one
+// is readable, without reading their content. Settings are read the way the
+// managers read them, to tell a feature turned off from one that is missing.
 func (a *Agent) capabilities() common.Capabilities {
 	caps := common.Capabilities{
 		Agent:       beszel.AppName,

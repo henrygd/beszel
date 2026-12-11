@@ -1,14 +1,7 @@
-//go:build !unix
+//go:build !linux
 
 package agent
 
-import (
-	"errors"
-	"os"
-)
-
-// openCronFile is not supported off Unix: cron sources are reported
-// unreadable and the cron feature unavailable.
-func openCronFile(string) (*os.File, error) {
-	return nil, errors.ErrUnsupported
-}
+// walkCronSources finds nothing off Linux: the cron answer is empty and the
+// cron feature unavailable.
+func walkCronSources(string, cronWalk) {}
