@@ -38,6 +38,8 @@ const (
 const (
 	// Request the agent's name, versions and available features.
 	GetCapabilities WebSocketAction = 100
+	// Request the machine's cron jobs (read-only, no request data).
+	GetCronJobs WebSocketAction = 101
 )
 
 // HubRequest defines the structure for requests sent from hub to agent.
@@ -67,9 +69,29 @@ type Capabilities struct {
 	Agent    string   `cbor:"0,keyasint"` // agent name
 	Version  string   `cbor:"1,keyasint"` // agent version
 	Protocol string   `cbor:"2,keyasint"` // Beszel version whose wire protocol the agent speaks
-	Features []string `cbor:"3,keyasint"` // available features among containers, gpu, smart, systemd
+	Features []string `cbor:"3,keyasint"` // available features among containers, gpu, smart, systemd, cron
 	// Unavailable maps each feature that is not available to a short reason.
 	Unavailable map[string]string `cbor:"4,keyasint"`
+}
+
+// CronAnswer is the answer to GetCronJobs.
+type CronAnswer struct {
+	Entries []CronEntry `cbor:"0,keyasint"`
+	// Unreadable lists sources that exist but could not be read.
+	Unreadable []string `cbor:"1,keyasint"`
+	// Truncated is set when a cap cut entries, fields, files or sources.
+	Truncated bool `cbor:"2,keyasint"`
+}
+
+// CronEntry is one job, disabled job or environment line of a crontab.
+type CronEntry struct {
+	Source   string `cbor:"0,keyasint"` // file path as seen by the host, without HOST_ROOT
+	User     string `cbor:"1,keyasint"`
+	Schedule string `cbor:"2,keyasint"` // five fields or @keyword; empty for env lines
+	Command  string `cbor:"3,keyasint"` // command, or NAME=value for env lines
+	Line     int    `cbor:"4,keyasint"` // 1-based line number in the source
+	Disabled bool   `cbor:"5,keyasint"` // job commented out with #
+	Env      bool   `cbor:"6,keyasint"` // environment line
 }
 
 type FingerprintRequest struct {

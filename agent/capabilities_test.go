@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -21,9 +23,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var allFeatures = []string{featureContainers, featureGPU, featureSmart, featureSystemd}
+var allFeatures = []string{featureContainers, featureGPU, featureSmart, featureSystemd, featureCron}
+
+// useEmptyHostRoot points HOST_ROOT at an empty directory, so capability
+// tests never probe the host's real crontabs.
+func useEmptyHostRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("INFRARR_AGENT_HOST_ROOT", root)
+	t.Setenv("INFRARR_AGENT_SKIP_CRON", "")
+	return root
+}
 
 func TestCapabilitiesAnswer(t *testing.T) {
+	useEmptyHostRoot(t)
 	signer := newTestSigner(t)
 	ra := startTestAgent(t, signer.PublicKey())
 
@@ -66,6 +79,8 @@ func TestCapabilitiesAnswer(t *testing.T) {
 
 func TestCapabilitiesUnavailableReasons(t *testing.T) {
 	t.Run("disabled by setting", func(t *testing.T) {
+		useEmptyHostRoot(t)
+		t.Setenv("INFRARR_AGENT_SKIP_CRON", "true")
 		t.Setenv("INFRARR_AGENT_DOCKER_HOST", "")
 		t.Setenv("INFRARR_AGENT_SKIP_GPU", "true")
 		t.Setenv("INFRARR_AGENT_SKIP_SYSTEMD", "true")
@@ -77,10 +92,12 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 			featureGPU:        "disabled by setting",
 			featureSmart:      "smartctl not found",
 			featureSystemd:    "disabled by setting",
+			featureCron:       "disabled by setting",
 		}, caps.Unavailable)
 	})
 
 	t.Run("nil managers", func(t *testing.T) {
+		useEmptyHostRoot(t)
 		t.Setenv("INFRARR_AGENT_DOCKER_HOST", "unix:///nonexistent.sock")
 		t.Setenv("INFRARR_AGENT_SKIP_GPU", "false")
 		t.Setenv("INFRARR_AGENT_SKIP_SYSTEMD", "false")
@@ -91,10 +108,12 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 			featureGPU:        "no gpu",
 			featureSmart:      "smartctl not found",
 			featureSystemd:    "no systemd bus",
+			featureCron:       "no readable crontab",
 		}, caps.Unavailable)
 	})
 
 	t.Run("managers without their source", func(t *testing.T) {
+		useEmptyHostRoot(t)
 		// Pinned so an ambient DOCKER_HOST cannot change the expected reason.
 		t.Setenv("INFRARR_AGENT_DOCKER_HOST", "unix:///nonexistent.sock")
 		t.Setenv("INFRARR_AGENT_SKIP_GPU", "false")
@@ -109,6 +128,9 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 	})
 
 	t.Run("all active", func(t *testing.T) {
+		root := useEmptyHostRoot(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "etc"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "etc/crontab"), []byte("@daily root /bin/true\n"), 0o644))
 		dm := &dockerManager{}
 		dm.reachable.Store(true)
 		a := &Agent{
@@ -122,7 +144,7 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 			assert.Equal(t, allFeatures, caps.Features)
 			assert.Empty(t, caps.Unavailable)
 		} else {
-			assert.Equal(t, []string{featureContainers, featureGPU, featureSmart}, caps.Features)
+			assert.Equal(t, []string{featureContainers, featureGPU, featureSmart, featureCron}, caps.Features)
 			assert.Equal(t, map[string]string{featureSystemd: "no systemd bus"}, caps.Unavailable)
 		}
 		assert.NotNil(t, caps.Unavailable)

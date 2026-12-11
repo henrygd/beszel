@@ -12,6 +12,7 @@ const (
 	featureGPU        = "gpu"
 	featureSmart      = "smart"
 	featureSystemd    = "systemd"
+	featureCron       = "cron"
 )
 
 // Reasons reported for a feature that is not available.
@@ -21,6 +22,7 @@ const (
 	reasonNoGPU      = "no gpu"
 	reasonNoSmartctl = "smartctl not found"
 	reasonNoSystemd  = "no systemd bus"
+	reasonNoCrontab  = "no readable crontab"
 )
 
 // GetCapabilitiesHandler answers the agent's name, versions and the optional
@@ -32,7 +34,7 @@ func (h *GetCapabilitiesHandler) Handle(hctx *HandlerContext) error {
 }
 
 // capabilities reads the state the managers already hold; it runs no
-// command and opens no connection. Settings are read the way the managers
+// command and opens no connection; for cron it only opens source files. Settings are read the way the managers
 // read them, to tell a feature turned off from one that is missing.
 func (a *Agent) capabilities() common.Capabilities {
 	caps := common.Capabilities{
@@ -72,6 +74,13 @@ func (a *Agent) capabilities() common.Capabilities {
 		systemdReason = reasonDisabled
 	}
 	report(featureSystemd, a.systemdManager.active(), systemdReason)
+
+	// cron opens the sources (reads no content) to tell whether one is readable.
+	if settingTrue("SKIP_CRON") {
+		report(featureCron, false, reasonDisabled)
+	} else {
+		report(featureCron, cronAvailable(cronHostRoot()), reasonNoCrontab)
+	}
 
 	return caps
 }

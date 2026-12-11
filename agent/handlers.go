@@ -56,6 +56,7 @@ func NewHandlerRegistry() *HandlerRegistry {
 	registry.Register(common.GetZfsData, &GetZfsDataHandler{})
 	registry.Register(common.GetPackageUpdates, &GetPackageUpdatesHandler{})
 	registry.Register(common.GetCapabilities, &GetCapabilitiesHandler{})
+	registry.Register(common.GetCronJobs, &GetCronJobsHandler{})
 
 	return registry
 }
