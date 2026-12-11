@@ -956,8 +956,8 @@ CHECKSUM=$(awk -v name="$FILE_NAME" '$2 == name { print $1 }' checksums.txt)
 if [ -z "$CHECKSUM" ] || ! echo "$CHECKSUM" | grep -qE "^[a-fA-F0-9]{64}$"; then
   # A checksums file that lists other agent builds means the download worked
   if [ -z "$CHECKSUM" ] && grep -qE "^[a-fA-F0-9]{64}  beszel-agent_" checksums.txt; then
-    echo "No beszel-agent binary for ${OS}/${ARCH} in v${INSTALL_VERSION} ($FILE_NAME is not in the release)."
-    echo "This system architecture may not be supported."
+    echo "No beszel-agent binary is published for ${OS}/${ARCH} (uname -m: $(uname -m)) in v${INSTALL_VERSION}."
+    echo "This architecture is not supported."
   else
     echo "Failed to get checksum or invalid checksum format"
     echo "Try again with --mirror (or --mirror <url>) if GitHub is not reachable."
