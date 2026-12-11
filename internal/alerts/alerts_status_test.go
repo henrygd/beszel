@@ -7,10 +7,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/alerts"
 	beszelTests "github.com/henrygd/beszel/internal/tests"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -98,7 +98,7 @@ func TestStatusAlerts(t *testing.T) {
 		assert.NoError(t, err)
 		assert.EqualValues(t, 2, triggeredCount, "should have 2 alert triggered")
 		assert.EqualValues(t, 2, hub.TestMailer.TotalSend(), "should have 2 messages sent")
-		// now we will bring the remaning systems back up
+		// now we will bring the remaining systems back up
 		for _, system := range systems {
 			system.Set("status", "up")
 			err = hub.SaveNoValidate(system)

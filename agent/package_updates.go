@@ -32,7 +32,8 @@ const (
 
 // packageUpdatesResult is the outcome of one package manager check.
 type packageUpdatesResult struct {
-	// counts is [total] or [total, security] pending package updates.
+	// counts is [total], [total, security] or, for apt with packages held back
+	// by a phased rollout, [total, security, phased] pending package updates.
 	counts   []uint16
 	packages []system.PackageUpdate
 	// securityKnown is true if packages carry per-package security flags.
@@ -197,26 +198,50 @@ func runPackageCommandEnv(ctx context.Context, env []string, okCodes []int, name
 	return string(out), err
 }
 
-// countSecurity returns the number of packages flagged as security updates.
+// countSecurity returns the number of non-phased packages flagged as security
+// updates. A package both flagged and held back by phasing is not installable.
 func countSecurity(packages []system.PackageUpdate) (count uint16) {
 	for _, pkg := range packages {
-		if pkg.Security {
+		if pkg.Security && !pkg.Phased {
 			count++
 		}
 	}
 	return count
 }
 
+// countInstallable returns the number of packages the package manager would
+// install, excluding ones held back by a phased rollout.
+func countInstallable(packages []system.PackageUpdate) (count uint16) {
+	for _, pkg := range packages {
+		if !pkg.Phased {
+			count++
+		}
+	}
+	return count
+}
+
+// aptCounts returns [installable, security], with the number of phased
+// packages appended when there are any. The phased count lets the UI show the
+// package list even when every pending update is held back by phasing.
+func aptCounts(packages []system.PackageUpdate) []uint16 {
+	counts := []uint16{countInstallable(packages), countSecurity(packages)}
+	if phased := uint16(len(packages)) - counts[0]; phased > 0 {
+		counts = append(counts, phased)
+	}
+	return counts
+}
+
 // checkApt simulates a full upgrade against the current package lists.
-// It never refreshes the lists; apt-daily or the user does that.
+// It never refreshes the lists; apt-daily or the user does that. -V adds
+// versions to the package lists, including the phasing deferral list.
 func checkApt(ctx context.Context) (packageUpdatesResult, error) {
-	out, err := runPackageCommand(ctx, nil, "apt-get", "-s", "dist-upgrade")
+	out, err := runPackageCommand(ctx, nil, "apt-get", "-s", "-V", "dist-upgrade")
 	if err != nil {
 		return packageUpdatesResult{}, err
 	}
 	packages := parseAptSimulate(out)
 	return packageUpdatesResult{
-		counts:        []uint16{uint16(len(packages)), countSecurity(packages)},
+		counts:        aptCounts(packages),
 		packages:      packages,
 		securityKnown: true,
 	}, nil
@@ -224,16 +249,27 @@ func checkApt(ctx context.Context) (packageUpdatesResult, error) {
 
 // newDnfCheck points dnf5's per-user state (log) and cache dirs into dataDir.
 // They default to $HOME/.local/state and $HOME/.cache, and the agent user's home
-// is usually /nonexistent. With -C, dnf5 still reads the system metadata cache.
+// is usually /nonexistent. As non-root, dnf5 reads metadata from its own cache
+// and copies the system cache there only when it has none, and with -C any copy
+// counts as usable however old it is. So the copy is removed before each check
+// to pick up the system metadata that dnf-makecache refreshes.
 func newDnfCheck(dataDir string) packageUpdatesCheck {
 	var env []string
+	var userCacheDir string
 	if dataDir != "" {
+		cacheHome := filepath.Join(dataDir, "cache")
 		env = []string{
 			"XDG_STATE_HOME=" + filepath.Join(dataDir, "state"),
-			"XDG_CACHE_HOME=" + filepath.Join(dataDir, "cache"),
+			"XDG_CACHE_HOME=" + cacheHome,
 		}
+		userCacheDir = filepath.Join(cacheHome, "libdnf5")
 	}
 	return func(ctx context.Context) (packageUpdatesResult, error) {
+		if userCacheDir != "" {
+			if err := os.RemoveAll(userCacheDir); err != nil {
+				slog.Debug("Package updates: remove dnf5 cache", "err", err)
+			}
+		}
 		return checkDnf(ctx, env)
 	}
 }
@@ -362,10 +398,30 @@ func checkApk(ctx context.Context) (packageUpdatesResult, error) {
 // parseAptSimulate parses upgrades in `apt-get -s` output. Upgrade lines look like
 // "Inst libc6 [2.35-0ubuntu3.4] (2.35-0ubuntu3.15 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [arm64])".
 // New dependencies have no "[old version]" and are skipped.
+// Packages listed in the "deferred due to phasing" section are kept back by a
+// phased rollout: they are marked Phased and, if apt nevertheless prints an
+// Inst line for them, stay the single entry so the count can exclude them.
+// With -V the section lists "name (current => available)" per line; without it,
+// only names.
 func parseAptSimulate(out string) (packages []system.PackageUpdate) {
+	var deferred []system.PackageUpdate
+	inDeferred := false
 	scanner := bufio.NewScanner(strings.NewReader(out))
 	for scanner.Scan() {
 		line := scanner.Text()
+		if inDeferred {
+			// the list is indented; any non-indented non-blank line ends the section
+			if !strings.HasPrefix(line, " ") {
+				inDeferred = false
+			} else {
+				deferred = append(deferred, parseAptDeferredLine(line)...)
+				continue
+			}
+		}
+		if strings.HasPrefix(line, "The following upgrades have been deferred due to phasing:") {
+			inDeferred = true
+			continue
+		}
 		fields := strings.Fields(line)
 		if len(fields) < 4 || fields[0] != "Inst" || !strings.HasPrefix(fields[2], "[") || !strings.HasPrefix(fields[3], "(") {
 			continue
@@ -380,7 +436,33 @@ func parseAptSimulate(out string) (packages []system.PackageUpdate) {
 		pkg.Security = start >= 0 && end > start && strings.Contains(line[start:end], "-security")
 		packages = append(packages, pkg)
 	}
+	// each deferred package is either merged into its own Inst line or appended
+	for _, d := range deferred {
+		if i := slices.IndexFunc(packages, func(pkg system.PackageUpdate) bool { return pkg.Name == d.Name }); i >= 0 {
+			packages[i].Phased = true
+			continue
+		}
+		packages = append(packages, d)
+	}
 	return packages
+}
+
+// parseAptDeferredLine parses one line of apt's phasing deferral list: either
+// "name (current => available)", as printed with -V, or a list of names.
+func parseAptDeferredLine(line string) []system.PackageUpdate {
+	trimmed := strings.TrimSpace(line)
+	if name, versions, ok := strings.Cut(trimmed, " ("); ok {
+		current, available, ok := strings.Cut(strings.TrimSuffix(versions, ")"), " => ")
+		if ok {
+			return []system.PackageUpdate{{Name: name, Current: current, Available: available, Phased: true}}
+		}
+	}
+	names := strings.Fields(trimmed)
+	pkgs := make([]system.PackageUpdate, 0, len(names))
+	for _, name := range names {
+		pkgs = append(pkgs, system.PackageUpdate{Name: name, Phased: true})
+	}
+	return pkgs
 }
 
 // parseDnfCheckUpdate parses "name.arch version repo" lines, stopping at the
