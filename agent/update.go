@@ -70,7 +70,6 @@ type updateOptions struct {
 	downloadBaseURL string // empty: github.com
 	httpClient      ghupdate.HttpClient
 	executablePath  string // empty: the running executable
-	dataDir         string
 }
 
 // errNoBuildRepository names the build settings that are missing.
@@ -99,7 +98,6 @@ func selfUpdate(opts updateOptions) (bool, error) {
 		ArchiveExecutable: beszel.AppName,
 		CurrentVersion:    beszel.Version,
 		HttpClient:        opts.httpClient,
-		DataDir:           opts.dataDir,
 		ExecutablePath:    opts.executablePath,
 		APIBaseURL:        opts.apiBaseURL,
 		DownloadBaseURL:   opts.downloadBaseURL,
@@ -118,15 +116,13 @@ func Update() error {
 		return err
 	}
 
-	dataDir, err := GetDataDir()
-	if err != nil {
-		dataDir = os.TempDir()
-	}
+	// The release is unpacked in a private directory next to the executable
+	// (or in the temp dir), never in the data directory, which the service
+	// user can write to while `update` runs as root.
 	updated, err := selfUpdate(updateOptions{
 		owner:          UpdateOwner,
 		repo:           UpdateRepo,
 		executablePath: exePath,
-		dataDir:        dataDir,
 	})
 	if err != nil {
 		return err
@@ -139,13 +135,9 @@ func Update() error {
 	if err := os.Chmod(exePath, 0755); err != nil {
 		ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set executable permissions: %v", err)
 	}
-	// give the file to the service user (fails harmlessly where it does not exist)
-	if chownPath, err := exec.LookPath("chown"); err == nil {
-		owner := serviceName + ":" + serviceName
-		if err := exec.Command(chownPath, owner, exePath).Run(); err != nil {
-			ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set file ownership: %v", err)
-		}
-	}
+	// The binary keeps the owner of the process that replaced it (root when run
+	// by the update job): it must never be writable by the service user, since
+	// root runs it.
 
 	// Fix SELinux context if necessary
 	if err := ghupdate.HandleSELinuxContext(exePath); err != nil {

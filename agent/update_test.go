@@ -26,9 +26,10 @@ import (
 // fakeReleases serves a GitHub-like latest-release endpoint and the asset
 // downloads, recording every path it is asked for.
 type fakeReleases struct {
-	mu       sync.Mutex
-	requests []string
-	server   *httptest.Server
+	mu         sync.Mutex
+	requests   []string
+	server     *httptest.Server
+	onDownload func() // called while an asset is being served, if set
 }
 
 func (f *fakeReleases) paths() []string {
@@ -65,6 +66,9 @@ func newFakeReleases(t *testing.T, tag, downloadRepo string, assets map[string][
 			Digest:      "sha256:" + hex.EncodeToString(sum[:]),
 		})
 		mux.HandleFunc("/"+downloadRepo+"/releases/download/"+tag+"/"+name, func(w http.ResponseWriter, _ *http.Request) {
+			if f.onDownload != nil {
+				f.onDownload()
+			}
 			_, _ = w.Write(body)
 		})
 	}
@@ -95,7 +99,7 @@ func fakeExecutable(t *testing.T) string {
 	return path
 }
 
-func testUpdateOptions(f *fakeReleases, owner, repo, exe string, dataDir string) updateOptions {
+func testUpdateOptions(f *fakeReleases, owner, repo, exe string) updateOptions {
 	return updateOptions{
 		owner:           owner,
 		repo:            repo,
@@ -103,7 +107,6 @@ func testUpdateOptions(f *fakeReleases, owner, repo, exe string, dataDir string)
 		downloadBaseURL: f.server.URL,
 		httpClient:      f.server.Client(),
 		executablePath:  exe,
-		dataDir:         dataDir,
 	}
 }
 
@@ -120,7 +123,7 @@ func TestUpdateRefusesWithoutBuildRepo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			exe := fakeExecutable(t)
-			updated, err := selfUpdate(testUpdateOptions(f, tc.owner, tc.repo, exe, t.TempDir()))
+			updated, err := selfUpdate(testUpdateOptions(f, tc.owner, tc.repo, exe))
 			require.Error(t, err)
 			assert.False(t, updated)
 			for _, name := range tc.missing {
@@ -136,9 +139,11 @@ func TestUpdateRefusesWithoutBuildRepo(t *testing.T) {
 }
 
 func TestUpdateRefusesWithoutBuildRepoThroughUpdate(t *testing.T) {
-	// The public entry point reads the build variables, which are empty in tests.
-	require.Empty(t, UpdateOwner)
-	require.Empty(t, UpdateRepo)
+	// The public entry point reads the build variables; clear them for this test.
+	owner, repo := UpdateOwner, UpdateRepo
+	t.Cleanup(func() { UpdateOwner, UpdateRepo = owner, repo })
+	UpdateOwner, UpdateRepo = "", ""
+
 	err := Update()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "UpdateOwner")
@@ -158,10 +163,30 @@ func TestUpdateUsesBuildRepoAndOwnVersion(t *testing.T) {
 		"beszel-agent_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz": tarGz(t, "beszel-agent", []byte("wrong")),
 	})
 	exe := fakeExecutable(t)
+	// The service user can write to the data directory; the release must
+	// never be staged there.
+	dataDir := t.TempDir()
+	t.Setenv("INFRARR_AGENT_DATA_DIR", dataDir)
+	var staging []string
+	f.onDownload = func() {
+		staging, _ = filepath.Glob(filepath.Join(filepath.Dir(exe), ".update-*"))
+		for _, dir := range staging {
+			info, err := os.Stat(dir)
+			if assert.NoError(t, err) {
+				assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "staging directory must be private")
+			}
+		}
+		entries, err := os.ReadDir(dataDir)
+		assert.NoError(t, err)
+		assert.Empty(t, entries, "nothing may be staged in the data directory")
+	}
 
-	updated, err := selfUpdate(testUpdateOptions(f, "o", "r", exe, t.TempDir()))
+	updated, err := selfUpdate(testUpdateOptions(f, "o", "r", exe))
 	require.NoError(t, err)
 	assert.True(t, updated)
+	assert.Len(t, staging, 1, "the release is staged next to the executable")
+	leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), ".update-*"))
+	assert.Empty(t, leftovers, "the staging directory is removed")
 
 	content, err := os.ReadFile(exe)
 	require.NoError(t, err)
@@ -179,7 +204,7 @@ func TestUpdateKeepsCurrentWhenNotNewer(t *testing.T) {
 	})
 	exe := fakeExecutable(t)
 
-	updated, err := selfUpdate(testUpdateOptions(f, "o", "r", exe, t.TempDir()))
+	updated, err := selfUpdate(testUpdateOptions(f, "o", "r", exe))
 	require.NoError(t, err)
 	assert.False(t, updated)
 	content, err := os.ReadFile(exe)
@@ -196,7 +221,7 @@ func TestUpdateRefusesAssetFromAnotherRepository(t *testing.T) {
 	})
 	exe := fakeExecutable(t)
 
-	updated, err := selfUpdate(testUpdateOptions(f, "o", "r", exe, t.TempDir()))
+	updated, err := selfUpdate(testUpdateOptions(f, "o", "r", exe))
 	require.Error(t, err)
 	assert.False(t, updated)
 	content, readErr := os.ReadFile(exe)

@@ -70,9 +70,6 @@ type Config struct {
 	// Defaults to `http.DefaultClient`.
 	HttpClient HttpClient
 
-	// The data directory to use when fetching and downloading the latest release.
-	DataDir string
-
 	// ExecutablePath is the file to replace. Defaults to the running executable.
 	ExecutablePath string
 
@@ -122,10 +119,6 @@ func (p *updater) update() (updated bool, err error) {
 
 	ColorPrint(ColorYellow, "Fetching release information...")
 
-	if p.config.DataDir == "" {
-		p.config.DataDir = os.TempDir()
-	}
-
 	if p.config.Context == nil {
 		p.config.Context = context.Background()
 	}
@@ -173,10 +166,14 @@ func (p *updater) update() (updated bool, err error) {
 		return false, fmt.Errorf("refusing to download %q: it is not a release asset of %s/%s", asset.DownloadUrl, p.config.Owner, p.config.Repo)
 	}
 
-	if err := os.MkdirAll(p.config.DataDir, 0755); err != nil {
-		return false, fmt.Errorf("failed to create update data directory: %w", err)
+	oldExec := p.config.ExecutablePath
+	if oldExec == "" {
+		if oldExec, err = os.Executable(); err != nil {
+			return false, err
+		}
 	}
-	releaseDir, err := os.MkdirTemp(p.config.DataDir, ".update-")
+
+	releaseDir, err := newStagingDir(filepath.Dir(oldExec))
 	if err != nil {
 		return false, fmt.Errorf("failed to create update directory: %w", err)
 	}
@@ -208,12 +205,6 @@ func (p *updater) update() (updated bool, err error) {
 
 	ColorPrint(ColorYellow, "Replacing the executable...")
 
-	oldExec := p.config.ExecutablePath
-	if oldExec == "" {
-		if oldExec, err = os.Executable(); err != nil {
-			return false, err
-		}
-	}
 	renamedOldExec := oldExec + ".old"
 	defer os.Remove(renamedOldExec)
 
@@ -346,6 +337,31 @@ func downloadFile(
 	}
 
 	return nil
+}
+
+// newStagingDir creates the private (0700) directory a release is downloaded
+// and unpacked in before it replaces the executable. It is made next to the
+// executable, so the final rename stays on one filesystem, unless other users
+// may write to that directory: they could then rename the staging directory
+// away and substitute their own. The fallback is a new directory in the
+// system temp directory, which is sticky. Never a data directory the service
+// user can write to.
+func newStagingDir(exeDir string) (string, error) {
+	dir := ""
+	if info, err := os.Stat(exeDir); err == nil && info.IsDir() && info.Mode().Perm()&0o022 == 0 {
+		dir, _ = os.MkdirTemp(exeDir, ".update-")
+	}
+	if dir == "" {
+		var err error
+		if dir, err = os.MkdirTemp("", ".update-"); err != nil {
+			return "", err
+		}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return dir, nil
 }
 
 // isCrossDeviceError checks if the error is due to a cross-device link
