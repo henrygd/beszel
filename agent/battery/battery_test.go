@@ -35,6 +35,25 @@ func TestNormalizeBatteriesFallbackNames(t *testing.T) {
 	assert.Equal(t, []string{"Battery 1", "Battery 2", "Mouse", "Mouse (2)"}, []string{bats[0].Name, bats[1].Name, bats[2].Name, bats[3].Name})
 }
 
+func TestNormalizeBatteriesDisambiguatesExistingSuffixes(t *testing.T) {
+	bats := normalizeBatteries([]Battery{
+		{Name: "Mouse", Percent: 80},
+		{Name: "Mouse", Percent: 50},
+		{Name: " Mouse (2) ", Percent: 25},
+		{Name: "Mouse", Percent: 10},
+	})
+	levels := make(map[string]uint8, len(bats))
+	for _, b := range bats {
+		levels[b.Name] = b.Percent
+	}
+	assert.Equal(t, map[string]uint8{
+		"Mouse":     80,
+		"Mouse (2)": 25,
+		"Mouse (3)": 50,
+		"Mouse (4)": 10,
+	}, levels)
+}
+
 func TestNormalizeBatteriesStripsInvalidUTF8(t *testing.T) {
 	// Firmware occasionally reports names that are not valid UTF-8 (a ThinkPad
 	// reporting "LNV-5B11K63024@\xd0" in model_name is a real example).

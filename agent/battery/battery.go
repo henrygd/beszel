@@ -40,11 +40,24 @@ func normalizeBatteries(batteries []Battery) []Battery {
 		if name == "" {
 			name = "Battery " + strconv.Itoa(i+1)
 		}
-		nameCounts[name]++
-		if nameCounts[name] > 1 {
-			name += " (" + strconv.Itoa(nameCounts[name]) + ")"
-		}
 		batteries[i].Name = name
+		nameCounts[name] = 0
+	}
+	for i := range batteries {
+		name := batteries[i].Name
+		count := nameCounts[name] + 1
+		if count > 1 {
+			for {
+				candidate := name + " (" + strconv.Itoa(count) + ")"
+				if _, exists := nameCounts[candidate]; !exists {
+					nameCounts[candidate] = 1
+					batteries[i].Name = candidate
+					break
+				}
+				count++
+			}
+		}
+		nameCounts[name] = count
 	}
 	return batteries
 }
