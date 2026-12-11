@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-table"
 import {
 	ArrowUpDownIcon,
+	ClockIcon,
 	GitCompareArrowsIcon,
 	PackageCheckIcon,
 	PackageIcon,
@@ -28,6 +29,7 @@ import { DataTablePagination, usePagination } from "@/components/ui/data-table-p
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { pb } from "@/lib/api"
 import { classifyVersionChange, type VersionChange } from "@/lib/package-updates"
 import { cn, formatShortDate } from "@/lib/utils"
@@ -104,11 +106,19 @@ function getColumns(securityKnown: boolean): ColumnDef<PackageUpdateRow>[] {
 			),
 			cell: ({ row }) =>
 				row.original.phased ? (
-					<span className="ms-1.5 flex items-center gap-1.5">
+					<span className="ms-1.5 flex items-center gap-2">
 						{row.original.name}
-						<Badge variant="secondary">
-							<Trans comment="Held back by a phased update rollout">Phased</Trans>
-						</Badge>
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<ClockIcon
+									className="size-3.5 shrink-0 text-muted-foreground"
+									aria-label={t({ message: "Held back", comment: "Package update held back by a phased rollout" })}
+								/>
+							</TooltipTrigger>
+							<TooltipContent>
+								<Trans>Held back by a phased rollout.</Trans>
+							</TooltipContent>
+						</Tooltip>
 					</span>
 				) : (
 					<span className="ms-1.5 block">{row.original.name}</span>
@@ -271,7 +281,7 @@ export default function PackageUpdatesTable({ systemId, counts }: { systemId: st
 							{phasedCount > 0 && (
 								<>
 									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
-									<Trans comment="Held back by a phased update rollout">Phased: {phasedCount}</Trans>
+									<Trans comment="Package updates held back by a phased rollout">Phased: {phasedCount}</Trans>
 								</>
 							)}
 							{securityKnown && (
@@ -331,7 +341,7 @@ export default function PackageUpdatesTable({ systemId, counts }: { systemId: st
 						<TableBody>
 							{tableRows.length ? (
 								tableRows.map((row) => (
-									<TableRow key={row.id}>
+									<TableRow key={row.id} className={cn(row.original.phased && "text-muted-foreground")}>
 										{row.getVisibleCells().map((cell) => (
 											<TableCell key={cell.id} className="py-2.5">
 												{flexRender(cell.column.columnDef.cell, cell.getContext())}
