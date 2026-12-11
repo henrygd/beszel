@@ -93,6 +93,23 @@ func TestUpdateRequiresRepositoryAndVersion(t *testing.T) {
 	}
 }
 
+func TestNewHTTPClientHasTimeouts(t *testing.T) {
+	client := NewHTTPClient()
+	if client.Timeout != requestTimeout || client.Timeout <= 0 {
+		t.Errorf("overall timeout = %v", client.Timeout)
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport is %T", client.Transport)
+	}
+	if transport.TLSHandshakeTimeout != tlsHandshakeTimeout || transport.ResponseHeaderTimeout != responseHeaderTimeout {
+		t.Errorf("transport timeouts = %v, %v", transport.TLSHandshakeTimeout, transport.ResponseHeaderTimeout)
+	}
+	if transport.DialContext == nil {
+		t.Error("no dial timeout")
+	}
+}
+
 func TestNewStagingDir(t *testing.T) {
 	t.Run("private directory next to the executable", func(t *testing.T) {
 		exeDir := t.TempDir()

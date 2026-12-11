@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/blang/semver"
 )
@@ -41,6 +43,25 @@ func ColorPrint(color, text string) {
 
 func ColorPrintf(color, format string, args ...any) {
 	fmt.Printf(color+format+colorReset+"\n", args...)
+}
+
+// Timeouts of the default update client: connecting, TLS and waiting for
+// response headers are bounded separately, and the whole request (including
+// a release archive of a few tens of megabytes on a slow link) is capped.
+const (
+	dialTimeout           = 30 * time.Second
+	tlsHandshakeTimeout   = 30 * time.Second
+	responseHeaderTimeout = 60 * time.Second
+	requestTimeout        = 10 * time.Minute
+)
+
+// NewHTTPClient returns the client used when Config.HttpClient is nil.
+func NewHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext
+	transport.TLSHandshakeTimeout = tlsHandshakeTimeout
+	transport.ResponseHeaderTimeout = responseHeaderTimeout
+	return &http.Client{Transport: transport, Timeout: requestTimeout}
 }
 
 // HttpClient is a base HTTP client interface (usually used for test purposes).
@@ -67,7 +88,7 @@ type Config struct {
 	Context context.Context
 
 	// The HTTP client to use when fetching and downloading the latest release.
-	// Defaults to `http.DefaultClient`.
+	// Defaults to NewHTTPClient().
 	HttpClient HttpClient
 
 	// ExecutablePath is the file to replace. Defaults to the running executable.
@@ -136,7 +157,7 @@ func (p *updater) update() (updated bool, err error) {
 	}
 
 	if p.config.HttpClient == nil {
-		p.config.HttpClient = http.DefaultClient
+		p.config.HttpClient = NewHTTPClient()
 	}
 
 	if p.config.APIBaseURL == "" {

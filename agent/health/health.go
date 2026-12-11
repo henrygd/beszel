@@ -21,7 +21,7 @@ import (
 var healthFiles = getHealthFilePaths("/dev/shm")
 
 func getHealthFilePaths(shmDir string) []string {
-	const filename = "beszel_health"
+	const filename = "infrarr-agent_health"
 	tmpPath := filepath.Join(os.TempDir(), filename)
 	if runtime.GOOS == "linux" {
 		return []string{filepath.Join(shmDir, filename), tmpPath}

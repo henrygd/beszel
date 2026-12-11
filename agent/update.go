@@ -121,9 +121,9 @@ func Update() error {
 		return err
 	}
 
-	// The release is unpacked in a private directory next to the executable
-	// (or in the temp dir), never in the data directory, which the service
-	// user can write to while `update` runs as root.
+	// ghupdate refuses an executable others could replace, then unpacks the
+	// release in a private directory next to it, never in the data directory,
+	// which the service user can write to while `update` runs as root.
 	updated, err := selfUpdate(updateOptions{
 		owner:          UpdateOwner,
 		repo:           UpdateRepo,

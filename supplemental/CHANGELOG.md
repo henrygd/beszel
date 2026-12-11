@@ -17,6 +17,9 @@ derived from (up to Beszel 0.21.2) is in the
 - Default data directory `/var/lib/infrarr-agent`; binary, service and user
   `infrarr-agent`.
 - `version` subcommand (same output as `--version`).
+- New request 100 (capabilities): the agent's name, version and protocol, the
+  optional features it can report (containers, GPU, S.M.A.R.T., systemd) and,
+  for each unavailable one, why.
 - Releases are built by CI from a `vX.Y.Z` tag on `main`: archives for linux
   amd64 (plus a glibc build), arm64 and armv7, `.deb` packages, `checksums.txt`,
   and images `<version>`, `<version>-alpine`, `<version>-nvidia`, `<version>-intel`.
