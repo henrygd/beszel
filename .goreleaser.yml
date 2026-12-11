@@ -50,6 +50,30 @@ builds:
     goarch:
       - amd64
 
+  # Binary of the .deb packages: dpkg owns /usr/bin/infrarr-agent, so the
+  # package's binary cannot update itself (`update` answers that self-update is
+  # disabled); the archives above keep self-update.
+  - id: infrarr-agent-deb
+    binary: infrarr-agent
+    main: ./internal/cmd/agent
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -tags=no_self_update
+    ldflags:
+      - >-
+        -s -w
+        -X github.com/henrygd/beszel/internal/ghupdate.buildGOARM={{ .Arm }}
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+      - arm
+    goarm:
+      - "7"
+
 # Archive names are a contract with internal/ghupdate (ArchiveName) and
 # supplemental/scripts/install-agent.sh: infrarr-agent_linux_amd64.tar.gz,
 # infrarr-agent_linux_amd64_glibc.tar.gz, infrarr-agent_linux_arm64.tar.gz,
@@ -90,7 +114,7 @@ nfpms:
     license: MIT
     section: net
     ids:
-      - infrarr-agent
+      - infrarr-agent-deb
     formats:
       - deb
     contents:

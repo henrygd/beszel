@@ -301,13 +301,21 @@ without rewriting imports.
 
 ### Releases
 
-Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. The tag must equal
-`v` + `Version` in `beszel.go` and point at a commit of `main`, otherwise nothing
-is published. GoReleaser then publishes the GitHub release (the archives above,
-`.deb` packages and `checksums.txt`), and the images are pushed to
-`ghcr.io/<owner>/infrarr-agent` with the version tags; `latest`, `alpine`,
-`nvidia` and `intel` move only for a release that is not a prerelease. Both are
-built with the repository the workflow runs in as the update repository.
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. The workflow
+refuses a tag that is not on `main`, does not equal `v` + `Version` in
+`beszel.go`, or already has a release; it then runs the tests, and GoReleaser
+publishes the GitHub release (the archives above, `.deb` packages and
+`checksums.txt`). The images are pushed to `ghcr.io/<owner>/infrarr-agent` with
+the version tags; `latest`, `alpine`, `nvidia` and `intel` move only for a
+release that is not a prerelease. The archives are built with the repository the
+workflow runs in as the update repository; the `.deb` packages and the images
+are built without self-update.
+
+These checks live in the workflow file of the tagged commit, so they only hold
+if nobody can push an arbitrary commit and tag it. Maintainers (of this
+repository or a fork) must also restrict who can create, move or delete `v*`
+tags (a tag ruleset) and protect `main` (no force-push, changes through pull
+requests). See [`SECURITY.md`](SECURITY.md).
 
 ## Licence
 

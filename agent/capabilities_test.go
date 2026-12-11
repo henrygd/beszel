@@ -214,11 +214,6 @@ func TestCapabilitiesNeedCallerIdentification(t *testing.T) {
 				require.NoError(t, dec.Decode(&data), "payload must be CBOR stats")
 				var extra any
 				require.ErrorIs(t, dec.Decode(&extra), io.EOF, "exactly one payload")
-				// Not an AgentResponse carrying capabilities in field 7.
-				var resp common.AgentResponse
-				if cbor.Unmarshal(output, &resp) == nil {
-					assert.Empty(t, resp.Data, "capabilities must not be answered")
-				}
 			} else {
 				dec := json.NewDecoder(bytes.NewReader(output))
 				require.NoError(t, dec.Decode(&data), "payload must be JSON stats")

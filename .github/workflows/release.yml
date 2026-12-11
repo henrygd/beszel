@@ -2,7 +2,9 @@ name: Release
 
 # Pushing a tag vX.Y.Z publishes the GitHub release (GoReleaser) and the
 # container images. The tag must equal "v" + the agent version in beszel.go and
-# point at a commit of main; otherwise nothing is published.
+# point at a commit of main, have no release yet, and pass the tests. These
+# checks run from the tagged commit: the repository must also restrict who can
+# push v* tags and protect main (see SECURITY.md).
 
 on:
   push:
@@ -45,6 +47,8 @@ jobs:
         id: check
         env:
           TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
@@ -67,6 +71,15 @@ jobs:
             exit 1
           fi
 
+          # A published release is never rewritten, even if the tag was moved.
+          if out="$(gh release view "$TAG" --repo "$REPOSITORY" --json tagName 2>&1)"; then
+            echo "::error::A release already exists for '$TAG'."
+            exit 1
+          elif ! grep -qi "release not found" <<<"$out"; then
+            echo "::error::Could not check for an existing release: $out"
+            exit 1
+          fi
+
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
             echo "::error::Tag '$TAG' points at $commit, which is not reachable from main."
@@ -85,9 +98,18 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Releasing $TAG ($commit, prerelease: $prerelease)."
 
+  tests:
+    name: Tests
+    needs: validate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ needs.validate.outputs.commit }}
+
   release:
     name: GitHub release
-    needs: validate
+    needs: [validate, tests]
     runs-on: ubuntu-latest
     permissions:
       contents: write

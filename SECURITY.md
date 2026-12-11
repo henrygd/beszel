@@ -26,3 +26,18 @@ chosen by the caller, and only the configured SSH keys may connect. Anything tha
 breaks one of these is in scope, as is anything that lets the self-update or the
 install script install a binary that was not published by the repository the
 agent was built from.
+
+## Releasing
+
+Release binaries and images are what users run as root, so the release path
+must be protected in the repository settings, not only in the workflow:
+
+- a tag ruleset on `v*` that lets only maintainers create, update or delete
+  release tags;
+- a branch ruleset on `main` that forbids force-pushes and deletion and requires
+  pull requests;
+- GitHub Actions allowed to use only the actions the workflows pin.
+
+`.github/workflows/release.yml` refuses a tag that is not on `main`, does not
+match the agent version or already has a release, but it runs from the tagged
+commit, so it cannot protect against someone who can push that commit and tag.

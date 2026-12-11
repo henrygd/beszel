@@ -2,8 +2,14 @@ name: Test
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test (release.yml passes the validated commit).
+        required: true
+        type: string
 
 permissions: {}
 
@@ -21,6 +27,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up Go
@@ -60,6 +67,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up Go
@@ -80,6 +88,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
 
