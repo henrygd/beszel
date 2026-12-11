@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/henrygd/beszel/internal/common"
@@ -16,6 +17,8 @@ import (
 const (
 	timersMaxTimers = 300
 	timersMaxString = 200
+	// timersMaxAttempts bounds the timers read per request, readable or not.
+	timersMaxAttempts = 600
 )
 
 // timersDeadline bounds a whole GetTimers request: connecting, listing and
@@ -27,7 +30,14 @@ var (
 	errTimersDisabled = errors.New("timers disabled by setting")
 	// errTimersNoSystemd is answered to GetTimers when systemd was not reached.
 	errTimersNoSystemd = errors.New(reasonNoSystemd)
+	// errTimersBusy is answered while an earlier read has not returned.
+	errTimersBusy = errors.New("timers: previous read still running")
 )
+
+// timersRunning is set while a timers worker runs. A worker stuck in a call
+// that ignores its context (a D-Bus connect that never answers) holds it, so
+// retries cannot pile up goroutines and connections.
+var timersRunning atomic.Bool
 
 // timerUnitStatus is what the unit listing tells about one timer unit.
 type timerUnitStatus struct {
@@ -72,14 +82,19 @@ func (h *GetTimersHandler) Handle(hctx *HandlerContext) error {
 
 // readTimers opens a bus, reads the timers and closes the bus. It returns by
 // the context's deadline even if a bus call ignores the context; the work
-// left behind then ends with its call, and the bus is still closed.
+// left behind then ends with its call, and the bus is still closed. Only one
+// worker runs at a time: while one has not returned, it answers errTimersBusy.
 func readTimers(ctx context.Context, open func(context.Context) (timerBus, error), clock timerClockFunc) (common.TimersAnswer, error) {
+	if !timersRunning.CompareAndSwap(false, true) {
+		return common.TimersAnswer{}, errTimersBusy
+	}
 	type result struct {
 		answer common.TimersAnswer
 		err    error
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer timersRunning.Store(false)
 		bus, err := open(ctx)
 		if err != nil {
 			done <- result{err: fmt.Errorf("timers: %w", err)}
@@ -101,6 +116,8 @@ func readTimers(ctx context.Context, open func(context.Context) (timerBus, error
 // collectTimers lists the timers sorted by name and reads each one's
 // properties. A timer whose properties cannot be read is skipped; a context
 // error ends the whole read with an error, never with a partial answer.
+// Truncated is set when a readable timer is dropped by the cap, when timers
+// are left unread after timersMaxAttempts, or when a string was cut.
 func collectTimers(ctx context.Context, bus timerBus, clock timerClockFunc) (common.TimersAnswer, error) {
 	answer := common.TimersAnswer{Timers: []common.Timer{}}
 	units, err := bus.ListTimers(ctx)
@@ -115,17 +132,23 @@ func collectTimers(ctx context.Context, bus timerBus, clock timerClockFunc) (com
 	}
 	sort.Slice(timers, func(i, j int) bool { return timers[i].Name < timers[j].Name })
 
+	attempted := 0
 	for _, unit := range timers {
 		if err := ctx.Err(); err != nil {
 			return common.TimersAnswer{}, fmt.Errorf("timers: %w", err)
 		}
-		if len(answer.Timers) == timersMaxTimers {
+		if attempted == timersMaxAttempts {
 			answer.Truncated = true
 			break
 		}
+		attempted++
 		timer, ok := readTimer(ctx, bus, unit, clock)
 		if !ok {
 			continue
+		}
+		if len(answer.Timers) == timersMaxTimers {
+			answer.Truncated = true
+			break
 		}
 		answer.Timers = append(answer.Timers, timer.Timer)
 		answer.Truncated = answer.Truncated || timer.cut

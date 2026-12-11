@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,15 +27,20 @@ type fakeTimerBus struct {
 	props   map[string]any   // "unit/Interface/Property" -> value
 	errs    map[string]error // "unit/Interface/Property" -> error
 	listErr error
-	block   bool // list blocks until the context ends
-	hang    bool // list blocks and ignores the context
-	queried []string
-	closed  int
+	block   bool          // list blocks until the context ends
+	release chan struct{} // when set, list waits for it, ignoring the context
+	// blockAfter, when above 0, makes every Property call after that many
+	// block until the context ends.
+	blockAfter int
+	calls      int
+	queried    []string
+	closed     int
 }
 
 func (f *fakeTimerBus) ListTimers(ctx context.Context) ([]timerUnitStatus, error) {
-	if f.hang {
-		select {} // never returns
+	if f.release != nil {
+		<-f.release
+		return f.units, f.listErr
 	}
 	if f.block {
 		<-ctx.Done()
@@ -43,11 +49,17 @@ func (f *fakeTimerBus) ListTimers(ctx context.Context) ([]timerUnitStatus, error
 	return f.units, f.listErr
 }
 
-func (f *fakeTimerBus) Property(_ context.Context, unit, iface, name string) (any, error) {
+func (f *fakeTimerBus) Property(ctx context.Context, unit, iface, name string) (any, error) {
 	key := unit + "/" + iface + "/" + name
 	f.mu.Lock()
 	f.queried = append(f.queried, key)
+	f.calls++
+	blocked := f.blockAfter > 0 && f.calls > f.blockAfter
 	f.mu.Unlock()
+	if blocked {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if err := f.errs[key]; err != nil {
 		return nil, err
 	}
@@ -211,6 +223,61 @@ func TestTimersCaps(t *testing.T) {
 	assert.False(t, answer.Truncated)
 }
 
+func TestTimersTruncatedOnlyWhenAReadableTimerIsDropped(t *testing.T) {
+	bus := &fakeTimerBus{errs: map[string]error{}}
+	for i := range timersMaxTimers + 10 {
+		bus.addTimer(fmt.Sprintf("t%04d.timer", i), "", "active", "x.service", 0, 0)
+	}
+	for i := timersMaxTimers; i < timersMaxTimers+10; i++ {
+		bus.errs[fmt.Sprintf("t%04d.timer/Timer/Unit", i)] = errors.New("gone")
+	}
+	answer, err := readTimers(context.Background(), openFake(bus), noClock)
+	require.NoError(t, err)
+	assert.Len(t, answer.Timers, timersMaxTimers)
+	assert.False(t, answer.Truncated, "only unreadable timers were left after the cap")
+
+	// One readable timer at the very end is dropped: truncated.
+	bus.addTimer("u9999.timer", "", "active", "x.service", 0, 0)
+	answer, err = readTimers(context.Background(), openFake(bus), noClock)
+	require.NoError(t, err)
+	assert.Len(t, answer.Timers, timersMaxTimers)
+	assert.True(t, answer.Truncated)
+}
+
+func TestTimersAttemptsAreBounded(t *testing.T) {
+	attempted := func(bus *fakeTimerBus) int {
+		n := 0
+		for _, key := range bus.queried {
+			if strings.HasSuffix(key, "/Timer/NextElapseUSecRealtime") {
+				n++
+			}
+		}
+		return n
+	}
+	unreadable := func(count int) *fakeTimerBus {
+		bus := &fakeTimerBus{errs: map[string]error{}}
+		for i := range count {
+			name := fmt.Sprintf("t%04d.timer", i)
+			bus.addTimer(name, "", "active", "x.service", 0, 0)
+			bus.errs[name+"/Timer/Unit"] = errors.New("gone")
+		}
+		return bus
+	}
+
+	bus := unreadable(timersMaxAttempts + 50)
+	answer, err := readTimers(context.Background(), openFake(bus), noClock)
+	require.NoError(t, err)
+	assert.Empty(t, answer.Timers)
+	assert.True(t, answer.Truncated, "timers left unattempted")
+	assert.Equal(t, timersMaxAttempts, attempted(bus))
+
+	bus = unreadable(timersMaxAttempts)
+	answer, err = readTimers(context.Background(), openFake(bus), noClock)
+	require.NoError(t, err)
+	assert.False(t, answer.Truncated, "every timer was attempted")
+	assert.Equal(t, timersMaxAttempts, attempted(bus))
+}
+
 func TestTimersSkippedTimersDoNotCountTowardTheCap(t *testing.T) {
 	bus := &fakeTimerBus{errs: map[string]error{}}
 	for i := range timersMaxTimers + 1 {
@@ -241,7 +308,7 @@ func TestTimersDeadline(t *testing.T) {
 		bus  *fakeTimerBus
 	}{
 		{"bus honours the context", &fakeTimerBus{block: true}},
-		{"bus ignores the context", &fakeTimerBus{hang: true}},
+		{"bus ignores the context", &fakeTimerBus{release: make(chan struct{})}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -250,15 +317,78 @@ func TestTimersDeadline(t *testing.T) {
 			_, err := readTimers(ctx, openFake(tc.bus), noClock)
 			require.ErrorIs(t, err, context.DeadlineExceeded)
 			assert.Less(t, time.Since(start), 2*time.Second)
+			if tc.bus.release != nil {
+				close(tc.bus.release)
+			}
+			waitTimersIdle(t)
 		})
 	}
 
-	t.Run("opening the bus hangs", func(t *testing.T) {
+	t.Run("deadline in the middle of the timer reads", func(t *testing.T) {
+		bus := &fakeTimerBus{blockAfter: 10}
+		for i := range 20 {
+			bus.addTimer(fmt.Sprintf("t%02d.timer", i), "", "active", "x.target", 0, 0)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		defer cancel()
-		_, err := readTimers(ctx, func(context.Context) (timerBus, error) { select {} }, noClock)
+		start := time.Now()
+		answer, err := readTimers(ctx, openFake(bus), noClock)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Empty(t, answer.Timers, "no partial answer")
+		assert.Less(t, time.Since(start), 2*time.Second)
+		require.Eventually(t, func() bool { return bus.closeCount() == 1 }, 2*time.Second, 5*time.Millisecond)
+		waitTimersIdle(t)
 	})
+
+	t.Run("a worker that unblocks late closes its bus once", func(t *testing.T) {
+		bus := &fakeTimerBus{release: make(chan struct{})}
+		bus.addTimer("late.timer", "", "active", "late.service", 0, 0)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		_, err := readTimers(ctx, openFake(bus), noClock)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, 0, bus.closeCount(), "still running")
+		close(bus.release)
+		require.Eventually(t, func() bool { return bus.closeCount() == 1 }, 2*time.Second, 5*time.Millisecond)
+		waitTimersIdle(t)
+		assert.Equal(t, 1, bus.closeCount(), "closed exactly once")
+	})
+}
+
+// waitTimersIdle waits until no timers read is in flight.
+func waitTimersIdle(t *testing.T) {
+	t.Helper()
+	require.Eventually(t, func() bool { return !timersRunning.Load() }, 2*time.Second, 5*time.Millisecond)
+}
+
+func TestTimersOneReadInFlight(t *testing.T) {
+	release := make(chan struct{})
+	var opens atomic.Int32
+	hungOpen := func(context.Context) (timerBus, error) {
+		opens.Add(1)
+		<-release // a connect that never answers, whatever the context
+		return nil, errors.New("connect failed")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := readTimers(ctx, hungOpen, noClock)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	start := time.Now()
+	_, err = readTimers(context.Background(), hungOpen, noClock)
+	require.EqualError(t, err, "timers: previous read still running")
+	assert.Less(t, time.Since(start), 100*time.Millisecond, "answered at once")
+	assert.Equal(t, int32(1), opens.Load(), "no second worker started")
+
+	close(release)
+	waitTimersIdle(t)
+
+	bus := &fakeTimerBus{}
+	bus.addTimer("next.timer", "", "active", "next.target", 0, 0)
+	answer, err := readTimers(context.Background(), openFake(bus), noClock)
+	require.NoError(t, err)
+	assert.Len(t, answer.Timers, 1)
 }
 
 // timersHandlerContext returns a handler context whose answer lands in *sent.
