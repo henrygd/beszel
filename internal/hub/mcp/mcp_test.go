@@ -1047,7 +1047,7 @@ func TestMcpDiskHealth(t *testing.T) {
 func TestMcpNetworkMonitors(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	_, err := beszelTests.CreateRecord(hub, "network_monitors", map[string]any{
-		"system": userSystem.Id, "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
+		"system": userSystem.Id, "name": "DNS resolver", "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
 		// response times are stored in microseconds
 		"enabled": true, "res": 12500, "resAvg1h": 11000, "resMin1h": 9000, "resMax1h": 40250, "loss1h": 0.5,
 	})
@@ -1066,6 +1066,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	require.Len(t, monitors, 1)
 	monitor := monitors[0].(map[string]any)
 	require.Equal(t, "1.1.1.1", monitor["target"])
+	require.Equal(t, "DNS resolver", monitor["name"])
 	require.NotContains(t, monitor, "system")
 	require.Equal(t, "icmp", monitor["protocol"])
 	require.Equal(t, true, monitor["enabled"])
@@ -1080,6 +1081,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	monitors = data["monitors"].([]any)
 	require.Len(t, monitors, 2)
 	require.Equal(t, "example.com", monitors[0].(map[string]any)["target"])
+	require.NotContains(t, monitors[0].(map[string]any), "name")
 	require.Equal(t, "user-system-2", monitors[0].(map[string]any)["system"])
 	require.Equal(t, float64(80), monitors[0].(map[string]any)["latency_ms"])
 }

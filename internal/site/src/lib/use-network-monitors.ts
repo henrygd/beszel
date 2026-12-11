@@ -328,7 +328,7 @@ export function useNetworkMonitorStats(props: UseNetworkMonitorStatsProps) {
 }
 
 /** Only what comparison charts and labels need. */
-const COMPARE_MONITOR_FIELDS = "id,system,name,target,protocol,port,server,interval,resAvg1h"
+const COMPARE_MONITOR_FIELDS = "id,system,name,target,protocol,port,server,ipVersion,interval,resAvg1h"
 
 /**
  * Monitors of one protocol on all systems except the given one, to compare against (#2385).

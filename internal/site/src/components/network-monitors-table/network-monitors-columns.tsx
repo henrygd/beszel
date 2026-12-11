@@ -1,4 +1,4 @@
-import type { CellContext, Column, ColumnDef } from "@tanstack/react-table"
+import type { CellContext, Column, ColumnDef, Row } from "@tanstack/react-table"
 import { Button } from "@/components/ui/button"
 import { cn, copyToClipboard, decimalString, formatMicroseconds, hourWithSeconds } from "@/lib/utils"
 import {
@@ -18,7 +18,6 @@ import {
 	ShieldCheckIcon,
 	ShieldOffIcon,
 	Layers2Icon,
-	TagIcon,
 } from "lucide-react"
 import { t } from "@lingui/core/macro"
 import type { NetworkMonitorRecord, SystemRecord } from "@/types"
@@ -84,6 +83,9 @@ export function getMonitorColumns({
 	onDelete?: (monitors: NetworkMonitorRecord[]) => void | Promise<void>
 	onSetEnabled?: (monitors: NetworkMonitorRecord[], enabled: boolean) => void | Promise<void>
 } = {}): ColumnDef<NetworkMonitorRecord>[] {
+	const compareTargets = (a: Row<NetworkMonitorRecord>, b: Row<NetworkMonitorRecord>) =>
+		a.getValue<string>("target").localeCompare(b.getValue<string>("target"), undefined, { numeric: true })
+
 	return [
 		{
 			id: "select",
@@ -120,7 +122,7 @@ export function getMonitorColumns({
 				if (primary !== 0) {
 					return primary
 				}
-				return a.original.target.localeCompare(b.original.target)
+				return compareTargets(a, b)
 			},
 			header: ({ column }) => <HeaderButton column={column} name={t`System`} Icon={ServerIcon} />,
 			cell: ({ getValue }) => {
@@ -140,27 +142,11 @@ export function getMonitorColumns({
 			},
 		},
 		{
-			id: "name",
-			meta: { label: t`Name` },
-			accessorFn: (record) => record.name ?? "",
-			sortingFn: (a, b) =>
-				(a.getValue("name") as string).localeCompare(b.getValue("name") as string, undefined, { numeric: true }),
-			header: ({ column }) => <HeaderButton column={column} name={t`Name`} Icon={TagIcon} />,
-			cell: ({ getValue }) => {
-				const name = getValue() as string
-				if (!name) {
-					return <span className="ms-1.5 text-muted-foreground">-</span>
-				}
-				return <span className="ms-1.5 block max-w-44 truncate">{name}</span>
-			},
-		},
-		{
 			id: "target",
 			meta: { label: t`Target` },
-			sortingFn: (a, b) =>
-				(a.getValue("target") as string).localeCompare(b.getValue("target") as string, undefined, { numeric: true }),
+			sortingFn: compareTargets,
 			// The protocol column shows the IP version as a badge, so leave it out of the target.
-			accessorFn: (record) => getMonitorTarget({ ...record, ipVersion: 0 }),
+			accessorFn: (record) => record.name || getMonitorTarget({ ...record, ipVersion: 0 }),
 			header: ({ column }) => <HeaderButton column={column} name={t`Target`} Icon={GlobeIcon} />,
 			cell: ({ row, getValue }) => {
 				const monitor = row.original
@@ -177,7 +163,16 @@ export function getMonitorColumns({
 				return (
 					<div className="ms-1.5 max-w-64 flex gap-2 items-center tabular-nums">
 						<span className={cn("shrink-0 size-2 rounded-full", color)} />
-						<span className="truncate">{getValue() as string}</span>
+						<div className="min-w-0">
+							<div className="truncate" title={monitor.name || monitor.target}>
+								{getValue<string>()}
+							</div>
+							{monitor.name && (
+								<div className="truncate text-xs text-muted-foreground" title={monitor.target}>
+									{getMonitorTarget({ ...monitor, ipVersion: 0 })}
+								</div>
+							)}
+						</div>
 					</div>
 				)
 			},

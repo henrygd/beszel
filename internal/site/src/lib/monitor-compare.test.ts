@@ -89,13 +89,18 @@ test("comparing targets charts them on the opened system, labelled by target", (
 	expect(s.getLabel(a2)).toBe("two.example")
 })
 
-test("named monitors are labelled by name instead of target", () => {
+test("named monitors keep their target in picker and chart labels", () => {
 	expect(getMonitorLabel({ target: "example.com", protocol: "tcp", port: 443 })).toBe("example.com:443")
-	expect(getMonitorLabel({ name: "API", target: "example.com", protocol: "tcp", port: 443 })).toBe("API")
+	expect(getMonitorLabel({ name: "API", target: "example.com", protocol: "tcp", port: 443 })).toBe(
+		"API (example.com:443)"
+	)
 	const named = { ...a2, name: "Two" }
 	const s = state(a1, [a1, named], [], ["a2"])
 	expect(s.getLabel(a1)).toBe("one.example")
-	expect(s.getLabel(named)).toBe("Two")
+	expect(s.getLabel(named)).toBe("Two (two.example)")
+	const other = { ...b2, name: "Backup" }
+	const combined = state(a1, [a1, named, b1, other], ["b"], ["a2"])
+	expect(combined.getLabel(other)).toBe("Bravo · Backup (two.example)")
 })
 
 test("comparing systems charts the opened target on them, labelled by system", () => {

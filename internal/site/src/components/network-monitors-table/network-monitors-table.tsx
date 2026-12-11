@@ -51,7 +51,6 @@ import {
 	ArrowLeftRightIcon,
 	ArrowUpDownIcon,
 	ArrowUpIcon,
-	CrosshairIcon,
 	EthernetPortIcon,
 	EyeIcon,
 	GlobeIcon,
@@ -83,6 +82,16 @@ import { Separator } from "../ui/separator"
 import { $router, Link } from "../router"
 import { getPagePath } from "@nanostores/router"
 
+// Read preferences saved when Name and Target were separate columns.
+function readMonitorSorting(sorting: SortingState): SortingState {
+	return sorting.map((sort) => (sort.id === "name" ? { ...sort, id: "target" } : sort))
+}
+
+function readMonitorVisibility({ name, ...columns }: VisibilityState): VisibilityState {
+	if (name) columns.target = true
+	return columns
+}
+
 export default function NetworkMonitorsTableNew({
 	systemId,
 	monitors,
@@ -94,16 +103,19 @@ export default function NetworkMonitorsTableNew({
 }) {
 	const sortSettingsKey = systemId ? "monitorSortModeSystem" : "monitorSortMode"
 	const sortStorageKey = `besz-sort-np-target-${systemId ? 1 : 0}`
-	const [sorting, setSorting] = useState<SortingState>(
-		() =>
+	const [sorting, setSorting] = useState<SortingState>(() =>
+		readMonitorSorting(
 			$userSettings.get()[sortSettingsKey] ??
-			JSON.parse(sessionStorage.getItem(sortStorageKey) || "null") ?? [
-				{ id: systemId ? "target" : "system", desc: false },
-			]
+				JSON.parse(sessionStorage.getItem(sortStorageKey) || "null") ?? [
+					{ id: systemId ? "target" : "system", desc: false },
+				]
+		)
 	)
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
-		() => $userSettings.get().monitorCols ?? JSON.parse(localStorage.getItem("besz-monitor-cols") || "{}")
+	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() =>
+		readMonitorVisibility(
+			$userSettings.get().monitorCols ?? JSON.parse(localStorage.getItem("besz-monitor-cols") || "{}")
+		)
 	)
 	const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 	const [globalFilter, setGlobalFilter] = useState("")
@@ -121,11 +133,11 @@ export default function NetworkMonitorsTableNew({
 		return subscribeKeys($userSettings, ["monitorCols", sortSettingsKey], (vals) => {
 			if (!appliedSettings.current.has("monitorCols") && vals.monitorCols !== undefined) {
 				appliedSettings.current.add("monitorCols")
-				setColumnVisibility(vals.monitorCols)
+				setColumnVisibility(readMonitorVisibility(vals.monitorCols))
 			}
 			if (!appliedSettings.current.has(sortSettingsKey) && vals[sortSettingsKey] !== undefined) {
 				appliedSettings.current.add(sortSettingsKey)
-				setSorting(vals[sortSettingsKey] as SortingState)
+				setSorting(readMonitorSorting(vals[sortSettingsKey]))
 			}
 		})
 	}, [sortSettingsKey])
@@ -291,7 +303,7 @@ export default function NetworkMonitorsTableNew({
 			const systemName = $allSystemsById.get()[monitor.system]?.name ?? ""
 			// Include the raw target so searches for the hidden URL scheme still match.
 			const searchString =
-				`${monitor.name}${getMonitorTarget(monitor)}${monitor.target}${monitor.protocol}${systemName}`.toLocaleLowerCase()
+				`${monitor.name} ${getMonitorTarget(monitor)} ${monitor.target} ${monitor.protocol} ${systemName}`.toLocaleLowerCase()
 			return matchesFilterGroups(searchString, parseFilterGroups(value))
 		},
 	})
@@ -722,26 +734,20 @@ function NetworkMonitorSheetContent({
 	const hasMonitorStats = comparing
 		? monitorStats.some((record) => record.stats != null)
 		: monitorStats.some((record) => record.stats?.[monitor.id] != null)
-	// The IP version is shown in the description row, and so is a tcp monitor's port.
-	const monitorLabel = monitor.protocol === "tcp" ? monitor.target : getMonitorTarget({ ...monitor, ipVersion: 0 })
+	// The IP version is shown in the description row, so leave it out of the title.
+	const monitorTarget = getMonitorTarget({ ...monitor, ipVersion: 0 })
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent className="w-full sm:max-w-220 overflow-auto p-4 sm:p-6">
 				<SheetHeader className="mb-0 border-b p-0 pb-4">
-					<SheetTitle>{monitor.name || monitorLabel}</SheetTitle>
+					<SheetTitle className="break-words">{monitor.name || monitorTarget}</SheetTitle>
 					<SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+						{monitor.name && <span className="w-full break-all">{monitorTarget}</span>}
 						<ServerIcon className="size-3.5 text-muted-foreground" />
 						<Link className="hover:underline" href={getPagePath($router, "system", { id: system?.id ?? "" })}>
 							{system?.name ?? ""}
 						</Link>
-						{monitor.name && (
-							<>
-								<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
-								<CrosshairIcon className="size-3.5 text-muted-foreground" />
-								<span className="break-all">{monitor.target}</span>
-							</>
-						)}
 						<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
 						<ArrowLeftRightIcon className="size-3.5 text-muted-foreground -me-0.5" />
 						{getMonitorProtocolLabel(monitor).toUpperCase()}
