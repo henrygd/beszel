@@ -55,6 +55,7 @@ func (a *Agent) capabilities() common.Capabilities {
 	if dockerHost, set := utils.GetEnv("DOCKER_HOST"); set && dockerHost == "" {
 		dockerReason = reasonDisabled
 	}
+	// containers reflects the last container poll (or the start-up probe), not a live check.
 	report(featureContainers, a.dockerManager != nil && a.dockerManager.reachable.Load(), dockerReason)
 
 	gpuReason := reasonNoGPU

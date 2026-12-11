@@ -3,7 +3,10 @@
 package agent
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -13,6 +16,7 @@ import (
 	"github.com/fxamacker/cbor/v2"
 	"github.com/henrygd/beszel"
 	"github.com/henrygd/beszel/internal/common"
+	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -91,6 +95,8 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 	})
 
 	t.Run("managers without their source", func(t *testing.T) {
+		// Pinned so an ambient DOCKER_HOST cannot change the expected reason.
+		t.Setenv("INFRARR_AGENT_DOCKER_HOST", "unix:///nonexistent.sock")
 		t.Setenv("INFRARR_AGENT_SKIP_GPU", "false")
 		t.Setenv("INFRARR_AGENT_SKIP_SYSTEMD", "false")
 		// A docker manager that never reached the engine, and a SMART
@@ -168,4 +174,59 @@ func TestDockerReachableFollowsRequests(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.True(t, probe.reachable.Load(), "a successful start-up probe means the engine is reachable")
+}
+
+// TestCapabilitiesNeedCallerIdentification pins what a caller gets for
+// request 100 when its SSH identification is missing or older than
+// MinVersionAgentResponse: the legacy one-shot stats payload, never the
+// capabilities answer. Callers must identify as beszel_<version>.
+func TestCapabilitiesNeedCallerIdentification(t *testing.T) {
+	tests := []struct {
+		name          string
+		clientVersion string
+		cborFormat    bool
+	}{
+		{name: "no beszel identification", clientVersion: "SSH-2.0-OpenSSH_9.6", cborFormat: false},
+		{name: "identification older than the minimum", clientVersion: "SSH-2.0-beszel_0.12.0", cborFormat: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := dialTestAgentClient(t, tt.clientVersion)
+			session, err := client.NewSession()
+			require.NoError(t, err)
+			defer func() { _ = session.Close() }()
+			stdout, err := session.StdoutPipe()
+			require.NoError(t, err)
+			stdin, err := session.StdinPipe()
+			require.NoError(t, err)
+			require.NoError(t, session.Shell())
+			// The agent does not read the request on this path; a write
+			// error after it closed the session is irrelevant here.
+			_ = cbor.NewEncoder(stdin).Encode(common.HubRequest[any]{Action: common.GetCapabilities})
+			_ = stdin.Close()
+
+			output := waitSessionOutput(t, func() ([]byte, error) { return io.ReadAll(stdout) })
+			require.NotEmpty(t, output)
+
+			var data system.CombinedData
+			if tt.cborFormat {
+				dec := cbor.NewDecoder(bytes.NewReader(output))
+				require.NoError(t, dec.Decode(&data), "payload must be CBOR stats")
+				var extra any
+				require.ErrorIs(t, dec.Decode(&extra), io.EOF, "exactly one payload")
+				// Not an AgentResponse carrying capabilities in field 7.
+				var resp common.AgentResponse
+				if cbor.Unmarshal(output, &resp) == nil {
+					assert.Empty(t, resp.Data, "capabilities must not be answered")
+				}
+			} else {
+				dec := json.NewDecoder(bytes.NewReader(output))
+				require.NoError(t, dec.Decode(&data), "payload must be JSON stats")
+				var extra map[string]any
+				require.ErrorIs(t, dec.Decode(&extra), io.EOF, "exactly one payload")
+			}
+			assert.Equal(t, system.ConnectionTypeSSH, data.Info.ConnectionType,
+				"the legacy stats payload is answered")
+		})
+	}
 }

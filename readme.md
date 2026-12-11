@@ -22,6 +22,9 @@ and changed.
   `infrarr-agent_<version>`.
 - The wire protocol is that of Beszel 0.21.2. A caller identifying as
   `beszel_X.Y.Z` is answered in the format of that version, as Beszel does.
+  Callers must identify as `beszel_<version>` (0.13.0 or later) in their SSH
+  identification: any other caller, or an older version, gets the one-shot stats
+  payload whatever it asks for, including request 100 (capabilities).
 
 ## Install
 
