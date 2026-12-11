@@ -193,6 +193,13 @@ func setTemperatureAlertValue(info *system.Info, stats *system.Stats, value floa
 	}
 }
 
+// setGPUTemperatureAlertValue mirrors an agent with CPU sensors and an NVIDIA GPU:
+// the dashboard temperature is the CPU's, the GPU only appears among the sensors.
+func setGPUTemperatureAlertValue(info *system.Info, stats *system.Stats, value float64) {
+	setTemperatureAlertValue(info, stats, 50)
+	stats.Temperatures["GPU0"] = value
+}
+
 func setLoadAvgAlertValue(info *system.Info, stats *system.Stats, value [3]float64) {
 	info.LoadAvg = value
 	stats.LoadAvg = value
@@ -215,6 +222,7 @@ func TestSystemAlertsOneMin(t *testing.T) {
 	testOneMinuteSystemAlert(t, "Bandwidth", 50, setBandwidthAlertValue, [2]uint64{megabytesToBytes(26), megabytesToBytes(25)}, [2]uint64{megabytesToBytes(25), megabytesToBytes(24)})
 	testOneMinuteSystemAlert(t, "GPU", 50, setGPUAlertValue, 51, 49)
 	testOneMinuteSystemAlert(t, "Temperature", 70, setTemperatureAlertValue, 71, 69)
+	testOneMinuteSystemAlert(t, "Temperature", 70, setGPUTemperatureAlertValue, 71, 69)
 	testOneMinuteSystemAlert(t, "LoadAvg1", 4, setLoadAvgAlertValue, [3]float64{4.1, 0, 0}, [3]float64{3.9, 0, 0})
 	testOneMinuteSystemAlert(t, "LoadAvg5", 4, setLoadAvgAlertValue, [3]float64{0, 4.1, 0}, [3]float64{0, 3.9, 0})
 	testOneMinuteSystemAlert(t, "LoadAvg15", 4, setLoadAvgAlertValue, [3]float64{0, 0, 4.1}, [3]float64{0, 0, 3.9})
@@ -233,6 +241,7 @@ func TestSystemAlertsTwoMin(t *testing.T) {
 	testMultiMinuteSystemAlert(t, "Bandwidth", 50, 2, setBandwidthAlertValue, [2]uint64{megabytesToBytes(10), megabytesToBytes(10)}, [2]uint64{megabytesToBytes(26), megabytesToBytes(25)}, [2]uint64{megabytesToBytes(10), megabytesToBytes(10)})
 	testMultiMinuteSystemAlert(t, "GPU", 50, 2, setGPUAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Temperature", 70, 2, setTemperatureAlertValue, 10, 71, 67)
+	testMultiMinuteSystemAlert(t, "Temperature", 70, 2, setGPUTemperatureAlertValue, 10, 71, 67)
 	testMultiMinuteSystemAlert(t, "LoadAvg1", 4, 2, setLoadAvgAlertValue, [3]float64{0, 0, 0}, [3]float64{4.1, 0, 0}, [3]float64{3.5, 0, 0})
 	testMultiMinuteSystemAlert(t, "LoadAvg5", 4, 2, setLoadAvgAlertValue, [3]float64{0, 2, 0}, [3]float64{0, 4.1, 0}, [3]float64{0, 3.5, 0})
 	testMultiMinuteSystemAlert(t, "LoadAvg15", 4, 2, setLoadAvgAlertValue, [3]float64{0, 0, 2}, [3]float64{0, 0, 4.1}, [3]float64{0, 0, 3.5})
@@ -251,4 +260,89 @@ func TestCPUStateAlertWithoutBreakdown(t *testing.T) {
 		fixture.assertTriggered(t, false, "Alert should ignore missing CPU breakdown data")
 		assert.Zero(t, fixture.hub.TestMailer.TotalSend(), "No email should be sent without CPU breakdown data")
 	})
+}
+
+// TestSystemAlertsOneMinDescriptor checks that one-minute Temperature and Disk
+// notifications name the sensor or disk over the threshold, like the averaged path.
+func TestSystemAlertsOneMinDescriptor(t *testing.T) {
+	tests := []struct {
+		name      string
+		alertName string
+		data      system.CombinedData
+		want      string
+	}{
+		{
+			name:      "temperature from a sensor left out of the dashboard",
+			alertName: "Temperature",
+			data: system.CombinedData{
+				Info:  system.Info{DashboardTemp: 50},
+				Stats: system.Stats{Temperatures: map[string]float64{"cpu_temp": 50, "GPU0": 90}},
+			},
+			want: "Highest sensor GPU0 averaged 90.00°C",
+		},
+		{
+			name:      "temperature from the dashboard sensor",
+			alertName: "Temperature",
+			data: system.CombinedData{
+				Info:  system.Info{DashboardTemp: 90},
+				Stats: system.Stats{Temperatures: map[string]float64{"cpu_temp": 90, "nvme": 40}},
+			},
+			want: "Highest sensor cpu_temp averaged 90.00°C",
+		},
+		{
+			name:      "root disk",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 90},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 40}}},
+			},
+			want: "Usage of root averaged 90.00%",
+		},
+		{
+			name:      "extra filesystem",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 30},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 90}}},
+			},
+			want: "Usage of data averaged 90.00%",
+		},
+		{
+			name:      "zfs pool with a display name",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 30},
+				Stats: system.Stats{ZfsPools: map[string]*system.ZfsPool{"tank": {DisplayName: "Tank", Total: 100, Used: 90}}},
+			},
+			want: "Usage of storage pool Tank averaged 90.00%",
+		},
+		{
+			name:      "zfs pool without a display name",
+			alertName: "Disk",
+			data: system.CombinedData{
+				Info:  system.Info{DiskPct: 30},
+				Stats: system.Stats{ZfsPools: map[string]*system.ZfsPool{"tank": {Total: 100, Used: 90}}},
+			},
+			want: "Usage of storage pool tank averaged 90.00%",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newSystemAlertTestFixture(t, tt.alertName, 1, 80)
+			defer fixture.cleanup()
+
+			synctest.Test(t, func(t *testing.T) {
+				require.NoError(t, fixture.submit(&tt.data))
+				waitForSystemAlert(time.Second)
+
+				fixture.assertTriggered(t, true, "Alert should be triggered")
+				messages := fixture.hub.TestMailer.Messages()
+				require.Len(t, messages, 1)
+				assert.Contains(t, messages[0].Text, tt.want)
+
+				waitForSystemAlert(time.Minute)
+			})
+		})
+	}
 }
