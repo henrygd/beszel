@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/smart"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/entities/systemd"
@@ -27,13 +30,13 @@ import (
 
 	"github.com/henrygd/beszel"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/blang/semver"
 	"github.com/fxamacker/cbor/v2"
 	"github.com/lxzan/gws"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/security"
-	"github.com/pocketbase/pocketbase/tools/types"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -184,6 +187,8 @@ func (sys *System) update() error {
 		return err
 	}
 
+	// Drop null entries
+	sanitizeNilEntries(data)
 	// ensure deprecated fields from older agents are migrated to current fields
 	migrateDeprecatedFields(data, !sys.detailsFetched.Load())
 	sys.data = data
@@ -254,7 +259,7 @@ func (sys *System) handlePaused() {
 	}
 }
 
-// createRecords updates the system record and adds system_stats and container_stats records
+// createRecords updates the system record and adds system_stats, container_stats, and related records
 func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error) {
 	sys.recordsMu.Lock()
 	defer sys.recordsMu.Unlock()
@@ -299,6 +304,14 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 			}
 		}
 
+		// Proxmox guests are only reported (possibly as an empty list) after a
+		// successful poll, which the agent signals with Info.Proxmox.
+		if data.Info.Proxmox != nil {
+			if err := createProxmoxRecords(txApp, data.Proxmox, sys.Id); err != nil {
+				return err
+			}
+		}
+
 		// Update systemd service records when the agent reports a fresh snapshot.
 		// The length check keeps snapshots from older agents working, while the
 		// explicit marker lets newer agents report that a fresh snapshot is empty.
@@ -331,6 +344,7 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 
 		// update system record (do this last because it triggers alerts and we need above records to be inserted first)
 		systemRecord.Set("status", up)
+		data.Info.Containers = getContainerCounts(data.Containers)
 		// Distinguish an idle GPU from a system without GPU data (#2312)
 		info := struct {
 			system.Info
@@ -370,6 +384,31 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 	}
 	return systemRecord, err
+}
+
+func getContainerCounts(stats []*container.Stats) []uint16 {
+	if len(stats) == 0 {
+		return nil
+	}
+	unhealthy := uint16(0)
+	for _, stat := range stats {
+		if stat.Health == container.DockerHealthUnhealthy {
+			unhealthy++
+		}
+	}
+	return []uint16{uint16(len(stats)), unhealthy}
+}
+
+// sanitizeNilEntries removes null elements from agent-supplied slices and maps
+// so later code can dereference them safely. Agent payloads can contain nulls.
+func sanitizeNilEntries(data *system.CombinedData) {
+	if data == nil {
+		return
+	}
+	data.Containers = slices.DeleteFunc(data.Containers, func(c *container.Stats) bool { return c == nil })
+	data.Proxmox = slices.DeleteFunc(data.Proxmox, func(g *proxmox.Guest) bool { return g == nil })
+	maps.DeleteFunc(data.Stats.ExtraFs, func(_ string, fs *system.FsStats) bool { return fs == nil })
+	maps.DeleteFunc(data.Stats.ZfsPools, func(_ string, p *system.ZfsPool) bool { return p == nil })
 }
 
 func createSystemDetailsRecord(app core.App, data *system.Details, systemId string) error {
@@ -430,7 +469,7 @@ func createSystemdStatsRecords(app core.App, data []*systemd.Service, systemId s
 		params["memPeak"+suffix] = service.MemPeak
 	}
 	queryString := fmt.Sprintf(
-		"INSERT INTO systemd_services (id, system, name, state, sub, cpu, cpuPeak, memory, memPeak, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET system = excluded.system, name = excluded.name, state = excluded.state, sub = excluded.sub, cpu = excluded.cpu, cpuPeak = excluded.cpuPeak, memory = excluded.memory, memPeak = excluded.memPeak, updated = excluded.updated",
+		"INSERT INTO systemd_services (id, system, name, state, sub, cpu, cpuPeak, memory, memPeak, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, sub = excluded.sub, cpu = excluded.cpu, cpuPeak = excluded.cpuPeak, memory = excluded.memory, memPeak = excluded.memPeak, updated = excluded.updated WHERE systemd_services.system = excluded.system",
 		strings.Join(valueStrings, ","),
 	)
 	if _, err := app.DB().NewQuery(queryString).Bind(params).Execute(); err != nil {
@@ -498,6 +537,10 @@ func (sys *System) updateNetworkMonitorsRecords(app core.App, monitorResults map
 		case true:
 			var record *core.Record
 			record, err = app.FindRecordById(monitorCollectionName, id)
+			if errors.Is(err, sql.ErrNoRows) {
+				// Monitor no longer exists (matches the zero-rows case below).
+				continue
+			}
 			if err == nil {
 				if record.GetString("system") != systemId {
 					continue
@@ -580,7 +623,8 @@ func (sys *System) updateNetworkMonitorsRecords(app core.App, monitorResults map
 	return nil
 }
 
-// createContainerRecords creates container records
+// createContainerRecords creates container records. Record IDs are agent-supplied,
+// so an ID owned by another system is left untouched rather than taken over.
 func createContainerRecords(app core.App, data []*container.Stats, systemId string) error {
 	if len(data) == 0 {
 		return nil
@@ -610,7 +654,7 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 		params["updateAvailable"+suffix] = container.UpdateAvailable
 	}
 	queryString := fmt.Sprintf(
-		"INSERT INTO containers (id, system, name, image, ports, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET system = excluded.system, name = excluded.name, image = excluded.image, ports = excluded.ports, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated",
+		"INSERT INTO containers (id, system, name, image, ports, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, image = excluded.image, ports = excluded.ports, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
 		strings.Join(valueStrings, ","),
 	)
 	_, err := app.DB().NewQuery(queryString).Bind(params).Execute()

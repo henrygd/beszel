@@ -21,6 +21,10 @@ export const $downSystems = map<Record<string, SystemRecord>>({})
 export const $pausedSystems = map<Record<string, SystemRecord>>({})
 /** List of all system records */
 export const $systems: ReadableAtom<SystemRecord[]> = computed($allSystemsById, Object.values)
+/** Whether any system has Proxmox VE monitoring configured (shows the Proxmox page link) */
+export const $hasProxmox: ReadableAtom<boolean> = computed($systems, (systems) =>
+	systems.some((system) => !!system.info?.pvc)
+)
 /** Whether the initial systems list has been fetched */
 export const $systemsLoaded = atom(false)
 
@@ -45,12 +49,12 @@ export const $maxValues = atom(false)
 const logTimestampsKey = "besz-log-ts"
 
 /** Whether to show timestamps in Docker and systemd logs */
-export const $showLogTimestamps = atom<boolean>(JSON.parse(localStorage.getItem(logTimestampsKey) ?? "true"))
+export const $showLogTimestamps = atom<boolean>(JSON.parse(globalThis.localStorage?.getItem(logTimestampsKey) ?? "true"))
 
 export function toggleLogTimestamps() {
 	const next = !$showLogTimestamps.get()
 	$showLogTimestamps.set(next)
-	localStorage.setItem(logTimestampsKey, JSON.stringify(next))
+	globalThis.localStorage?.setItem(logTimestampsKey, JSON.stringify(next))
 }
 
 // export const UserSettingsSchema = v.object({
@@ -89,6 +93,9 @@ export function hydrateUserSettings(settings: UserSettings) {
 /** Container chart filter */
 export const $containerFilter = atom("")
 
+/** Proxmox guest chart filter */
+export const $proxmoxFilter = atom("")
+
 /** Temperature chart filter */
 export const $temperatureFilter = atom("")
 
@@ -103,11 +110,3 @@ export const $copyContent = atom("")
 
 /** Direction for localization */
 export const $direction = atom<"ltr" | "rtl">("ltr")
-
-/** Longest system name string. Used to reserve width in virtualized tables. */
-export const $longestSystemName = atom("")
-
-/** Incremented when measured text widths are invalidated (e.g. web font finished loading).
- *  Anything that caches a comparison from isVisuallyLonger should recompute when this changes.
- */
-export const $textMeasureVersion = atom(0)
