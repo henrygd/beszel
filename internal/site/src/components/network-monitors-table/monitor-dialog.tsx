@@ -765,6 +765,23 @@ export function EditMonitorDialog({
 	)
 }
 
+/** Add-monitor dialog for one system, opened from elsewhere (e.g. the system actions menu). */
+export function SystemAddMonitorDialog({
+	systemId,
+	open,
+	setOpen,
+}: {
+	systemId: string
+	open: boolean
+	setOpen: (open: boolean) => void
+}) {
+	return (
+		<Dialog open={open} onOpenChange={setOpen}>
+			<MonitorDialogContent open={open} setOpen={setOpen} systemId={systemId} />
+		</Dialog>
+	)
+}
+
 function MonitorDialogContent({
 	open,
 	setOpen,
