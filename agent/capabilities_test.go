@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var allFeatures = []string{featureContainers, featureGPU, featureSmart, featureSystemd, featureCron}
+var allFeatures = []string{featureContainers, featureGPU, featureSmart, featureSystemd, featureCron, featureTimers}
 
 // useEmptyHostRoot points HOST_ROOT at an empty directory, so capability
 // tests never probe the host's real crontabs.
@@ -93,6 +93,7 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 			featureSmart:      "smartctl not found",
 			featureSystemd:    "disabled by setting",
 			featureCron:       "disabled by setting",
+			featureTimers:     "disabled by setting",
 		}, caps.Unavailable)
 	})
 
@@ -109,6 +110,7 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 			featureSmart:      "smartctl not found",
 			featureSystemd:    "no systemd bus",
 			featureCron:       "no readable crontab",
+			featureTimers:     "no systemd bus",
 		}, caps.Unavailable)
 	})
 
@@ -145,7 +147,7 @@ func TestCapabilitiesUnavailableReasons(t *testing.T) {
 			assert.Empty(t, caps.Unavailable)
 		} else {
 			assert.Equal(t, []string{featureContainers, featureGPU, featureSmart, featureCron}, caps.Features)
-			assert.Equal(t, map[string]string{featureSystemd: "no systemd bus"}, caps.Unavailable)
+			assert.Equal(t, map[string]string{featureSystemd: "no systemd bus", featureTimers: "no systemd bus"}, caps.Unavailable)
 		}
 		assert.NotNil(t, caps.Unavailable)
 	})

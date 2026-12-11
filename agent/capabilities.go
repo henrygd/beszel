@@ -13,6 +13,7 @@ const (
 	featureSmart      = "smart"
 	featureSystemd    = "systemd"
 	featureCron       = "cron"
+	featureTimers     = "timers"
 )
 
 // Reasons reported for a feature that is not available.
@@ -81,6 +82,10 @@ func (a *Agent) capabilities() common.Capabilities {
 	} else {
 		report(featureCron, cronAvailable(cronHostRoot()), reasonNoCrontab)
 	}
+
+	// timers opens its own connection per request, to the systemd the
+	// manager reached; SKIP_SYSTEMD=true turns it off as the handler does.
+	report(featureTimers, a.systemdManager.active() && !settingTrue("SKIP_SYSTEMD"), systemdReason)
 
 	return caps
 }

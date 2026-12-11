@@ -28,6 +28,7 @@ func TestActionNumbers(t *testing.T) {
 		{"GetSystemdLogs", GetSystemdLogs, 9},
 		{"GetCapabilities", GetCapabilities, 100},
 		{"GetCronJobs", GetCronJobs, 101},
+		{"GetTimers", GetTimers, 102},
 	}
 	for _, c := range cases {
 		assert.EqualValues(t, c.want, c.action, c.name)
@@ -56,4 +57,27 @@ func TestCronAnswerKeys(t *testing.T) {
 	}
 	assert.Equal(t, map[int]any{0: "/etc/crontab", 1: "root", 2: "@daily",
 		3: "run-parts /etc/cron.daily", 4: uint64(3), 5: true, 6: false}, entry)
+}
+
+// TestTimersAnswerKeys pins the integer keys of the timers answer.
+func TestTimersAnswerKeys(t *testing.T) {
+	answer := TimersAnswer{
+		Timers: []Timer{{Name: "backup.timer", Activates: "backup.service", Next: 1700000060000,
+			Last: 1700000000000, Result: "success", State: "active", Description: "Nightly backup"}},
+		Truncated: true,
+	}
+	data, err := cbor.Marshal(answer)
+	require.NoError(t, err)
+	var raw map[int]any
+	require.NoError(t, cbor.Unmarshal(data, &raw))
+	assert.Len(t, raw, 2)
+	assert.Equal(t, true, raw[1])
+	timers := raw[0].([]any)
+	require.Len(t, timers, 1)
+	timer := map[int]any{}
+	for k, v := range timers[0].(map[any]any) {
+		timer[int(k.(uint64))] = v
+	}
+	assert.Equal(t, map[int]any{0: "backup.timer", 1: "backup.service", 2: uint64(1700000060000),
+		3: uint64(1700000000000), 4: "success", 5: "active", 6: "Nightly backup"}, timer)
 }

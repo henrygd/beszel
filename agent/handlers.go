@@ -57,6 +57,7 @@ func NewHandlerRegistry() *HandlerRegistry {
 	registry.Register(common.GetPackageUpdates, &GetPackageUpdatesHandler{})
 	registry.Register(common.GetCapabilities, &GetCapabilitiesHandler{})
 	registry.Register(common.GetCronJobs, &GetCronJobsHandler{})
+	registry.Register(common.GetTimers, &GetTimersHandler{})
 
 	return registry
 }

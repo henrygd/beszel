@@ -40,6 +40,8 @@ const (
 	GetCapabilities WebSocketAction = 100
 	// Request the machine's cron jobs (read-only, no request data).
 	GetCronJobs WebSocketAction = 101
+	// Request the machine's systemd timers (read-only, no request data).
+	GetTimers WebSocketAction = 102
 )
 
 // HubRequest defines the structure for requests sent from hub to agent.
@@ -69,7 +71,7 @@ type Capabilities struct {
 	Agent    string   `cbor:"0,keyasint"` // agent name
 	Version  string   `cbor:"1,keyasint"` // agent version
 	Protocol string   `cbor:"2,keyasint"` // Beszel version whose wire protocol the agent speaks
-	Features []string `cbor:"3,keyasint"` // available features among containers, gpu, smart, systemd, cron
+	Features []string `cbor:"3,keyasint"` // available features among containers, gpu, smart, systemd, cron, timers
 	// Unavailable maps each feature that is not available to a short reason.
 	Unavailable map[string]string `cbor:"4,keyasint"`
 }
@@ -92,6 +94,24 @@ type CronEntry struct {
 	Line     int    `cbor:"4,keyasint"` // 1-based line number in the source
 	Disabled bool   `cbor:"5,keyasint"` // job commented out with #
 	Env      bool   `cbor:"6,keyasint"` // environment line
+}
+
+// TimersAnswer is the answer to GetTimers.
+type TimersAnswer struct {
+	Timers []Timer `cbor:"0,keyasint"` // sorted by name
+	// Truncated is set when a cap cut timers or fields.
+	Truncated bool `cbor:"1,keyasint"`
+}
+
+// Timer is one systemd timer unit.
+type Timer struct {
+	Name        string `cbor:"0,keyasint"` // timer unit name, e.g. backup.timer
+	Activates   string `cbor:"1,keyasint"` // unit the timer starts
+	Next        int64  `cbor:"2,keyasint"` // next elapse, Unix ms; 0 = none
+	Last        int64  `cbor:"3,keyasint"` // last trigger, Unix ms; 0 = never
+	Result      string `cbor:"4,keyasint"` // systemd Result of the activated service; empty for other units
+	State       string `cbor:"5,keyasint"` // active state of the timer unit
+	Description string `cbor:"6,keyasint"`
 }
 
 type FingerprintRequest struct {
