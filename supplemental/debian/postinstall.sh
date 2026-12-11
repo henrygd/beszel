@@ -7,6 +7,7 @@ CONFIG_FILE=/etc/infrarr-agent.conf
 SERVICE=infrarr-agent
 SERVICE_USER=infrarr-agent
 
+# shellcheck source=/dev/null
 . /usr/share/debconf/confmodule
 
 # Create group and user
@@ -34,11 +35,18 @@ if [ ! -f "$CONFIG_FILE" ]; then
 	chown root:"$SERVICE_USER" "$CONFIG_FILE"
 fi;
 
-# Only add key to config if it's not already present
-if ! grep -q "^KEY=" "$CONFIG_FILE"; then
+# Add the key only if no key setting is present in any form (KEY or KEY_FILE,
+# plain, BESZEL_AGENT_ or INFRARR_AGENT_), and append it: other settings stay.
+if ! grep -Eq '^[[:space:]]*(INFRARR_AGENT_|BESZEL_AGENT_)?KEY(_FILE)?[[:space:]]*=' "$CONFIG_FILE"; then
 	db_get infrarr-agent/key
-	echo "KEY=$RET" > "$CONFIG_FILE"
-fi;
+	if [ -n "$RET" ]; then
+		# Start on a new line if the file does not end with one.
+		if [ -s "$CONFIG_FILE" ] && [ -n "$(tail -c 1 "$CONFIG_FILE")" ]; then
+			echo >>"$CONFIG_FILE"
+		fi
+		printf 'KEY=%s\n' "$RET" >>"$CONFIG_FILE"
+	fi
+fi
 
 deb-systemd-helper enable "$SERVICE".service
 # Only on a running systemd (not in a chroot or a container build).

@@ -13,9 +13,12 @@ the releases and images you install (`<owner>/infrarr-agent`).
 
 infrarr-agent is derived from the agent of [Beszel](https://github.com/henrygd/beszel)
 0.21.2 (MIT). It keeps Beszel's agent code, wire protocol and settings, and
-removes everything else: there is no hub, no web interface and no outbound
-connection. The agent listens on an address, accepts SSH connections from the keys
-it is given, and answers requests. [`NOTICE.md`](NOTICE.md) lists what was removed
+removes everything else: there is no hub, no web interface, and the agent never
+connects to a hub or to its caller. The agent listens on an address, accepts SSH
+connections from the keys it is given, and answers requests. Its only outbound
+connections are to container registries, to check for newer images
+(`DOCKER_IMAGE_CHECK`, on by default), and to GitHub when `infrarr-agent update`
+runs. [`NOTICE.md`](NOTICE.md) lists what was removed
 and changed.
 
 - Versions are the agent's own, starting at 0.1.0. The SSH identification is
@@ -106,11 +109,18 @@ file and the listen address when `-k` or `-p` are given. Every line of
 `/etc/infrarr-agent/env` setting `KEY`, `KEY_FILE`, `LISTEN` or `PORT` (plain,
 `BESZEL_AGENT_` or `INFRARR_AGENT_` form) is replaced by the script's own
 `LISTEN` and `KEY_FILE` lines, so `-k` really replaces the old keys; the script
-says when it removed such a line. Other lines are kept. Under OpenRC the file is
+says when it removed such a line. Without `-p` or `-k`, the address and keys the
+agent currently uses are kept: the script reads them as the agent does (see
+[Settings](#settings)), writes the address as `LISTEN`, and moves a key set with
+`KEY`, or held in another `KEY_FILE`, into `/etc/infrarr-agent/keys` after
+checking it. Other lines are kept. Under OpenRC the file is
 read as data and only the agent's settings are exported (`INFRARR_AGENT_*`,
 `BESZEL_AGENT_*` and the names in [Settings](#settings)). The unit is rewritten on every run: put local
 changes in a drop-in (`systemctl edit infrarr-agent`). After editing the settings,
 run `systemctl restart infrarr-agent` (or `rc-service infrarr-agent restart`).
+
+The `.deb` package uses another layout: the binary is `/usr/bin/infrarr-agent` and
+the settings `/etc/infrarr-agent.conf` (`root:infrarr-agent` 0640).
 
 To install by hand, copy the binary (owned by root), write the two files above,
 then create a unit like the one the script writes:
@@ -136,7 +146,6 @@ KeyringMode=private
 LockPersonality=yes
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectClock=yes
 ProtectControlGroups=yes
 ProtectHome=read-only
 ProtectHostname=yes
@@ -195,6 +204,7 @@ command line, `-k/--key` and `-l/--listen` take precedence over `KEY` and `LISTE
 | `SENSORS` | all | Temperature sensors to include, comma-separated, wildcards allowed; a list starting with `-` excludes instead. Empty disables temperatures. |
 | `PRIMARY_SENSOR` | – | Sensor shown as the machine's temperature. |
 | `SYS_SENSORS` | `/sys` | Alternative path of the sensors' sysfs tree. |
+| `HOST_SYS` | `/sys` | Path of the host's sysfs tree, for every reading taken from `/sys`. Read only under this plain name, without prefix (the system library reads it directly). |
 | `SENSORS_TIMEOUT` | – | Duration after which reading sensors is abandoned. |
 | `FAN_SENSORS` | all | Fans to include, same syntax as `SENSORS`. Empty disables fans. |
 | `SKIP_GPU` | `false` | `true` disables GPU collection. |
@@ -253,6 +263,8 @@ a warning.
   the user running `update`) and writable by their owner only; re-run the install
   script to fix an older layout. Assets whose download address is not a release
   download of that same repository are refused.
+  Each request gives up after 30 s without a connection, 60 s without response
+  headers, or 10 minutes in all; the systemd update job is stopped after 15 minutes.
 - A binary built without the repository (see [Building](#building)) refuses to
   update itself and says which build setting is missing.
 - `--auto-update` in the install script runs `infrarr-agent update` once a day.

@@ -31,7 +31,7 @@ OPENRC_ERR="/var/log/$NAME.err"
 NL='
 '
 # Plain setting names the OpenRC script exports from the settings file (README).
-PLAIN_SETTINGS="KEY|KEY_FILE|LISTEN|PORT|NETWORK|DATA_DIR|LOG_LEVEL|FILESYSTEM|EXTRA_FILESYSTEMS|DISK_USAGE_CACHE|NICS|MEM_CALC|USE_CGROUP|SENSORS|PRIMARY_SENSOR|SYS_SENSORS|SENSORS_TIMEOUT|FAN_SENSORS|SKIP_GPU|GPU_COLLECTOR|NVML|AMD_SYSFS|INTEL_GPU_DEVICE|DOCKER_HOST|DOCKER_TIMEOUT|EXCLUDE_CONTAINERS|CONTAINER_NAME_LABEL|DOCKER_IMAGE_CHECK|SMART_DEVICES|SMART_DEVICES_SEPARATOR|EXCLUDE_SMART|SMART_INTERVAL|SKIP_SYSTEMD|SKIP_SYSTEMD_LOGS|SERVICE_PATTERNS|PACKAGE_UPDATES_INTERVAL|ZFS_INTERVAL|SKIP_WIFI"
+PLAIN_SETTINGS="KEY|KEY_FILE|LISTEN|PORT|NETWORK|DATA_DIR|LOG_LEVEL|FILESYSTEM|EXTRA_FILESYSTEMS|DISK_USAGE_CACHE|NICS|MEM_CALC|USE_CGROUP|SENSORS|PRIMARY_SENSOR|SYS_SENSORS|SENSORS_TIMEOUT|FAN_SENSORS|SKIP_GPU|GPU_COLLECTOR|NVML|AMD_SYSFS|INTEL_GPU_DEVICE|DOCKER_HOST|DOCKER_TIMEOUT|EXCLUDE_CONTAINERS|CONTAINER_NAME_LABEL|DOCKER_IMAGE_CHECK|SMART_DEVICES|SMART_DEVICES_SEPARATOR|EXCLUDE_SMART|SMART_INTERVAL|SKIP_SYSTEMD|SKIP_SYSTEMD_LOGS|SERVICE_PATTERNS|PACKAGE_UPDATES_INTERVAL|ZFS_INTERVAL|SKIP_WIFI|HOST_SYS"
 CRON_TAG="# $NAME-auto-update"
 CR=$(printf '\r')
 LISTEN_RE='^[][A-Za-z0-9.:_/-]+$'
@@ -108,6 +108,22 @@ add_keys() {
 $cleaned
 EOF
   KEYS="${KEYS:+$KEYS$NL}$cleaned"
+}
+
+# env_setting NAME prints the value the agent would read for NAME from the
+# settings file, with the agent's own precedence: INFRARR_AGENT_NAME, then
+# BESZEL_AGENT_NAME, then NAME; the first one set wins, even if empty, and the
+# last line wins for one variable. Returns 1 when none of them is set.
+env_setting() {
+  [ -f "$ENV_FILE" ] || return 1
+  for env_prefix in INFRARR_AGENT_ BESZEL_AGENT_ ""; do
+    env_line=$(grep -E "^[[:space:]]*$env_prefix$1[[:space:]]*=" "$ENV_FILE" | tail -n 1)
+    [ -n "$env_line" ] || continue
+    printf '%s\n' "${env_line#*=}" | tr -d '\r' |
+      sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\\(.*\\)'\$/\\1/"
+    return 0
+  done
+  return 1
 }
 
 has_systemd() {
@@ -339,11 +355,29 @@ latest) ;;
 esac
 
 # The listen address: the one given, else the one already configured, else the default.
-if [ "$PORT_PROVIDED" = false ] && [ -f "$ENV_FILE" ]; then
-  CURRENT_LISTEN=$(sed -n 's/^LISTEN=//p' "$ENV_FILE" | tail -n 1)
+# The configured one is read like the agent reads it (LISTEN, then PORT).
+if [ "$PORT_PROVIDED" = false ]; then
+  CURRENT_LISTEN=$(env_setting LISTEN || true)
+  [ -n "$CURRENT_LISTEN" ] || CURRENT_LISTEN=$(env_setting PORT || true)
   [ -z "$CURRENT_LISTEN" ] || PORT="$CURRENT_LISTEN"
 fi
-valid_listen "$PORT" || fail "Invalid listen address: $PORT (letters, digits and . : _ / [ ] - only)."
+valid_listen "$PORT" || fail "Invalid listen address: $PORT (letters, digits and . : _ / [ ] - only). Pass -p to set it."
+
+# The keys: the ones given, else the ones already configured, read like the
+# agent reads them (KEY, then KEY_FILE). Configured keys are validated and moved
+# into the installer's key file, since the key lines are rewritten below.
+if [ -z "$KEYS" ]; then
+  CURRENT_KEY=$(env_setting KEY || true)
+  if [ -n "$CURRENT_KEY" ]; then
+    echo "Keeping the key set in $ENV_FILE; it moves to $KEY_FILE."
+    add_keys "$CURRENT_KEY"
+  elif CURRENT_KEY_FILE=$(env_setting KEY_FILE) && [ "$CURRENT_KEY_FILE" != "$KEY_FILE" ]; then
+    [ -n "$CURRENT_KEY_FILE" ] && [ -r "$CURRENT_KEY_FILE" ] ||
+      fail "$ENV_FILE sets KEY_FILE to '$CURRENT_KEY_FILE', which cannot be read. Pass -k with the key(s) to keep."
+    echo "Keeping the keys from $CURRENT_KEY_FILE; they are copied to $KEY_FILE."
+    add_keys "$(cat "$CURRENT_KEY_FILE")"
+  fi
+fi
 
 for required_command in tar curl sha256sum; do
   command -v "$required_command" >/dev/null 2>&1 || fail "Required command is missing: $required_command"
@@ -475,7 +509,6 @@ KeyringMode=private
 LockPersonality=yes
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectClock=yes
 ProtectControlGroups=yes
 ProtectHome=read-only
 ProtectHostname=yes
@@ -505,6 +538,7 @@ Description=Update $NAME if a newer release exists
 
 [Service]
 Type=oneshot
+TimeoutStartSec=15min
 ExecStart=$BIN_PATH update
 EOF
     write_root_file "$SYSTEMD_UPDATE_TIMER" 644 root <<EOF

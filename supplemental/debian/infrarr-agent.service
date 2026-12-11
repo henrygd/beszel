@@ -18,7 +18,6 @@ KeyringMode=private
 LockPersonality=yes
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectClock=yes
 ProtectControlGroups=yes
 ProtectHome=read-only
 ProtectHostname=yes
