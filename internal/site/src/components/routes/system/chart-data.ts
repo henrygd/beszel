@@ -1,6 +1,7 @@
 import { getPbTimestamp, pb } from "@/lib/api"
 import { chartTimeData } from "@/lib/utils"
 import type {
+	AdguardStatsRecord,
 	ChartData,
 	ChartDataContainer,
 	ChartTimes,
@@ -54,7 +55,7 @@ export function appendData<T extends { created: string | number | null }>(
 }
 
 export async function getStats<
-	T extends SystemStatsRecord | ContainerStatsRecord | PveStatsRecord | NetworkMonitorStatsRecord,
+	T extends SystemStatsRecord | ContainerStatsRecord | PveStatsRecord | NetworkMonitorStatsRecord | AdguardStatsRecord,
 >(
 	collection: string,
 	systemId: string,

@@ -5,23 +5,8 @@ import { ChartContainer, xAxis } from "@/components/ui/chart"
 import { chartMargin } from "@/lib/utils"
 import { $chartTime } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
+import type { AdguardStatsRecord } from "@/types"
 import { getStats } from "./chart-data"
-
-type AdguardSample = {
-	q?: number
-	bf?: number
-	bs?: number
-	bp?: number
-	ums?: number
-	uc?: number
-	pe?: boolean
-	off?: number
-	cl?: { ip: string; hn?: string; q: number }[]
-	dm?: { n: string; c: number }[]
-	bd?: { n: string; c: number }[]
-}
-
-type AdguardRecord = { created: string; stats: AdguardSample }
 
 function mergeCounts(rows: { n: string; c: number }[][]) {
 	const totals = new Map<string, number>()
@@ -49,7 +34,7 @@ function mergeClients(rows: { ip: string; hn?: string; q: number }[][]) {
 /** AdGuard totals and tops for the same chart range as CPU and memory. */
 export function AdguardPanel({ systemId, configured }: { systemId: string; configured: boolean }) {
 	const chartTime = useStore($chartTime)
-	const [records, setRecords] = useState<AdguardRecord[]>([])
+	const [records, setRecords] = useState<AdguardStatsRecord[]>([])
 
 	useEffect(() => {
 		if (!systemId || !chartTime || chartTime === "1m") {
@@ -57,7 +42,7 @@ export function AdguardPanel({ systemId, configured }: { systemId: string; confi
 			return
 		}
 		let cancelled = false
-		getStats<AdguardRecord>("adguard_stats", systemId, chartTime).then(
+		getStats<AdguardStatsRecord>("adguard_stats", systemId, chartTime).then(
 			(rows) => {
 				if (!cancelled) setRecords(rows)
 			},
@@ -95,7 +80,7 @@ export function AdguardPanel({ systemId, configured }: { systemId: string; confi
 		if (stats.dm) domains.push(stats.dm)
 		if (stats.bd) blocked.push(stats.bd)
 		return {
-			created: new Date(row.created).getTime(),
+			created: row.created == null ? 0 : new Date(row.created).getTime(),
 			queries: stats.q ?? 0,
 			filtering: stats.bf ?? 0,
 			safe: stats.bs ?? 0,
@@ -110,8 +95,7 @@ export function AdguardPanel({ systemId, configured }: { systemId: string; confi
 			<div>
 				<h3 className="font-medium">{t`AdGuard Home`}</h3>
 				<p className="text-sm text-muted-foreground">
-					{t`Totals for the selected time range.`}{" "}
-					{off > 0 ? t`Protection was off for ${off} minute(s).` : null}
+					{t`Totals for the selected time range.`} {off > 0 ? t`Protection was off for ${off} minute(s).` : null}
 				</p>
 			</div>
 			<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -137,9 +121,21 @@ export function AdguardPanel({ systemId, configured }: { systemId: string; confi
 				</ChartContainer>
 			)}
 			<div className="grid gap-4 lg:grid-cols-3">
-				<TopList title={t`Top clients`} rows={mergeClients(clients).map(([ip, item]) => ({ name: item.hn ? `${item.hn} (${ip})` : ip, value: `${item.q} · ${share(item.q, queries)}` }))} />
-				<TopList title={t`Top queried domains`} rows={mergeCounts(domains).map(([name, count]) => ({ name, value: String(count) }))} />
-				<TopList title={t`Top blocked domains`} rows={mergeCounts(blocked).map(([name, count]) => ({ name, value: String(count) }))} />
+				<TopList
+					title={t`Top clients`}
+					rows={mergeClients(clients).map(([ip, item]) => ({
+						name: item.hn ? `${item.hn} (${ip})` : ip,
+						value: `${item.q} · ${share(item.q, queries)}`,
+					}))}
+				/>
+				<TopList
+					title={t`Top queried domains`}
+					rows={mergeCounts(domains).map(([name, count]) => ({ name, value: String(count) }))}
+				/>
+				<TopList
+					title={t`Top blocked domains`}
+					rows={mergeCounts(blocked).map(([name, count]) => ({ name, value: String(count) }))}
+				/>
 			</div>
 		</div>
 	)
@@ -150,7 +146,17 @@ function share(part: number, total: number) {
 	return `${((part / total) * 100).toFixed(1)}%`
 }
 
-function Stat({ label, value, extra, extraLabel }: { label: string; value: number; extra: string; extraLabel?: string }) {
+function Stat({
+	label,
+	value,
+	extra,
+	extraLabel,
+}: {
+	label: string
+	value: number
+	extra: string
+	extraLabel?: string
+}) {
 	return (
 		<div>
 			<div className="text-sm text-muted-foreground">{label}</div>

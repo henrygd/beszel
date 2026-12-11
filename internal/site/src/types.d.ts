@@ -387,6 +387,24 @@ export interface SystemStatsRecord extends RecordModel {
 	created: string | number
 }
 
+export interface AdguardStatsRecord extends RecordModel {
+	system: string
+	created: string | number | null
+	stats: {
+		q?: number
+		bf?: number
+		bs?: number
+		bp?: number
+		ums?: number
+		uc?: number
+		pe?: boolean
+		off?: number
+		cl?: { ip: string; hn?: string; q: number }[]
+		dm?: { n: string; c: number }[]
+		bd?: { n: string; c: number }[]
+	} | null
+}
+
 export interface AlertRecord extends RecordModel {
 	id: string
 	system: string
