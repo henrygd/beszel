@@ -80,7 +80,7 @@ export interface SystemInfo {
 	jl?: boolean
 	/** system is using podman */
 	p?: boolean
-	/** highest gpu utilization */
+	/** highest gpu utilization (present, even if 0, when the system has GPU data) */
 	g?: number
 	/** dashboard display temperature */
 	dt?: number
@@ -95,7 +95,13 @@ export interface SystemInfo {
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
-	pu?: [number, number?]
+	pu?: [number, number?, number?]
+	/** proxmox guests [total, running], missing if the last poll failed (use pvc to check if configured) */
+	pve?: [number, number]
+	/** proxmox monitoring is configured on the agent */
+	pvc?: boolean
+	/** containers [totalContainers, numUnhealthyContainers] */
+	cn?: [number, number]
 }
 
 export interface SystemStats {
@@ -238,6 +244,8 @@ export interface PackageUpdate {
 	current?: string
 	available: string
 	security?: boolean
+	/** true if the package is held back by a phased update rollout */
+	phased?: boolean
 }
 
 export interface PackageUpdates {
@@ -317,6 +325,62 @@ interface ContainerStats {
 	nr?: number
 	/** bandwidth bytes [sent, recv] */
 	b?: [number, number]
+	/** disk io bytes [read, write] (proxmox guests) */
+	d?: [number, number]
+}
+
+/** Proxmox VE guest sample stored in pve_stats */
+export interface PveGuestStats {
+	/** vmid */
+	i: number
+	/** name */
+	n: string
+	/** cpu percent of host */
+	c: number
+	/** memory used (mb) */
+	m: number
+	/** network bytes per second [sent, recv] */
+	b?: [number, number]
+	/** disk bytes per second [read, write] */
+	d?: [number, number]
+}
+
+export interface PveStatsRecord extends RecordModel {
+	system: string
+	stats: PveGuestStats[]
+	created: string | number
+}
+
+/** Latest snapshot of a Proxmox VE guest (pve_guests) */
+export interface PveGuestRecord extends RecordModel {
+	id: string
+	system: string
+	vmid: number
+	name: string
+	type: "qemu" | "lxc"
+	/** running, stopped, paused, suspended, unknown */
+	status: string
+	/** cpu percent of host */
+	cpu: number
+	/** vcpus */
+	maxcpu: number
+	/** memory bytes */
+	mem: number
+	maxmem: number
+	/** disk bytes used (always 0 for qemu) */
+	disk: number
+	maxdisk: number
+	/** bytes per second */
+	netSent: number
+	netRecv: number
+	diskRead: number
+	diskWrite: number
+	/** seconds */
+	uptime: number
+	/** semicolon separated */
+	tags: string
+	hastate: string
+	updated: number
 }
 
 export interface SystemStatsRecord extends RecordModel {

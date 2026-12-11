@@ -2,12 +2,15 @@
 package records
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/system"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -89,14 +92,12 @@ func (rm *RecordManager) CreateLongerRecords() {
 	err := rm.app.RunInTransaction(func(txApp core.App) error {
 		var err error
 
-		collections := [2]*core.Collection{}
-		collections[0], err = txApp.FindCachedCollectionByNameOrId("system_stats")
-		if err != nil {
-			return err
-		}
-		collections[1], err = txApp.FindCachedCollectionByNameOrId("container_stats")
-		if err != nil {
-			return err
+		collections := [3]*core.Collection{}
+		for i, name := range [3]string{"system_stats", "container_stats", "pve_stats"} {
+			collections[i], err = txApp.FindCachedCollectionByNameOrId(name)
+			if err != nil {
+				return err
+			}
 		}
 		monitorStatsColl, err := txApp.FindCachedCollectionByNameOrId("network_monitor_stats")
 		if err != nil {
@@ -174,6 +175,8 @@ func (rm *RecordManager) CreateLongerRecords() {
 						longerRecord.Set("stats", AverageSystemStats(shorterRecords))
 					case "container_stats":
 						longerRecord.Set("stats", AverageContainerStats(shorterRecords))
+					case "pve_stats":
+						longerRecord.Set("stats", AverageProxmoxStats(shorterRecords))
 					}
 					if err := txApp.SaveNoValidate(longerRecord); err != nil {
 						txApp.Logger().Error("failed to save longer record", "err", err)
@@ -697,6 +700,67 @@ func AverageContainerStatsSlice(records [][]container.Stats) []container.Stats {
 			Bandwidth: [2]uint64{uint64(float64(value.Bandwidth[0]) / count), uint64(float64(value.Bandwidth[1]) / count)},
 		})
 	}
+	return result
+}
+
+// AverageProxmoxStats calculates the average stats of pve_stats records. Records
+// must be in creation order so the latest guest name is kept.
+func AverageProxmoxStats(records []StatsRecord) []proxmox.GuestStats {
+	allStats := make([][]proxmox.GuestStats, 0, len(records))
+	for _, record := range records {
+		var gs []proxmox.GuestStats
+		if err := json.Unmarshal(record.Stats, &gs); err != nil {
+			return []proxmox.GuestStats{}
+		}
+		allStats = append(allStats, gs)
+	}
+	return AverageProxmoxStatsSlice(allStats)
+}
+
+// AverageProxmoxStatsSlice averages guest stats by VMID across records. Only
+// running guests are stored, so a guest missing from a record was not running
+// and counts as zero, which keeps stacked totals consistent with host usage.
+func AverageProxmoxStatsSlice(records [][]proxmox.GuestStats) []proxmox.GuestStats {
+	if len(records) == 0 {
+		return []proxmox.GuestStats{}
+	}
+	type sum struct {
+		name          string
+		cpu, mem      float64
+		netIO, diskIO [2]float64
+	}
+	sums := make(map[uint32]*sum)
+	for _, guests := range records {
+		for i := range guests {
+			g := &guests[i]
+			s, ok := sums[g.VMID]
+			if !ok {
+				s = &sum{}
+				sums[g.VMID] = s
+			}
+			s.name = g.Name
+			s.cpu += g.Cpu
+			s.mem += g.Mem
+			for j := range 2 {
+				s.netIO[j] += float64(g.NetIO[j])
+				s.diskIO[j] += float64(g.DiskIO[j])
+			}
+		}
+	}
+
+	count := float64(len(records))
+	result := make([]proxmox.GuestStats, 0, len(sums))
+	for vmid, s := range sums {
+		result = append(result, proxmox.GuestStats{
+			VMID:   vmid,
+			Name:   s.name,
+			Cpu:    twoDecimals(s.cpu / count),
+			Mem:    twoDecimals(s.mem / count),
+			NetIO:  [2]uint64{uint64(s.netIO[0] / count), uint64(s.netIO[1] / count)},
+			DiskIO: [2]uint64{uint64(s.diskIO[0] / count), uint64(s.diskIO[1] / count)},
+		})
+	}
+	slices.SortFunc(result, func(a, b proxmox.GuestStats) int { return cmp.Compare(a.VMID, b.VMID) })
 	return result
 }
 

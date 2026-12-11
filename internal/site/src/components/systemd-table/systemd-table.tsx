@@ -79,26 +79,25 @@ export default function SystemdTable({ systemId }: { systemId?: string }) {
 					fields: "name,state,sub,cpu,cpuPeak,memory,memPeak,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 				})
-				.then(
-					({ items }) =>
-						items.length &&
-						setData((curItems) => {
-							const lastUpdated = Math.max(items[0].updated, items.at(-1)?.updated ?? 0)
-							const systemdNames = new Set()
-							const newItems: SystemdRecord[] = []
-							for (const item of items) {
-								if (Math.abs(lastUpdated - item.updated) < 70_000) {
-									systemdNames.add(item.name)
-									newItems.push(item)
-								}
+				.then(({ items }) =>
+					setData((curItems) => {
+						if (!items.length) return []
+						const lastUpdated = Math.max(items[0].updated, items.at(-1)?.updated ?? 0)
+						const systemdNames = new Set()
+						const newItems: SystemdRecord[] = []
+						for (const item of items) {
+							if (Math.abs(lastUpdated - item.updated) < 70_000) {
+								systemdNames.add(item.name)
+								newItems.push(item)
 							}
-							for (const item of curItems) {
-								if (!systemdNames.has(item.name) && lastUpdated - item.updated < 70_000) {
-									newItems.push(item)
-								}
+						}
+						for (const item of curItems) {
+							if (!systemdNames.has(item.name) && lastUpdated - item.updated < 70_000) {
+								newItems.push(item)
 							}
-							return newItems
-						})
+						}
+						return newItems
+					})
 				)
 		}
 
