@@ -331,6 +331,7 @@ export default function DisksTable({ systemId }: { systemId?: string }) {
 
 	// Subscribe to updates
 	useEffect(() => {
+		let disposed = false
 		let unsubscribe: (() => void) | undefined
 		const pbOptions = systemId
 			? { fields: SMART_DEVICE_FIELDS, filter: pb.filter("system = {:system}", { system: systemId }) }
@@ -367,12 +368,15 @@ export default function DisksTable({ systemId }: { systemId?: string }) {
 					},
 					pbOptions
 				)
+				// the component may unmount before subscribe() resolves
+				if (disposed) unsubscribe()
 			} catch (error) {
 				console.error("Failed to subscribe to SMART device updates:", error)
 			}
 		})()
 
 		return () => {
+			disposed = true
 			unsubscribe?.()
 		}
 	}, [systemId])
