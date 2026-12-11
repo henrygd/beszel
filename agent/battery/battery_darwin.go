@@ -25,7 +25,7 @@ func readMacBatteries() ([]macBattery, error) {
 		return nil, nil
 	}
 	var batteries []macBattery
-	if _, err := plist.Unmarshal(out, &batteries); err != nil {
+	if _, err := plist.Unmarshal(sanitizeXML(out), &batteries); err != nil {
 		return nil, err
 	}
 	return batteries, nil
