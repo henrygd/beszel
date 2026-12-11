@@ -3,6 +3,7 @@ import { createRouter } from "@nanostores/router"
 const routes = {
 	home: "/",
 	containers: "/containers",
+	proxmox: "/proxmox",
 	smart: "/smart",
 	monitors: "/monitors",
 	system: `/system/:id`,
@@ -39,13 +40,13 @@ export const navigate = (urlString: string) => {
 	$router.open(urlString)
 }
 
-export function Link(props: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+export function Link({ href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
 	return (
 		<a
 			{...props}
+			href={href}
 			onClick={(e) => {
 				e.preventDefault()
-				const href = props.href || ""
 				if (e.ctrlKey || e.metaKey) {
 					window.open(href, "_blank")
 				} else {

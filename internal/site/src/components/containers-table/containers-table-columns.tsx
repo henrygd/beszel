@@ -16,7 +16,7 @@ import {
 import { EthernetIcon, HourglassIcon, SquareArrowRightEnterIcon } from "../ui/icons"
 import { Badge } from "../ui/badge"
 import { t } from "@lingui/core/macro"
-import { $allSystemsById, $longestSystemName } from "@/lib/stores"
+import { $allSystemsById } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
 
@@ -28,12 +28,14 @@ const unitSeconds = [
 	["d", 86400],
 	["w", 604800],
 	["mo", 2592000],
+	["y", 31536000],
 ] as const
 // Convert docker status string to number of seconds ("Up X minutes", "Up X hours", etc.)
 function getStatusValue(status: string): number {
-	const [_, num, unit] = status.split(" ")
+	const [_, num, unit = ""] = status.split(" ")
 	// Docker uses "a" or "an" instead of "1" for singular units (e.g., "Up a minute", "Up an hour")
 	const numValue = num === "a" || num === "an" ? 1 : Number(num)
+	if (!Number.isFinite(numValue)) return 0
 	for (const [unitName, value] of unitSeconds) {
 		if (unit.startsWith(unitName)) {
 			return numValue * value
@@ -49,7 +51,12 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		accessorFn: (record) => record.name,
 		header: ({ column }) => <HeaderButton column={column} name={t`Name`} Icon={ContainerIcon} />,
 		cell: ({ getValue }) => {
-			return <span className="ms-1.5 xl:w-48 block truncate">{getValue() as string}</span>
+			const val = getValue() as string
+			return (
+				<span className="ms-1.5 block w-48 min-w-0 truncate" title={val}>
+					{val}
+				</span>
+			)
 		},
 	},
 	{
@@ -68,15 +75,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		header: ({ column }) => <HeaderButton column={column} name={t`System`} Icon={ServerIcon} />,
 		cell: ({ getValue }) => {
 			const allSystems = useStore($allSystemsById)
-			const longestName = useStore($longestSystemName)
-			return (
-				<div className="ms-1 relative w-fit max-w-40">
-					<span className="invisible block whitespace-nowrap" aria-hidden="true">
-						{longestName}
-					</span>
-					<span className="absolute inset-0 truncate">{allSystems[getValue() as string]?.name ?? ""}</span>
-				</div>
-			)
+			return <div className="ms-1 max-w-40 truncate">{allSystems[getValue() as string]?.name ?? ""}</div>
 		},
 	},
 	// {
@@ -188,10 +187,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		cell: ({ getValue, row }) => {
 			const val = getValue() as string
 			return (
-				<div className="ms-1 xl:w-40 flex items-center gap-2">
-					<span className="truncate" title={val}>
-						{val}
-					</span>
+				<div className="ms-1 flex w-40 min-w-0 items-center gap-2">
 					{row.original.updatable && (
 						<Tooltip>
 							<TooltipTrigger
@@ -204,6 +200,9 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 							<TooltipContent>{t({ message: "Image update available", context: "Docker image" })}</TooltipContent>
 						</Tooltip>
 					)}
+					<span className="min-w-0 flex-1 truncate" title={val}>
+						{val}
+					</span>
 				</div>
 			)
 		},

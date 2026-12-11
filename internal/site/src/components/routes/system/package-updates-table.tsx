@@ -8,16 +8,12 @@ import {
 	getFilteredRowModel,
 	getPaginationRowModel,
 	getSortedRowModel,
-	type PaginationState,
 	type SortingState,
 	useReactTable,
 } from "@tanstack/react-table"
 import {
 	ArrowUpDownIcon,
-	ChevronLeftIcon,
-	ChevronRightIcon,
-	ChevronsLeftIcon,
-	ChevronsRightIcon,
+	ClockIcon,
 	GitCompareArrowsIcon,
 	PackageCheckIcon,
 	PackageIcon,
@@ -29,14 +25,14 @@ import { useEffect, useMemo, useState } from "react"
 import { Badge, type BadgeProps } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { pb } from "@/lib/api"
 import { classifyVersionChange, type VersionChange } from "@/lib/package-updates"
-import { cn, formatShortDate, useBrowserStorage } from "@/lib/utils"
+import { cn, formatShortDate } from "@/lib/utils"
 import type { PackageUpdate, PackageUpdates } from "@/types"
 
 interface PackageUpdateRow extends PackageUpdate {
@@ -53,8 +49,6 @@ const changeVariant: Record<VersionChange, BadgeProps["variant"]> = {
 	revision: "secondary",
 	other: "outline",
 }
-
-const pageSizes = [10, 20, 50, 100, 200]
 
 function changeLabel(change: VersionChange) {
 	switch (change) {
@@ -110,7 +104,25 @@ function getColumns(securityKnown: boolean): ColumnDef<PackageUpdateRow>[] {
 					Icon={PackageIcon}
 				/>
 			),
-			cell: ({ getValue }) => <span className="ms-1.5 block">{getValue() as string}</span>,
+			cell: ({ row }) =>
+				row.original.phased ? (
+					<span className="ms-1.5 flex items-center gap-2">
+						{row.original.name}
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<ClockIcon
+									className="size-3.5 shrink-0 text-muted-foreground"
+									aria-label={t({ message: "Held back", comment: "Package update held back by a phased rollout" })}
+								/>
+							</TooltipTrigger>
+							<TooltipContent>
+								<Trans>Held back by a phased rollout.</Trans>
+							</TooltipContent>
+						</Tooltip>
+					</span>
+				) : (
+					<span className="ms-1.5 block">{row.original.name}</span>
+				),
 		},
 		{
 			id: "current",
@@ -192,34 +204,31 @@ export default function PackageUpdatesTable({
 	counts: string
 	isOnline: boolean
 }) {
+	// The last result stays on screen while new counts are fetched, so the card does
+	// not disappear on every check or reconnect. It is dropped when the system changes.
 	const [result, setResult] = useState<{
 		systemId: string
-		counts: string
 		data?: PackageUpdates
 		error?: string
 	} | null>(null)
-	const currentResult = result?.systemId === systemId && result.counts === counts ? result : null
+	const currentResult = result?.systemId === systemId ? result : null
 	const data = currentResult?.data
 	const error = currentResult?.error
 	const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }])
 	const [globalFilter, setGlobalFilter] = useState("")
-	// Store page size preference in local storage
-	const [pageSize, setPageSize] = useBrowserStorage("pu-page-size", pageSizes[1], sessionStorage)
-	const [pageIndex, setPageIndex] = useState(0)
-	const pagination = useMemo<PaginationState>(() => ({ pageIndex, pageSize }), [pageIndex, pageSize])
+	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
 
 	useEffect(() => {
-		setResult(null)
 		if (!isOnline) return
 		let cancelled = false
 		pb.send<PackageUpdates>("/api/beszel/package-updates", { query: { system: systemId } })
 			.then((result) => {
 				if (cancelled) return
-				setResult({ systemId, counts, data: result })
+				setResult({ systemId, data: result })
 			})
 			.catch((err) => {
 				if (cancelled) return
-				setResult({ systemId, counts, error: err?.message || t`Failed to load package updates` })
+				setResult({ systemId, error: err?.message || t`Failed to load package updates` })
 			})
 		return () => {
 			cancelled = true
@@ -230,8 +239,11 @@ export default function PackageUpdatesTable({
 		() => (data?.packages ?? []).map((pkg) => ({ ...pkg, change: classifyVersionChange(pkg.current, pkg.available) })),
 		[data]
 	)
+	// While offline the list is not fetched, so the summary uses the counts
+	// [installable, security?, phased?] from the system record.
 	const cachedCounts = counts.split(",").map(Number)
 	const securityKnown = isOnline ? !!data?.securityKnown : cachedCounts.length > 1 && cachedCounts[1] >= 0
+	const phasedCount = isOnline ? rows.filter((pkg) => pkg.phased).length : (cachedCounts[2] ?? 0)
 	const columns = useMemo(() => getColumns(securityKnown), [securityKnown])
 
 	const table = useReactTable({
@@ -241,13 +253,16 @@ export default function PackageUpdatesTable({
 		getSortedRowModel: getSortedRowModel(),
 		getFilteredRowModel: getFilteredRowModel(),
 		getPaginationRowModel: getPaginationRowModel(),
-		onSortingChange: setSorting,
-		onGlobalFilterChange: setGlobalFilter,
-		onPaginationChange: (updater) => {
-			const next = typeof updater === "function" ? updater(pagination) : updater
-			setPageIndex(next.pageIndex)
-			setPageSize(next.pageSize)
+		onSortingChange: (updater) => {
+			setSorting(updater)
+			resetPageIndex()
 		},
+		onGlobalFilterChange: (value) => {
+			setGlobalFilter(value)
+			resetPageIndex()
+		},
+		autoResetPageIndex: false,
+		onPaginationChange,
 		state: { sorting, globalFilter, pagination },
 		globalFilterFn: (row, _columnId, filterValue: string) => {
 			const pkg = row.original
@@ -281,7 +296,13 @@ export default function PackageUpdatesTable({
 									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
 								</>
 							)}
-							<Trans>Total: {isOnline ? rows.length : cachedCounts[0]}</Trans>
+							<Trans>Total: {isOnline ? rows.length : cachedCounts[0] + phasedCount}</Trans>
+							{phasedCount > 0 && (
+								<>
+									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
+									<Trans comment="Package updates held back by a phased rollout">Phased: {phasedCount}</Trans>
+								</>
+							)}
 							{securityKnown && (
 								<>
 									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
@@ -301,7 +322,7 @@ export default function PackageUpdatesTable({
 							<Input
 								placeholder={t`Filter...`}
 								value={globalFilter}
-								onChange={(event) => setGlobalFilter(event.target.value)}
+								onChange={(event) => table.setGlobalFilter(event.target.value)}
 								className="px-4 w-full max-w-full md:w-64"
 							/>
 							{globalFilter && (
@@ -311,7 +332,7 @@ export default function PackageUpdatesTable({
 									size="icon"
 									aria-label={t`Clear`}
 									className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground"
-									onClick={() => setGlobalFilter("")}
+									onClick={() => table.setGlobalFilter("")}
 								>
 									<XIcon className="h-4 w-4" />
 								</Button>
@@ -343,7 +364,7 @@ export default function PackageUpdatesTable({
 						<TableBody>
 							{tableRows.length ? (
 								tableRows.map((row) => (
-									<TableRow key={row.id}>
+									<TableRow key={row.id} className={cn(row.original.phased && "text-muted-foreground")}>
 										{row.getVisibleCells().map((cell) => (
 											<TableCell key={cell.id} className="py-2.5">
 												{flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -362,73 +383,7 @@ export default function PackageUpdatesTable({
 					</table>
 				</div>
 			)}
-			{isOnline && !error && rows.length > pageSizes[0] && (
-				<div className="flex items-center gap-8 mt-3 sm:mt-4 ps-1 tabular-nums">
-					<div className="hidden items-center gap-2 me-auto @xl:flex">
-						<Label htmlFor="pu-rows-per-page" className="text-sm font-medium">
-							<Trans>Rows per page</Trans>
-						</Label>
-						<Select value={`${pageSize}`} onValueChange={(value) => table.setPageSize(Number(value))}>
-							<SelectTrigger className="w-18" id="pu-rows-per-page">
-								<SelectValue placeholder={pageSize} />
-							</SelectTrigger>
-							<SelectContent side="top">
-								{pageSizes.map((size) => (
-									<SelectItem key={size} value={`${size}`}>
-										{size}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
-					<div className="flex w-fit items-center justify-center text-sm font-medium">
-						<Trans>
-							Page {pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
-						</Trans>
-					</div>
-					<div className="ms-auto flex items-center gap-2 @xl:ms-0">
-						<Button
-							variant="outline"
-							className="hidden size-9 p-0 @xl:flex"
-							onClick={() => table.setPageIndex(0)}
-							disabled={!table.getCanPreviousPage()}
-						>
-							<span className="sr-only">Go to first page</span>
-							<ChevronsLeftIcon className="size-5" />
-						</Button>
-						<Button
-							variant="outline"
-							className="size-9"
-							size="icon"
-							onClick={() => table.previousPage()}
-							disabled={!table.getCanPreviousPage()}
-						>
-							<span className="sr-only">Go to previous page</span>
-							<ChevronLeftIcon className="size-5" />
-						</Button>
-						<Button
-							variant="outline"
-							className="size-9"
-							size="icon"
-							onClick={() => table.nextPage()}
-							disabled={!table.getCanNextPage()}
-						>
-							<span className="sr-only">Go to next page</span>
-							<ChevronRightIcon className="size-5" />
-						</Button>
-						<Button
-							variant="outline"
-							className="hidden size-9 @xl:flex"
-							size="icon"
-							onClick={() => table.setPageIndex(table.getPageCount() - 1)}
-							disabled={!table.getCanNextPage()}
-						>
-							<span className="sr-only">Go to last page</span>
-							<ChevronsRightIcon className="size-5" />
-						</Button>
-					</div>
-				</div>
-			)}
+			{isOnline && !error && <DataTablePagination table={table} showSelected={false} />}
 		</Card>
 	)
 }

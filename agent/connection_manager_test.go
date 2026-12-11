@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -245,19 +248,22 @@ func TestConnectionManager_WebSocketConnectionFlow(t *testing.T) {
 
 // TestConnectionManager_ReconnectionLogic tests reconnection prevention logic
 func TestConnectionManager_ReconnectionLogic(t *testing.T) {
+	t.Setenv("BESZEL_AGENT_DISABLE_SSH", "true")
 	agent := createTestAgent(t)
 	cm := agent.connectionManager
 	cm.eventChan = make(chan ConnectionEvent, 1)
 
-	// Test that isConnecting flag prevents duplicate reconnection attempts
-	// Start from connected state, then simulate disconnect
-	cm.State = WebSocketConnected
-	cm.setConnecting(false)
+	synctest.Test(t, func(t *testing.T) {
+		// An in-flight attempt must remain owned by its existing goroutine.
+		cm.State = WebSocketConnected
+		cm.setConnecting(true)
+		cm.handleStateChange(Disconnected)
+		defer cm.stopWsTicker()
+		synctest.Wait()
 
-	// First disconnect should trigger reconnection logic
-	cm.handleStateChange(Disconnected)
-	assert.Equal(t, Disconnected, cm.State, "Should change to disconnected")
-	assert.True(t, cm.isConnectingNow(), "Should set isConnecting flag")
+		assert.Equal(t, Disconnected, cm.getState(), "Should change to disconnected")
+		assert.True(t, cm.isConnectingNow(), "Must not start another attempt that clears the in-flight flag")
+	})
 }
 
 func TestWebSocketDisconnectStartsSSH(t *testing.T) {
@@ -352,6 +358,64 @@ func TestConnectionManager_ConnectWithRateLimit(t *testing.T) {
 	assert.NotContains(t, err.Error(), "already connecting", "Error should not indicate rate limiting")
 }
 
+func TestConnectionManager_PreservesPendingWebSocket(t *testing.T) {
+	for _, verified := range []bool{false, true} {
+		t.Run(fmt.Sprintf("verified=%v", verified), func(t *testing.T) {
+			upgrader := gws.NewUpgrader(&gws.BuiltinEventHandler{}, nil)
+			hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := upgrader.Upgrade(w, r)
+				if err == nil {
+					go conn.ReadLoop()
+				}
+			}))
+			defer hub.Close()
+
+			cm := newConnectionManager(&Agent{})
+			cm.ctx = t.Context()
+			cm.eventChan = make(chan ConnectionEvent, 1)
+			cm.agent.connectionManager = cm
+			client := &WebSocketClient{agent: cm.agent, hubURL: &url.URL{Host: "test-hub"}, options: &gws.ClientOption{
+				Addr: "ws" + strings.TrimPrefix(hub.URL, "http"),
+			}}
+			cm.wsClient = client
+			defer client.Close()
+			require.NoError(t, cm.startWebSocketConnection())
+			original := client.getConn()
+			require.NotNil(t, original)
+
+			// Reproduce a slow successful dial with the retry ticker ready before auth is processed.
+			client.lastConnectAttempt = time.Now().Add(-11 * time.Second)
+			if verified {
+				client.connMu.Lock()
+				client.hubVerified = true
+				client.connMu.Unlock()
+				cm.sendEvent(WebSocketConnect)
+			}
+			require.NoError(t, cm.startWebSocketConnection())
+			require.Same(t, original, client.getConn(), "retry must preserve the pending socket")
+
+			if verified {
+				cm.handleEvent(<-cm.eventChan)
+				require.Equal(t, WebSocketConnected, cm.getState())
+				return
+			}
+
+			// Authentication failure must still allow another attempt once OnClose clears the socket.
+			require.NoError(t, original.NetConn().Close())
+			select {
+			case event := <-cm.eventChan:
+				require.Equal(t, WebSocketDisconnect, event)
+			case <-time.After(time.Second):
+				t.Fatal("connection close did not notify the manager")
+			}
+			require.Nil(t, client.getConn())
+			require.NoError(t, cm.startWebSocketConnection())
+			require.NotNil(t, client.getConn())
+			require.NotSame(t, original, client.getConn())
+		})
+	}
+}
+
 // TestConnectionManager_StartWithInvalidConfig tests starting with invalid configuration
 func TestConnectionManager_StartWithInvalidConfig(t *testing.T) {
 	agent := createTestAgent(t)
@@ -360,7 +424,7 @@ func TestConnectionManager_StartWithInvalidConfig(t *testing.T) {
 
 	// Test starting when already started
 	cm.eventChan = make(chan ConnectionEvent, 5)
-	err := cm.Start(serverOptions)
+	err := cm.Start(t.Context(), serverOptions)
 	assert.Error(t, err, "Should error when starting already started connection manager")
 }
 
@@ -371,7 +435,7 @@ func TestConnectionManager_StartRejectsInvalidCACertFile(t *testing.T) {
 	t.Setenv("BESZEL_AGENT_TOKEN", "test-token")
 	t.Setenv("BESZEL_AGENT_CA_CERT_FILE", t.TempDir())
 
-	err := cm.Start(ServerOptions{})
+	err := cm.Start(t.Context(), ServerOptions{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "read CA_CERT_FILE")
 	assert.Nil(t, cm.eventChan)

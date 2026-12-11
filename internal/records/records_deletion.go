@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // Delete old records
@@ -20,6 +20,10 @@ func (rm *RecordManager) DeleteOldRecords() {
 		err = deleteOldContainerRecords(txApp)
 		if err != nil {
 			slog.Error("Error deleting old container records", "err", err)
+		}
+		err = deleteOldProxmoxGuestRecords(txApp)
+		if err != nil {
+			slog.Error("Error deleting old proxmox guest records", "err", err)
 		}
 		err = deleteOldSystemdServiceRecords(txApp)
 		if err != nil {
@@ -59,7 +63,7 @@ func deleteOldAlertsHistory(app core.App, countToKeep, countBeforeDeletion int) 
 // Deletes system_stats records older than what is displayed in the UI
 func deleteOldSystemStats(app core.App) error {
 	// Collections to process
-	collections := [3]string{"system_stats", "container_stats", "network_monitor_stats"}
+	collections := [4]string{"system_stats", "container_stats", "network_monitor_stats", "pve_stats"}
 
 	// Record types and their retention periods
 	type RecordDeletionData struct {
@@ -116,6 +120,17 @@ func deleteOldContainerRecords(app core.App) error {
 		return fmt.Errorf("failed to delete old container records: %v", err)
 	}
 
+	return nil
+}
+
+// Deletes pve_guests records that haven't been updated in the last 10 minutes,
+// which covers agents that stopped reporting Proxmox data entirely.
+func deleteOldProxmoxGuestRecords(app core.App) error {
+	tenMinutesAgo := time.Now().UTC().Add(-10 * time.Minute)
+	_, err := app.DB().NewQuery("DELETE FROM pve_guests WHERE updated < {:updated}").Bind(dbx.Params{"updated": tenMinutesAgo.UnixMilli()}).Execute()
+	if err != nil {
+		return fmt.Errorf("failed to delete old pve_guests records: %v", err)
+	}
 	return nil
 }
 
