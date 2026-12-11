@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -40,18 +41,26 @@ type packageUpdatesResult struct {
 	securityKnown bool
 }
 
+// packageUpdatesCache stores both the summary and details from the same check.
+type packageUpdatesCache struct {
+	Counts []uint16              `json:"counts"`
+	Data   system.PackageUpdates `json:"data"`
+}
+
 type packageUpdatesCheck func(ctx context.Context) (packageUpdatesResult, error)
 
 // packageUpdatesManager periodically checks the host package manager for pending
 // updates in the background and caches the result, so checks never delay metrics.
 type packageUpdatesManager struct {
 	sync.Mutex
-	name      string
-	check     packageUpdatesCheck
-	interval  time.Duration
-	result    packageUpdatesResult
-	checkedAt time.Time
-	running   bool
+	name           string
+	check          packageUpdatesCheck
+	interval       time.Duration
+	result         packageUpdatesResult
+	checkedAt      time.Time
+	running        bool
+	cachePath      string
+	refreshOnStart bool
 }
 
 // newPackageUpdatesManager returns nil if disabled or no supported package manager
@@ -71,7 +80,32 @@ func newPackageUpdatesManager(dataDir string) *packageUpdatesManager {
 		return nil
 	}
 	slog.Debug("Package updates", "manager", name, "interval", interval)
-	return &packageUpdatesManager{name: name, check: check, interval: interval}
+	return newPackageUpdatesManagerWithCheck(dataDir, name, check, interval)
+}
+
+func newPackageUpdatesManagerWithCheck(dataDir, name string, check packageUpdatesCheck, interval time.Duration) *packageUpdatesManager {
+	pm := &packageUpdatesManager{name: name, check: check, interval: interval}
+	if dataDir == "" {
+		return pm
+	}
+	pm.cachePath = filepath.Join(dataDir, "package-updates.json")
+	data, err := os.ReadFile(pm.cachePath)
+	if err == nil {
+		var cached packageUpdatesCache
+		if err := json.Unmarshal(data, &cached); err != nil {
+			slog.Debug("Could not decode package updates cache", "err", err)
+		} else if cached.Data.Manager == name && cached.Data.CheckedAt > 0 && len(cached.Counts) > 0 {
+			pm.result = packageUpdatesResult{
+				counts: cached.Counts, packages: cached.Data.Packages, securityKnown: cached.Data.SecurityKnown,
+			}
+			pm.checkedAt = time.Unix(cached.Data.CheckedAt, 0)
+			// Restored data is only a placeholder; still check right away.
+			pm.refreshOnStart = true
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		slog.Debug("Could not read package updates cache", "err", err)
+	}
+	return pm
 }
 
 // packageUpdatesInterval reads PACKAGE_UPDATES_INTERVAL as a Go duration such as
@@ -99,8 +133,9 @@ func packageUpdatesInterval() (interval time.Duration, enabled bool) {
 func (pm *packageUpdatesManager) get(now time.Time) []uint16 {
 	pm.Lock()
 	defer pm.Unlock()
-	if !pm.running && (pm.checkedAt.IsZero() || now.Sub(pm.checkedAt) >= pm.interval) {
+	if !pm.running && (pm.refreshOnStart || pm.checkedAt.IsZero() || now.Sub(pm.checkedAt) >= pm.interval) {
 		pm.running = true
+		pm.refreshOnStart = false
 		go pm.refresh()
 	}
 	return pm.result.counts
@@ -125,15 +160,46 @@ func (pm *packageUpdatesManager) refresh() {
 	ctx, cancel := context.WithTimeout(context.Background(), packageUpdatesTimeout)
 	defer cancel()
 	result, err := pm.check(ctx)
+	checkedAt := time.Now()
 	if err != nil {
 		slog.Debug("Package updates check failed", "err", err)
 		result = packageUpdatesResult{}
+		if pm.cachePath != "" {
+			if err := os.Remove(pm.cachePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				slog.Debug("Could not clear package updates cache", "err", err)
+			}
+		}
+	} else if pm.cachePath != "" {
+		if err := pm.saveCache(result, checkedAt); err != nil {
+			slog.Debug("Could not save package updates cache", "err", err)
+		}
 	}
 	pm.Lock()
 	pm.result = result
-	pm.checkedAt = time.Now()
+	pm.checkedAt = checkedAt
 	pm.running = false
 	pm.Unlock()
+}
+
+// saveCache replaces the last result atomically so a shutdown during a check
+// cannot leave a partially written file for the next agent.
+func (pm *packageUpdatesManager) saveCache(result packageUpdatesResult, checkedAt time.Time) error {
+	file, err := os.CreateTemp(filepath.Dir(pm.cachePath), ".package-updates-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	cache := packageUpdatesCache{
+		Counts: result.counts,
+		Data: system.PackageUpdates{
+			Manager: pm.name, CheckedAt: checkedAt.Unix(), SecurityKnown: result.securityKnown, Packages: result.packages,
+		},
+	}
+	encodeErr := json.NewEncoder(file).Encode(cache)
+	if err := errors.Join(encodeErr, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), pm.cachePath)
 }
 
 func runningInContainer() bool {

@@ -581,6 +581,68 @@ func TestPackageUpdatesManagerCaching(t *testing.T) {
 	assert.False(t, pm.list().SecurityKnown)
 }
 
+func TestPackageUpdatesManagerRestoresAfterRestart(t *testing.T) {
+	dataDir := t.TempDir()
+	packages := []system.PackageUpdate{{Name: "libc6", Current: "1", Available: "2", Security: true}}
+	counts := []uint16{1, 1}
+	manager := newPackageUpdatesManagerWithCheck(dataDir, "apt", func(context.Context) (packageUpdatesResult, error) {
+		return packageUpdatesResult{counts: counts, packages: packages, securityKnown: true}, nil
+	}, time.Hour)
+	manager.refresh()
+	previous := manager.list()
+	require.NotZero(t, previous.CheckedAt)
+
+	started, unblock := make(chan struct{}), make(chan struct{})
+	restarted := newPackageUpdatesManagerWithCheck(dataDir, "apt", func(ctx context.Context) (packageUpdatesResult, error) {
+		close(started)
+		select {
+		case <-unblock:
+			return packageUpdatesResult{counts: []uint16{0}}, nil
+		case <-ctx.Done():
+			return packageUpdatesResult{}, ctx.Err()
+		}
+	}, time.Hour)
+
+	assert.Equal(t, previous, restarted.list())
+	assert.Equal(t, counts, restarted.get(time.Now()))
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Error("restart did not schedule an immediate check")
+	}
+	close(unblock)
+	require.Eventually(t, func() bool {
+		restarted.Lock()
+		defer restarted.Unlock()
+		return !restarted.running
+	}, time.Second, time.Millisecond)
+	assert.Equal(t, []uint16{0}, restarted.get(time.Now()))
+	assert.Empty(t, restarted.list().Packages)
+
+	noCheck := func(context.Context) (packageUpdatesResult, error) {
+		return packageUpdatesResult{}, errors.New("unexpected check")
+	}
+	restartedAgain := newPackageUpdatesManagerWithCheck(dataDir, "apt", noCheck, time.Hour)
+	assert.Equal(t, []uint16{0}, restartedAgain.result.counts)
+	assert.Equal(t, restarted.list(), restartedAgain.list())
+
+	differentManager := newPackageUpdatesManagerWithCheck(dataDir, "apk", noCheck, time.Hour)
+	assert.Equal(t, system.PackageUpdates{Manager: "apk"}, differentManager.list())
+	assert.Empty(t, differentManager.result.counts)
+
+	require.NoError(t, os.WriteFile(restarted.cachePath, []byte("{"), 0o600))
+	corruptCache := newPackageUpdatesManagerWithCheck(dataDir, "apt", noCheck, time.Hour)
+	assert.Equal(t, system.PackageUpdates{Manager: "apt"}, corruptCache.list())
+	assert.Empty(t, corruptCache.result.counts)
+
+	// A failed check keeps the existing in-memory policy and must not leave an
+	// old successful result that could appear again at the next restart.
+	manager.refresh()
+	restartedAgain.refresh()
+	require.NoFileExists(t, restartedAgain.cachePath)
+	assert.Empty(t, restartedAgain.result.counts)
+}
+
 func TestGetPackageUpdatesHandler(t *testing.T) {
 	var sent any
 	hctx := &HandlerContext{

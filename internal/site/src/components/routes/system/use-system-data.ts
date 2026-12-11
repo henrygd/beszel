@@ -39,6 +39,7 @@ import {
 	makePveData,
 	makePvePoint,
 } from "./chart-data"
+import { getGpuChartData } from "./gpu-chart-data"
 
 export type SystemData = ReturnType<typeof useSystemData>
 
@@ -374,29 +375,11 @@ export function useSystemData(id: string) {
 	const isLongerChart = !["1m", "1h"].includes(chartTime)
 	const showMax = maxValues && isLongerChart
 	const dataEmpty = !chartLoading && chartData.systemStats?.length === 0
-	const lastGpus = systemStats.at(-1)?.stats?.g
 	const isPodman = details?.podman ?? system.info?.p ?? false
-
-	let hasGpuData = false
-	let hasGpuEnginesData = false
-	let hasGpuPowerData = false
-
-	if (lastGpus) {
-		hasGpuData = Object.keys(lastGpus).length > 0
-		for (let i = 0; i < systemStats.length && (!hasGpuEnginesData || !hasGpuPowerData); i++) {
-			const gpus = systemStats[i].stats?.g
-			if (!gpus) continue
-			for (const id in gpus) {
-				if (!hasGpuEnginesData && gpus[id].e !== undefined) {
-					hasGpuEnginesData = true
-				}
-				if (!hasGpuPowerData && (gpus[id].p !== undefined || gpus[id].pp !== undefined)) {
-					hasGpuPowerData = true
-				}
-				if (hasGpuEnginesData && hasGpuPowerData) break
-			}
-		}
-	}
+	const { lastGpus, hasGpuData, hasGpuEnginesData, hasGpuPowerData } = useMemo(
+		() => getGpuChartData(systemStats),
+		[systemStats]
+	)
 
 	return {
 		system,
