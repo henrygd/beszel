@@ -64,8 +64,6 @@ jobs:
           set -euo pipefail
           {
             echo "image=ghcr.io/${REPOSITORY,,}"
-            echo "owner=${REPOSITORY%%/*}"
-            echo "repo=${REPOSITORY#*/}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
@@ -97,9 +95,6 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platforms }}
-          build-args: |
-            UPDATE_OWNER=${{ steps.names.outputs.owner }}
-            UPDATE_REPO=${{ steps.names.outputs.repo }}
           push: true
           provenance: mode=max
           sbom: true

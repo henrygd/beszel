@@ -12,12 +12,11 @@ RUN apk add --no-cache ca-certificates && update-ca-certificates
 
 # Build
 ARG TARGETOS TARGETARCH TARGETVARIANT
-# Repository `update` installs releases from (set by CI; empty: update refused)
-ARG UPDATE_OWNER UPDATE_REPO
+# Containers are updated by pulling a new image: no self-update in images.
 RUN if [ "$TARGETARCH" = "arm" ] && [ -n "$TARGETVARIANT" ]; then \
     export GOARM="${TARGETVARIANT#v}"; \
   fi; \
-  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-w -s -X github.com/henrygd/beszel/agent.UpdateOwner=${UPDATE_OWNER} -X github.com/henrygd/beszel/agent.UpdateRepo=${UPDATE_REPO}" -o /infrarr-agent ./internal/cmd/agent
+  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags no_self_update -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
 
 RUN rm -rf /tmp/*
 

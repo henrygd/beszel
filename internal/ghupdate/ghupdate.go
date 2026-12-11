@@ -95,7 +95,7 @@ type updater struct {
 
 // ErrSelfUpdateDisabled is returned by Update when the binary was built with
 // the no_self_update build tag.
-var ErrSelfUpdateDisabled = errors.New("self-update is disabled in this build; use your package manager to update")
+var ErrSelfUpdateDisabled = errors.New("self-update is disabled in this build; update it the way it was installed (pull a new container image, or use your package manager)")
 
 func Update(config Config) (updated bool, err error) {
 	if SelfUpdateDisabled {
@@ -115,6 +115,18 @@ func (p *updater) update() (updated bool, err error) {
 	currentVersion, err := semver.ParseTolerant(p.config.CurrentVersion)
 	if err != nil {
 		return false, fmt.Errorf("invalid current version %q: %w", p.config.CurrentVersion, err)
+	}
+
+	// Check where the executable lives before anything is downloaded: root
+	// replaces it, so nobody else may be able to write it or its directory.
+	oldExec := p.config.ExecutablePath
+	if oldExec == "" {
+		if oldExec, err = os.Executable(); err != nil {
+			return false, err
+		}
+	}
+	if oldExec, err = checkExecutableLocation(oldExec); err != nil {
+		return false, err
 	}
 
 	ColorPrint(ColorYellow, "Fetching release information...")
@@ -164,13 +176,6 @@ func (p *updater) update() (updated bool, err error) {
 	downloadPrefix := releaseDownloadPrefix(p.config.DownloadBaseURL, p.config.Owner, p.config.Repo)
 	if !assetURLAllowed(asset.DownloadUrl, downloadPrefix) {
 		return false, fmt.Errorf("refusing to download %q: it is not a release asset of %s/%s", asset.DownloadUrl, p.config.Owner, p.config.Repo)
-	}
-
-	oldExec := p.config.ExecutablePath
-	if oldExec == "" {
-		if oldExec, err = os.Executable(); err != nil {
-			return false, err
-		}
 	}
 
 	releaseDir, err := newStagingDir(filepath.Dir(oldExec))
@@ -340,22 +345,14 @@ func downloadFile(
 }
 
 // newStagingDir creates the private (0700) directory a release is downloaded
-// and unpacked in before it replaces the executable. It is made next to the
-// executable, so the final rename stays on one filesystem, unless other users
-// may write to that directory: they could then rename the staging directory
-// away and substitute their own. The fallback is a new directory in the
-// system temp directory, which is sticky. Never a data directory the service
-// user can write to.
+// and unpacked in, next to the executable so the final rename stays on one
+// filesystem. checkExecutableLocation has already made sure that only the
+// owner may write in exeDir. Never a data directory the service user can
+// write to.
 func newStagingDir(exeDir string) (string, error) {
-	dir := ""
-	if info, err := os.Stat(exeDir); err == nil && info.IsDir() && info.Mode().Perm()&0o022 == 0 {
-		dir, _ = os.MkdirTemp(exeDir, ".update-")
-	}
-	if dir == "" {
-		var err error
-		if dir, err = os.MkdirTemp("", ".update-"); err != nil {
-			return "", err
-		}
+	dir, err := os.MkdirTemp(exeDir, ".update-")
+	if err != nil {
+		return "", err
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		os.RemoveAll(dir)

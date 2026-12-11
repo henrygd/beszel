@@ -138,7 +138,20 @@ func TestUpdateRefusesWithoutBuildRepo(t *testing.T) {
 	assert.Empty(t, f.paths(), "no request may be made without a build repository")
 }
 
+func TestUpdateDisabledInNoSelfUpdateBuilds(t *testing.T) {
+	if !ghupdate.SelfUpdateDisabled {
+		t.Skip("run with -tags no_self_update")
+	}
+	owner, repo := UpdateOwner, UpdateRepo
+	t.Cleanup(func() { UpdateOwner, UpdateRepo = owner, repo })
+	UpdateOwner, UpdateRepo = "o", "r"
+	assert.ErrorIs(t, Update(), ghupdate.ErrSelfUpdateDisabled)
+}
+
 func TestUpdateRefusesWithoutBuildRepoThroughUpdate(t *testing.T) {
+	if ghupdate.SelfUpdateDisabled {
+		t.Skip("self-update is disabled in this build")
+	}
 	// The public entry point reads the build variables; clear them for this test.
 	owner, repo := UpdateOwner, UpdateRepo
 	t.Cleanup(func() { UpdateOwner, UpdateRepo = owner, repo })

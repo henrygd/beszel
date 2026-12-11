@@ -49,6 +49,7 @@ jobs:
         run: |
           go test -tags testing ./...
           go test -tags 'testing no_self_update' ./internal/ghupdate/
+          go test -tags 'testing no_self_update' -run TestUpdateDisabledInNoSelfUpdateBuilds ./agent/
 
   vulncheck:
     name: govulncheck

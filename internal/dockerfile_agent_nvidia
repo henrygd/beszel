@@ -10,9 +10,8 @@ COPY . ./
 
 # Build
 ARG TARGETOS TARGETARCH
-# Repository `update` installs releases from (set by CI; empty: update refused)
-ARG UPDATE_OWNER UPDATE_REPO
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags glibc -ldflags "-w -s -X github.com/henrygd/beszel/agent.UpdateOwner=${UPDATE_OWNER} -X github.com/henrygd/beszel/agent.UpdateRepo=${UPDATE_REPO}" -o /infrarr-agent ./internal/cmd/agent
+# Containers are updated by pulling a new image: no self-update in images.
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags glibc,no_self_update -ldflags "-w -s" -o /infrarr-agent ./internal/cmd/agent
 
 # --------------------------
 # Smartmontools builder stage

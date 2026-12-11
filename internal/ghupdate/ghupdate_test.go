@@ -94,7 +94,7 @@ func TestUpdateRequiresRepositoryAndVersion(t *testing.T) {
 }
 
 func TestNewStagingDir(t *testing.T) {
-	t.Run("next to the executable when only its owner may write there", func(t *testing.T) {
+	t.Run("private directory next to the executable", func(t *testing.T) {
 		exeDir := t.TempDir()
 		if err := os.Chmod(exeDir, 0o755); err != nil {
 			t.Fatal(err)
@@ -106,25 +106,6 @@ func TestNewStagingDir(t *testing.T) {
 		defer os.RemoveAll(dir)
 		if filepath.Dir(dir) != exeDir {
 			t.Errorf("staging dir %q is not in %q", dir, exeDir)
-		}
-		assertMode0700(t, dir)
-	})
-
-	t.Run("in the temp dir when others may write next to the executable", func(t *testing.T) {
-		exeDir := t.TempDir()
-		if err := os.Chmod(exeDir, 0o775); err != nil {
-			t.Fatal(err)
-		}
-		dir, err := newStagingDir(exeDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer os.RemoveAll(dir)
-		if filepath.Dir(dir) == exeDir {
-			t.Errorf("staging dir %q must not be in the group-writable %q", dir, exeDir)
-		}
-		if filepath.Dir(dir) != filepath.Clean(os.TempDir()) {
-			t.Errorf("staging dir %q is not in the temp dir", dir)
 		}
 		assertMode0700(t, dir)
 	})

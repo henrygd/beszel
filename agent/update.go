@@ -107,6 +107,11 @@ func selfUpdate(opts updateOptions) (bool, error) {
 // Update checks the build repository for a newer release of the agent,
 // applies it, fixes SELinux context if needed, and restarts the service.
 func Update() error {
+	// Builds without self-update (container images, package managers) say so
+	// first, whatever their build repository.
+	if ghupdate.SelfUpdateDisabled {
+		return ghupdate.ErrSelfUpdateDisabled
+	}
 	if UpdateOwner == "" || UpdateRepo == "" {
 		return errNoBuildRepository(UpdateOwner, UpdateRepo)
 	}
