@@ -177,8 +177,7 @@ func (a *Agent) handleSSHRequest(w io.Writer, req *common.HubRequest[cbor.RawMes
 	// responder that writes AgentResponse to stdout
 	// Uses legacy typed fields for backward compatibility with <= 0.17
 	sshResponder := func(data any, requestID *uint32) error {
-		response := newAgentResponse(data, requestID)
-		return cbor.NewEncoder(w).Encode(response)
+		return encodeSSHResponse(w, data, requestID)
 	}
 
 	ctx := &HandlerContext{
@@ -191,11 +190,21 @@ func (a *Agent) handleSSHRequest(w io.Writer, req *common.HubRequest[cbor.RawMes
 
 	if handler, ok := a.handlerRegistry.GetHandler(req.Action); ok {
 		if err := handler.Handle(ctx); err != nil {
-			return cbor.NewEncoder(w).Encode(common.AgentResponse{Error: err.Error()})
+			return encodeSSHError(w, err)
 		}
 		return nil
 	}
-	return cbor.NewEncoder(w).Encode(common.AgentResponse{Error: fmt.Sprintf("unknown action: %d", req.Action)})
+	return encodeSSHError(w, fmt.Errorf("unknown action: %d", req.Action))
+}
+
+// encodeSSHResponse writes one answer to an SSH request.
+func encodeSSHResponse(w io.Writer, data any, requestID *uint32) error {
+	return cbor.NewEncoder(w).Encode(newAgentResponse(data, requestID))
+}
+
+// encodeSSHError writes the error answer to an SSH request.
+func encodeSSHError(w io.Writer, err error) error {
+	return cbor.NewEncoder(w).Encode(common.AgentResponse{Error: err.Error()})
 }
 
 // handleLegacyStats serves the legacy one-shot stats payload for older hubs
