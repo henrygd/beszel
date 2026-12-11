@@ -82,9 +82,17 @@ mount is read-only):
       - /etc/cron.monthly:/hostfs/etc/cron.monthly:ro
       - /var/spool/cron:/hostfs/var/spool/cron:ro   # user crontabs
       # - /etc/crontabs:/hostfs/etc/crontabs:ro     # user crontabs on Alpine
+      # distribution marker, for the run-parts name rule (see Cron jobs):
+      - /etc/debian_version:/hostfs/etc/debian_version:ro   # Debian, Ubuntu
+      # - /etc/alpine-release:/hostfs/etc/alpine-release:ro # Alpine
     environment:
       HOST_ROOT: /hostfs
 ```
+
+Without a distribution marker under `HOST_ROOT`, the agent applies the
+run-parts name rule of Fedora and RHEL to the scripts of `/etc/cron.daily` and
+the others: a script whose name has a dot (such as `tool.sh`) is then shown as
+active, although Debian's `run-parts` skips it.
 
 The images run the agent as root inside the container, so it can read the
 mounted user crontabs; mounting `/var/spool/cron` therefore shows every user's
@@ -328,7 +336,9 @@ the environment lines of these sources, in this order:
      `.rpmsave`, `.rpmorig`, `.rpmnew`, `.swp` or `,v`.
 
    A symbolic link's execute bits are not looked at: only its name can mark it
-   disabled.
+   disabled. Without either marker file (for an agent in a container, when it
+   is not mounted), the second rule applies, so names with dots count as
+   active.
 
 A line starting with `#` that reads as a job is listed as disabled; other
 comments and blank lines are skipped, and so is the commented example of the
@@ -336,10 +346,12 @@ stock `/etc/crontab` (`# *  *  *  *  * user-name command to be executed`). A
 source that exists but cannot be read is listed as unreadable; a missing one is
 not listed. **No symbolic link is followed**: a source, a directory above it, or
 a crontab file in a cron directory that is a symbolic link is listed as
-unreadable, even if it points to a readable crontab. One exception: a source
-directory that is a link to another of these source directories that is read
-(Alpine links `/var/spool/cron/crontabs` to `/etc/crontabs`) is not listed, as
-its target is listed on its own; the link is read, never followed. Other
+unreadable, even if it points to a readable crontab. One exception: a user
+crontab directory (`/var/spool/cron/crontabs`, `/var/spool/cron`,
+`/etc/crontabs`) that is a link to another of these three that is read (Alpine
+links `/var/spool/cron/crontabs` to `/etc/crontabs`) is not listed, as its
+target is listed on its own; the link is read, never followed. `/etc/cron.d` or
+a run-parts directory that is a link is always listed as unreadable. Other
 special files (directories, FIFOs, sockets) inside the cron directories are
 skipped.
 
@@ -354,7 +366,8 @@ command, and the command is sent as written. Keep secrets in files or in
 environment lines with such a name, or set `SKIP_CRON=true`.
 
 The answer is bounded: 300 entries, 100 from any one file or script directory
-(so one crontab cannot hide the later sources), 500 characters per command, 100
+(so one crontab cannot hide the later sources; scripts beyond these 100 are not
+counted in the 256 files), 500 characters per command, 100
 per schedule, 64 per user, 200 per source path, 64 unreadable sources, 256 files
 and 1 MiB read per file, 4096 names per directory, and about 192 KiB in all
 (the reading stops there). When a limit cuts something, the

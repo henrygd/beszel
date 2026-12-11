@@ -207,8 +207,6 @@ func readCronJobsWith(walk func(cronWalk)) common.CronAnswer {
 		answer.Entries = append(answer.Entries, entry)
 		return true
 	}
-	// perSource counts the entries of the current file or run-parts directory.
-	perSource := map[string]int{}
 	seenUnreadable := map[string]bool{}
 
 	walk(cronWalk{
@@ -246,11 +244,6 @@ func readCronJobsWith(walk func(cronWalk)) common.CronAnswer {
 		},
 		runParts: func(string) bool { return true },
 		script: func(s cronScript) bool {
-			if perSource[s.dir] == cronMaxPerFile {
-				answer.Truncated = true
-				return true
-			}
-			perSource[s.dir]++
 			return add(common.CronEntry{
 				Source:   s.dir,
 				User:     "root",

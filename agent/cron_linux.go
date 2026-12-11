@@ -266,17 +266,28 @@ func walkCronSources(root string, w cronWalk) {
 		return
 	}
 
-	// A source directory that is a symbolic link to another fixed source
-	// directory that is read (Alpine links /var/spool/cron/crontabs to
-	// /etc/crontabs) is skipped silently: that source is listed on its own.
-	sourceDirs := []string{"/etc/cron.d", "/var/spool/cron/crontabs", "/var/spool/cron", "/etc/crontabs",
-		"/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly", "/etc/cron.monthly"}
+	// A user crontab directory that is a symbolic link to another user
+	// crontab directory that is read (Alpine links /var/spool/cron/crontabs
+	// to /etc/crontabs) is skipped silently: that source is listed on its
+	// own. Any other symlinked source directory is unreadable.
+	userDirs := []string{"/var/spool/cron/crontabs", "/var/spool/cron", "/etc/crontabs"}
+	isUserDir := func(dir string) bool {
+		for _, d := range userDirs {
+			if d == dir {
+				return true
+			}
+		}
+		return false
+	}
 	linksToReadSource := func(dir string) bool {
+		if !isUserDir(dir) {
+			return false
+		}
 		target, ok := r.linkTarget(strings.TrimPrefix(dir, "/"))
 		if !ok || target == dir {
 			return false
 		}
-		for _, other := range sourceDirs {
+		for _, other := range userDirs {
 			if other == target {
 				fd, err := r.open(strings.TrimPrefix(other, "/"), unix.O_RDONLY|unix.O_DIRECTORY)
 				if err != nil {
@@ -405,6 +416,7 @@ func walkCronSources(root string, w cronWalk) {
 			if !w.runParts(dir.path) {
 				return false
 			}
+			listed := 0
 			for _, name := range names {
 				if strings.HasPrefix(name, ".") {
 					continue
@@ -426,6 +438,13 @@ func walkCronSources(root string, w cronWalk) {
 				if mode&unix.S_IFMT != unix.S_IFREG && !isLink {
 					continue
 				}
+				// Scripts beyond the per-directory cap are not listed, and
+				// so do not use the file budget of later sources.
+				if listed == cronMaxPerFile {
+					w.cut()
+					return true
+				}
+				listed++
 				if !countFile() {
 					return false
 				}

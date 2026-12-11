@@ -763,6 +763,34 @@ func TestCronRunPartsSymlinks(t *testing.T) {
 	})
 }
 
+func TestCronSourceLinksOutsideUserDirsAreUnreadable(t *testing.T) {
+	bothResolvers(t, func(t *testing.T) {
+		root := t.TempDir()
+		writeCronFile(t, root, "etc/cron.daily/job", "")
+		require.NoError(t, os.Symlink("/etc/cron.daily", filepath.Join(root, "etc/cron.weekly")))
+		require.NoError(t, os.Symlink("cron.daily", filepath.Join(root, "etc/cron.monthly")))
+		writeCronFile(t, root, "etc/crontabs/root", "@daily /bin/true\n")
+		require.NoError(t, os.Symlink("/etc/crontabs", filepath.Join(root, "etc/cron.d")))
+		answer := readCronJobsQuickly(t, root)
+		assert.Equal(t, []string{"/etc/cron.d", "/etc/cron.weekly", "/etc/cron.monthly"}, answer.Unreadable)
+		require.Len(t, answer.Entries, 2)
+		assert.Equal(t, "/etc/crontabs/root", answer.Entries[0].Source)
+		assert.Equal(t, "/etc/cron.daily/job", answer.Entries[1].Command)
+	})
+}
+
+func TestCronScriptsBeyondDirectoryCapUseNoFileBudget(t *testing.T) {
+	root := t.TempDir()
+	for i := range 300 {
+		writeCronFile(t, root, fmt.Sprintf("etc/cron.daily/s%04d", i), "")
+	}
+	writeCronFile(t, root, "etc/cron.weekly/weekly-job", "")
+	answer := readCronJobsQuickly(t, root)
+	assert.True(t, answer.Truncated)
+	require.Len(t, answer.Entries, cronMaxPerFile+1)
+	assert.Equal(t, "/etc/cron.weekly/weekly-job", answer.Entries[cronMaxPerFile].Command)
+}
+
 func TestCronAlpineLayout(t *testing.T) {
 	bothResolvers(t, func(t *testing.T) {
 		for _, target := range []string{"/etc/crontabs", "../../../etc/crontabs", "/etc/./crontabs/"} {
