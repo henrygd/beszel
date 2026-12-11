@@ -275,6 +275,25 @@ func TestContainerHealthAlertIncludesLogExcerpt(t *testing.T) {
 	})
 }
 
+func TestContainerHealthAlertOmitsLogsWhenContainerDetailsDisabled(t *testing.T) {
+	t.Setenv("CONTAINER_DETAILS", "false")
+	fixture := newContainerAlertTestFixture(t, 1)
+	defer fixture.cleanup()
+
+	fetchLogs := func(containerID string) (string, error) {
+		t.Error("logs should not be fetched when CONTAINER_DETAILS=false")
+		return "ERROR secret detail", nil
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		fixture.submit(t, []*container.Stats{unhealthyContainer("api")}, fetchLogs)
+
+		fixture.assertTriggered(t, true, "Alert should still be triggered")
+		require.Equal(t, 1, fixture.hub.TestMailer.TotalSend())
+		assert.NotContains(t, fixture.hub.TestMailer.LastMessage().Text, "secret detail")
+	})
+}
+
 func TestContainerHealthAlertSkipsLogsOnFetchError(t *testing.T) {
 	fixture := newContainerAlertTestFixture(t, 1)
 	defer fixture.cleanup()
