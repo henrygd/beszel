@@ -6,6 +6,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -272,8 +273,8 @@ func (a *Agent) gatherStats(options common.DataRequestOptions) *system.CombinedD
 // healthRefreshInterval while the SSH server listens and removes it on exit.
 // It returns an error if the server cannot listen or stops on its own.
 func (a *Agent) Start(ctx context.Context, serverOptions ServerOptions) error {
-	if ignored := ignoredHubSettings(); len(ignored) > 0 {
-		slog.Warn("Ignoring hub settings: this agent only serves SSH", "settings", strings.Join(ignored, ","))
+	if ignored := ignoredSettings(); len(ignored) > 0 {
+		slog.Warn("Ignoring settings: this agent has no hub client and always serves SSH", "settings", strings.Join(ignored, ","))
 	}
 
 	sigCtx, stopSignals := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
@@ -297,7 +298,12 @@ func (a *Agent) Start(ctx context.Context, serverOptions ServerOptions) error {
 			_ = health.Update()
 		case err := <-served:
 			a.cleanupSensorShadow()
-			_ = health.CleanUp()
+			cleanupErr := health.CleanUp()
+			// StopServer closes the listener, then the server: Serve reports
+			// either, and both mean a deliberate stop.
+			if errors.Is(err, ssh.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
+				return cleanupErr
+			}
 			return fmt.Errorf("SSH server stopped: %w", err)
 		case <-sigCtx.Done():
 			slog.Info("Shutting down", "cause", context.Cause(sigCtx))
@@ -309,11 +315,12 @@ func (a *Agent) Start(ctx context.Context, serverOptions ServerOptions) error {
 	}
 }
 
-// ignoredHubSettings lists the hub client settings that are set. The agent has
-// no hub client, so they have no effect.
-func ignoredHubSettings() []string {
+// ignoredSettings lists the set settings that have no effect: the hub client
+// settings, since the agent has no hub client, and DISABLE_SSH, since SSH is
+// the only way the agent is reached.
+func ignoredSettings() []string {
 	var set []string
-	for _, name := range []string{"HUB_URL", "TOKEN"} {
+	for _, name := range []string{"HUB_URL", "TOKEN", "DISABLE_SSH"} {
 		if value, _ := utils.GetEnv(name); value != "" {
 			set = append(set, name)
 		}

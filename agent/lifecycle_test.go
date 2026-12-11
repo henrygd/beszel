@@ -12,7 +12,7 @@ import (
 )
 
 func TestAgentCancellationReleasesListener(t *testing.T) {
-	t.Setenv("BESZEL_AGENT_HUB_URL", "")
+	useTempHealthFile(t)
 	opts := createTestServerOptions(t)
 	for range 2 {
 		a := createTestAgent(t)
