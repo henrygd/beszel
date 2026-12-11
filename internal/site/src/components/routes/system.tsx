@@ -9,6 +9,7 @@ import { useSystemData } from "./system/use-system-data"
 import { CpuChart, ContainerCpuChart } from "./system/charts/cpu-charts"
 import { MemoryChart, ContainerMemoryChart, SwapChart } from "./system/charts/memory-charts"
 import { RootDiskCharts, ExtraFsCharts } from "./system/charts/disk-charts"
+import { RaidArrays } from "./system/raid-arrays"
 import { ZfsCharts } from "./system/charts/storage-pool-charts"
 import { BandwidthChart, ContainerNetworkChart } from "./system/charts/network-charts"
 import { TemperatureChart, FanChart, BatteryChart } from "./system/charts/sensor-charts"
@@ -128,6 +129,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 							memoryConfig={containerChartConfigs.memory}
 						/>
 					)}
+
+					<RaidArrays systemId={system.id} />
 
 					<RootDiskCharts systemData={systemData} />
 
@@ -277,6 +280,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 					{mountedTabs.has("disk") && (
 						<>
 							<div className="grid xl:grid-cols-2 gap-4">
+								<RaidArrays systemId={system.id} />
 								<RootDiskCharts systemData={systemData} />
 							</div>
 							<ExtraFsCharts systemData={systemData} />
