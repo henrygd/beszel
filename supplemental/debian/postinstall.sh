@@ -24,27 +24,14 @@ if ! getent passwd "$SERVICE_USER" >/dev/null; then
 		--gecos "System user for $SERVICE"
 fi
 
-# Enable docker (only if docker group exists)
-if getent group docker >/dev/null 2>&1; then
-	if ! getent group docker | grep -q "$SERVICE_USER"; then
-		echo "Adding $SERVICE_USER to docker group"
-		usermod -aG docker "$SERVICE_USER"
-	fi
-fi
-
-# Read S.M.A.R.T. data (only if disk group exists)
-if getent group disk >/dev/null 2>&1; then
-	if ! getent group disk | grep -q "$SERVICE_USER"; then
-		echo "Adding $SERVICE_USER to disk group"
-		usermod -aG disk "$SERVICE_USER"
-	fi
-fi
+# The docker and disk groups are root-equivalent: they are not joined here.
+# Add the user yourself for container metrics (docker) or S.M.A.R.T. (disk).
 
 # Create config file if it doesn't already exist
 if [ ! -f "$CONFIG_FILE" ]; then
 	touch "$CONFIG_FILE"
-	chmod 0600 "$CONFIG_FILE"
-	chown "$SERVICE_USER":"$SERVICE_USER" "$CONFIG_FILE"
+	chmod 0640 "$CONFIG_FILE"
+	chown root:"$SERVICE_USER" "$CONFIG_FILE"
 fi;
 
 # Only add key to config if it's not already present

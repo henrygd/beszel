@@ -13,16 +13,24 @@ Restart=on-failure
 StateDirectory=infrarr-agent
 
 # Security/sandboxing settings
+CapabilityBoundingSet=
 KeyringMode=private
 LockPersonality=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
 ProtectClock=yes
+ProtectControlGroups=yes
 ProtectHome=read-only
 ProtectHostname=yes
 ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
 ProtectSystem=strict
-PrivateTmp=yes
 RemoveIPC=yes
-RestrictSUIDSGID=true
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

@@ -5,6 +5,10 @@
 #
 # The release archive and checksums.txt are downloaded from the GitHub releases
 # of --repo, and the archive is checked against checksums.txt before install.
+#
+# Nothing given on the command line is written into a file that root executes:
+# the listen address goes into an environment file read as data, the keys into
+# a key file, and both are validated first.
 
 # Expected failures must be handled explicitly; unexpected failures abort installation.
 set -eu
@@ -14,12 +18,24 @@ AGENT_USER="$NAME"
 AGENT_DIR="/opt/$NAME"
 BIN_PATH="$AGENT_DIR/$NAME"
 DATA_DIR="/var/lib/$NAME"
+CONF_DIR="/etc/$NAME"
+ENV_FILE="$CONF_DIR/env"
+KEY_FILE="$CONF_DIR/keys"
 SYSTEMD_UNIT="/etc/systemd/system/$NAME.service"
 SYSTEMD_UPDATE_SERVICE="/etc/systemd/system/$NAME-update.service"
 SYSTEMD_UPDATE_TIMER="/etc/systemd/system/$NAME-update.timer"
 OPENRC_SCRIPT="/etc/init.d/$NAME"
 OPENRC_LOG="/var/log/$NAME.log"
 OPENRC_ERR="/var/log/$NAME.err"
+
+NL='
+'
+CR=$(printf '\r')
+LISTEN_RE='^[][A-Za-z0-9.:_/-]+$'
+REPO_RE='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+KEY_TYPES='(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)'
+# type, base64 blob, optional comment without quotes, $, backticks, %, backslashes or control characters
+KEY_RE="^$KEY_TYPES [A-Za-z0-9+/]+={0,3}( [^\"'\$\`%\\\\[:cntrl:]]*)?\$"
 
 fail() {
   echo "Error: $*" >&2
@@ -39,11 +55,16 @@ Usage: $0 --repo <owner>/<repo> [options]
 Options:
   --repo OWNER/REPO   GitHub repository to download releases from
                       (or set INFRARR_AGENT_REPO)
-  -k KEY              Public key(s) allowed to connect (required on first install)
-  -p PORT             Address or port to listen on (default: 45876)
+  -k KEY              Public key allowed to connect; repeat -k, or pass several
+                      lines, for several keys (required on first install)
+  -p PORT             Port, host:port or Unix socket path (default: 45876)
   -v, --version VER   Release to install (default: latest)
-  --auto-update       Also install a daily job that runs '$NAME update'
-  -u                  Uninstall the agent, its service, user and data
+  --docker-group      Add the service user to the docker group (container
+                      metrics). The docker group is root-equivalent.
+  --disk-group        Add the service user to the disk group (S.M.A.R.T.).
+                      The disk group is root-equivalent.
+  --auto-update       Also install a daily job that runs '$NAME update' as root
+  -u                  Uninstall the agent, its service, settings, user and data
   -h, --help          Show this help
 EOF
 }
@@ -52,17 +73,46 @@ require_value() {
   [ "$#" -ge 2 ] && [ -n "$2" ] || fail "Option $1 requires a value."
 }
 
+single_line() {
+  case "$1" in
+  *"$NL"* | *"$CR"*) return 1 ;;
+  esac
+  return 0
+}
+
+valid_listen() {
+  single_line "$1" && printf '%s\n' "$1" | grep -Eq "$LISTEN_RE"
+}
+
+valid_repo() {
+  case "$1" in
+  . | .. | ./* | ../* | */. | */..) return 1 ;;
+  esac
+  single_line "$1" && printf '%s\n' "$1" | grep -Eq "$REPO_RE"
+}
+
+valid_key_line() {
+  single_line "$1" && printf '%s\n' "$1" | grep -Eq "$KEY_RE"
+}
+
+# add_keys VALUE: validates every non-blank line of VALUE and appends it to KEYS.
+add_keys() {
+  cleaned=$(printf '%s\n' "$1" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d')
+  [ -n "$cleaned" ] || fail "The key must not be empty."
+  while IFS= read -r key_line; do
+    valid_key_line "$key_line" || fail "Not an OpenSSH public key line (type, base64, optional plain comment): $key_line"
+  done <<EOF
+$cleaned
+EOF
+  KEYS="${KEYS:+$KEYS$NL}$cleaned"
+}
+
 has_systemd() {
   command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
 }
 
 has_openrc() {
   command -v rc-service >/dev/null 2>&1 && command -v rc-update >/dev/null 2>&1
-}
-
-# Escape text for the replacement part of a sed s command whose delimiter is |.
-escape_sed_replacement() {
-  printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
 }
 
 detect_architecture() {
@@ -114,6 +164,26 @@ read_root_crontab() {
   crontab -u root -l 2>/dev/null || true
 }
 
+add_to_group() {
+  getent group "$1" >/dev/null 2>&1 || fail "The $1 group does not exist on this machine."
+  echo "Adding $AGENT_USER to the $1 group"
+  if command -v usermod >/dev/null 2>&1; then
+    usermod -aG "$1" "$AGENT_USER"
+  else
+    addgroup "$AGENT_USER" "$1"
+  fi
+}
+
+# write_root_file PATH MODE GROUP: writes stdin to PATH (owned by root:GROUP)
+# through a temporary file in the same directory, so PATH is replaced atomically.
+write_root_file() {
+  tmp=$(mktemp "$1.XXXXXX")
+  cat >"$tmp"
+  chown "root:$3" "$tmp"
+  chmod "$2" "$tmp"
+  mv -f "$tmp" "$1"
+}
+
 TEMP_DIR=""
 cleanup() {
   status=$?
@@ -151,21 +221,21 @@ if [ "$(id -u)" != "0" ]; then
 fi
 
 PORT=45876
-KEY=""
+KEYS=""
 VERSION="latest"
 REPO="${INFRARR_AGENT_REPO-}"
 AUTO_UPDATE=false
 UNINSTALL=false
-KEY_PROVIDED=false
 PORT_PROVIDED=false
+DOCKER_GROUP=false
+DISK_GROUP=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
   -k)
     require_value "$@"
     shift
-    KEY="$1"
-    KEY_PROVIDED=true
+    add_keys "$1"
     ;;
   -p)
     require_value "$@"
@@ -183,12 +253,10 @@ while [ $# -gt 0 ]; do
     shift
     REPO="$1"
     ;;
-  --auto-update)
-    AUTO_UPDATE=true
-    ;;
-  -u)
-    UNINSTALL=true
-    ;;
+  --docker-group) DOCKER_GROUP=true ;;
+  --disk-group) DISK_GROUP=true ;;
+  --auto-update) AUTO_UPDATE=true ;;
+  -u) UNINSTALL=true ;;
   -h | --help)
     usage
     exit 0
@@ -213,12 +281,12 @@ if [ "$UNINSTALL" = true ]; then
     rc-service "$NAME" stop >/dev/null 2>&1 || true
     rc-update del "$NAME" default >/dev/null 2>&1 || true
     rm -f "$OPENRC_SCRIPT" "$OPENRC_LOG" "$OPENRC_ERR"
-    if read_root_crontab | grep -q "$BIN_PATH update"; then
-      read_root_crontab | grep -v "$BIN_PATH update" | crontab -u root -
+    if read_root_crontab | grep -qF "$BIN_PATH update"; then
+      read_root_crontab | grep -vF "$BIN_PATH update" | crontab -u root -
     fi
   fi
-  echo "Removing $AGENT_DIR and $DATA_DIR..."
-  rm -rf "$AGENT_DIR" "$DATA_DIR"
+  echo "Removing $AGENT_DIR, $CONF_DIR and $DATA_DIR..."
+  rm -rf "$AGENT_DIR" "$CONF_DIR" "$DATA_DIR"
   if id -u "$AGENT_USER" >/dev/null 2>&1; then
     echo "Removing the $AGENT_USER user..."
     if command -v userdel >/dev/null 2>&1; then
@@ -231,58 +299,65 @@ if [ "$UNINSTALL" = true ]; then
   exit 0
 fi
 
-case "$REPO" in
-*/*) ;;
-*) fail "Set the repository to install from with --repo <owner>/<repo> (or INFRARR_AGENT_REPO)." ;;
+valid_repo "$REPO" || fail "Set the repository to install from with --repo <owner>/<repo> (letters, digits, '.', '_', '-')."
+case "$VERSION" in
+latest) ;;
+*) printf '%s\n' "$VERSION" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$' || fail "Invalid version: $VERSION" ;;
 esac
 
-for required_command in tar curl; do
+# The listen address: the one given, else the one already configured, else the default.
+if [ "$PORT_PROVIDED" = false ] && [ -f "$ENV_FILE" ]; then
+  CURRENT_LISTEN=$(sed -n 's/^LISTEN=//p' "$ENV_FILE" | tail -n 1)
+  [ -z "$CURRENT_LISTEN" ] || PORT="$CURRENT_LISTEN"
+fi
+valid_listen "$PORT" || fail "Invalid listen address: $PORT (letters, digits and . : _ / [ ] - only)."
+
+for required_command in tar curl sha256sum; do
   command -v "$required_command" >/dev/null 2>&1 || fail "Required command is missing: $required_command"
 done
-command -v sha256sum >/dev/null 2>&1 || fail "Required command is missing: sha256sum"
 
-if [ "$INIT" = systemd ]; then
-  SERVICE_FILE="$SYSTEMD_UNIT"
-else
-  SERVICE_FILE="$OPENRC_SCRIPT"
+if [ -z "$KEYS" ] && [ ! -s "$KEY_FILE" ]; then
+  printf "Enter the public key allowed to connect: "
+  read -r ENTERED_KEY || fail "No key received. Pass -k for a noninteractive installation."
+  add_keys "$ENTERED_KEY"
 fi
-
-if [ -z "$KEY" ]; then
-  if [ -f "$SERVICE_FILE" ]; then
-    echo "Keeping the key of the existing service configuration."
-  else
-    printf "Enter the public key allowed to connect: "
-    read -r KEY || fail "No key received. Pass -k for a noninteractive installation."
-    [ -n "$KEY" ] || fail "The key must not be empty."
-    KEY_PROVIDED=true
-  fi
-fi
-KEY=$(printf '%s' "$KEY" | tr -d '\n')
 
 echo "Configuring the $AGENT_USER user..."
 if ! id -u "$AGENT_USER" >/dev/null 2>&1; then
   if command -v useradd >/dev/null 2>&1; then
-    useradd --system --home-dir /nonexistent --shell /bin/false "$AGENT_USER"
+    useradd --system --user-group --home-dir /nonexistent --shell /bin/false "$AGENT_USER"
   else
     addgroup -S "$AGENT_USER"
     adduser -S -D -H -s /sbin/nologin -G "$AGENT_USER" "$AGENT_USER"
   fi
 fi
-# docker: container metrics through the Docker socket; disk: S.M.A.R.T. data.
-for group in docker disk; do
-  if getent group "$group" >/dev/null 2>&1; then
-    echo "Adding $AGENT_USER to the $group group"
-    if command -v usermod >/dev/null 2>&1; then
-      usermod -aG "$group" "$AGENT_USER"
-    else
-      addgroup "$AGENT_USER" "$group"
-    fi
-  fi
-done
+# Both groups are root-equivalent, so they are only joined when asked.
+[ "$DOCKER_GROUP" = false ] || add_to_group docker
+[ "$DISK_GROUP" = false ] || add_to_group disk
 
+# The binary and its directory belong to root: root runs the binary for updates.
 mkdir -p "$AGENT_DIR"
-chown "$AGENT_USER:$AGENT_USER" "$AGENT_DIR"
+chown root:root "$AGENT_DIR"
 chmod 755 "$AGENT_DIR"
+
+# Settings: root-owned, readable by the service group, never executed.
+mkdir -p "$CONF_DIR"
+chown root:root "$CONF_DIR"
+chmod 755 "$CONF_DIR"
+if [ -n "$KEYS" ]; then
+  echo "Writing $KEY_FILE..."
+  printf '%s\n' "$KEYS" | write_root_file "$KEY_FILE" 640 "$AGENT_USER"
+fi
+# Keep any other settings already in the file; replace LISTEN and KEY_FILE.
+{
+  if [ -f "$ENV_FILE" ]; then
+    grep -v -e '^LISTEN=' -e '^KEY_FILE=' "$ENV_FILE" || true
+  else
+    echo "# infrarr-agent settings, one NAME=value per line (no quotes)."
+  fi
+  printf 'LISTEN=%s\n' "$PORT"
+  printf 'KEY_FILE=%s\n' "$KEY_FILE"
+} | write_root_file "$ENV_FILE" 640 "$AGENT_USER"
 
 ARCH=$(detect_architecture)
 FILE_NAME="${NAME}_linux_${ARCH}.tar.gz"
@@ -294,7 +369,8 @@ if [ "$VERSION" = "latest" ]; then
   RELEASE_JSON=$(curl -fsS --connect-timeout 10 --max-time 30 "https://api.github.com/repos/$REPO/releases/latest") ||
     fail "Could not read the latest release of $REPO."
   TAG=$(printf '%s\n' "$RELEASE_JSON" | grep -o '"tag_name": *"[^"]*"' | head -n 1 | cut -d'"' -f4)
-  [ -n "$TAG" ] || fail "Could not find the latest release tag of $REPO."
+  printf '%s\n' "$TAG" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$' ||
+    fail "Could not find a valid latest release tag of $REPO."
 else
   TAG="v${VERSION#v}"
 fi
@@ -312,12 +388,13 @@ ACTUAL_CHECKSUM=$(sha256sum "$TEMP_DIR/$FILE_NAME")
 ACTUAL_CHECKSUM=${ACTUAL_CHECKSUM%% *}
 [ "$ACTUAL_CHECKSUM" = "$CHECKSUM" ] || fail "Checksum verification failed: $ACTUAL_CHECKSUM != $CHECKSUM"
 tar -xzf "$TEMP_DIR/$FILE_NAME" -C "$TEMP_DIR" "$NAME" || fail "Could not extract $NAME from the archive."
-[ -s "$TEMP_DIR/$NAME" ] || fail "The extracted binary is missing or empty."
+[ -f "$TEMP_DIR/$NAME" ] && [ ! -L "$TEMP_DIR/$NAME" ] && [ -s "$TEMP_DIR/$NAME" ] ||
+  fail "The extracted binary is missing, empty or not a regular file."
 
 # Stage on the destination filesystem so the replacement is an atomic rename.
 STAGED=$(mktemp "$BIN_PATH.XXXXXX")
 cp "$TEMP_DIR/$NAME" "$STAGED"
-chown "$AGENT_USER:$AGENT_USER" "$STAGED"
+chown root:root "$STAGED"
 chmod 755 "$STAGED"
 mv -f "$STAGED" "$BIN_PATH"
 set_selinux_context
@@ -325,53 +402,54 @@ rm -rf "$TEMP_DIR"
 TEMP_DIR=""
 
 if [ "$INIT" = systemd ]; then
-  if [ ! -f "$SYSTEMD_UNIT" ]; then
-    echo "Creating $SYSTEMD_UNIT..."
-    cat >"$SYSTEMD_UNIT" <<EOF
+  # Let the service (not the user) read the journal for service log lines.
+  SUPPLEMENTARY_GROUPS=""
+  if getent group systemd-journal >/dev/null 2>&1; then
+    SUPPLEMENTARY_GROUPS="SupplementaryGroups=systemd-journal"
+  fi
+
+  # The unit holds no setting given on the command line, so it is rewritten on
+  # every run. Local changes belong in a drop-in (systemctl edit $NAME).
+  echo "Writing $SYSTEMD_UNIT..."
+  write_root_file "$SYSTEMD_UNIT" 644 root <<EOF
 [Unit]
 Description=Infrarr agent
 Wants=network-online.target
 After=network-online.target
 
 [Service]
-Environment="LISTEN=$PORT"
-Environment="KEY=$KEY"
-# Environment="EXTRA_FILESYSTEMS=sdb"
+EnvironmentFile=$ENV_FILE
 ExecStart=$BIN_PATH
 User=$AGENT_USER
+$SUPPLEMENTARY_GROUPS
 Restart=on-failure
 RestartSec=5
 StateDirectory=$NAME
 
-# Security/sandboxing settings
+# Security/sandboxing settings. The agent runs without capabilities; see the
+# README for the drop-in that grants the ones S.M.A.R.T. on NVMe needs.
+CapabilityBoundingSet=
 KeyringMode=private
 LockPersonality=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
 ProtectClock=yes
+ProtectControlGroups=yes
 ProtectHome=read-only
 ProtectHostname=yes
 ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
 ProtectSystem=strict
-PrivateTmp=yes
 RemoveIPC=yes
-RestrictSUIDSGID=true
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
 EOF
-  else
-    echo "Updating $SYSTEMD_UNIT..."
-    if [ "$PORT_PROVIDED" = true ]; then
-      sed -i "s|^Environment=\"LISTEN=.*\"|Environment=\"LISTEN=$(escape_sed_replacement "$PORT")\"|" "$SYSTEMD_UNIT"
-    fi
-    if [ "$KEY_PROVIDED" = true ]; then
-      sed -i "s|^Environment=\"KEY=.*\"|Environment=\"KEY=$(escape_sed_replacement "$KEY")\"|" "$SYSTEMD_UNIT"
-    fi
-  fi
-
-  # Let the service (not the user) read the journal for service logs.
-  if getent group systemd-journal >/dev/null 2>&1 && ! grep -q '^SupplementaryGroups=' "$SYSTEMD_UNIT"; then
-    sed -i "/^User=$AGENT_USER\$/a SupplementaryGroups=systemd-journal" "$SYSTEMD_UNIT"
-  fi
 
   systemctl daemon-reload
   systemctl enable "$NAME.service" >/dev/null 2>&1
@@ -379,16 +457,15 @@ EOF
 
   if [ "$AUTO_UPDATE" = true ]; then
     echo "Enabling the daily update timer..."
-    cat >"$SYSTEMD_UPDATE_SERVICE" <<EOF
+    write_root_file "$SYSTEMD_UPDATE_SERVICE" 644 root <<EOF
 [Unit]
 Description=Update $NAME if a newer release exists
-Wants=$NAME.service
 
 [Service]
 Type=oneshot
 ExecStart=$BIN_PATH update
 EOF
-    cat >"$SYSTEMD_UPDATE_TIMER" <<EOF
+    write_root_file "$SYSTEMD_UPDATE_TIMER" 644 root <<EOF
 [Unit]
 Description=Run $NAME update daily
 
@@ -408,9 +485,10 @@ EOF
   [ "$(systemctl is-active "$NAME.service")" = "active" ] ||
     fail "The service is not running; see: systemctl status $NAME.service"
 else
-  if [ ! -f "$OPENRC_SCRIPT" ]; then
-    echo "Creating $OPENRC_SCRIPT..."
-    cat >"$OPENRC_SCRIPT" <<EOF
+  # The init script holds no setting given on the command line: it reads
+  # $ENV_FILE as data (NAME=value lines) when the service starts.
+  echo "Writing $OPENRC_SCRIPT..."
+  write_root_file "$OPENRC_SCRIPT" 755 root <<EOF
 #!/sbin/openrc-run
 
 name="$NAME"
@@ -422,35 +500,34 @@ pidfile="/run/\${RC_SVCNAME}.pid"
 output_log="$OPENRC_LOG"
 error_log="$OPENRC_ERR"
 
-export LISTEN="$PORT"
-export KEY="$KEY"
-export DATA_DIR="$DATA_DIR"
-
-start_pre() {
-    checkpath -d -m 0755 -o $AGENT_USER:$AGENT_USER "$DATA_DIR"
-    checkpath -f -m 0644 -o $AGENT_USER:$AGENT_USER "\$output_log" "\$error_log"
-}
-
 depend() {
     need net
     after firewall
 }
+
+start_pre() {
+    checkpath -d -m 0750 -o $AGENT_USER:$AGENT_USER "$DATA_DIR"
+    checkpath -f -m 0644 -o $AGENT_USER:$AGENT_USER "\$output_log" "\$error_log"
+    export DATA_DIR="$DATA_DIR"
+    # Settings are read as data, never sourced.
+    while IFS= read -r line || [ -n "\$line" ]; do
+        case "\$line" in
+        ""|"#"*) continue ;;
+        esac
+        setting_name=\${line%%=*}
+        case "\$setting_name" in
+        ""|[!A-Z]*|*[!A-Z0-9_]*) continue ;;
+        esac
+        [ "\$setting_name" != "\$line" ] || continue
+        export "\$setting_name=\${line#*=}"
+    done < "$ENV_FILE"
+}
 EOF
-    chmod 755 "$OPENRC_SCRIPT"
-    rc-update add "$NAME" default
-  else
-    echo "Updating $OPENRC_SCRIPT..."
-    if [ "$PORT_PROVIDED" = true ]; then
-      sed -i "s|^export LISTEN=.*|export LISTEN=\"$(escape_sed_replacement "$PORT")\"|" "$OPENRC_SCRIPT"
-    fi
-    if [ "$KEY_PROVIDED" = true ]; then
-      sed -i "s|^export KEY=.*|export KEY=\"$(escape_sed_replacement "$KEY")\"|" "$OPENRC_SCRIPT"
-    fi
-  fi
+  rc-update add "$NAME" default >/dev/null 2>&1 || true
 
   rc-service "$NAME" restart || fail "Could not start the agent; see $OPENRC_ERR"
 
-  if [ "$AUTO_UPDATE" = true ] && ! read_root_crontab | grep -q "$BIN_PATH update"; then
+  if [ "$AUTO_UPDATE" = true ] && ! read_root_crontab | grep -qF "$BIN_PATH update"; then
     echo "Enabling the daily update job in root's crontab..."
     (read_root_crontab; echo "12 0 * * * $BIN_PATH update >/dev/null 2>&1") | crontab -u root -
   fi

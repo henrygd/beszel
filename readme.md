@@ -65,11 +65,13 @@ The install script downloads the release archive for the machine
 glibc amd64 systems), checks it against the release's `checksums.txt`, and
 installs:
 
-- the binary `/opt/infrarr-agent/infrarr-agent`, owned by the system user
-  `infrarr-agent` (added to the `docker` and `disk` groups when they exist);
+- the binary `/opt/infrarr-agent/infrarr-agent`, owned by root (mode 0755), run
+  by the unprivileged system user `infrarr-agent`;
+- the settings `/etc/infrarr-agent/env` (`NAME=value` lines) and the allowed keys
+  `/etc/infrarr-agent/keys` (one per line), both `root:infrarr-agent` 0640;
 - the service `infrarr-agent.service` (systemd, sandboxed, data in
   `/var/lib/infrarr-agent`) or `/etc/init.d/infrarr-agent` (OpenRC);
-- with `--auto-update` only, a daily `infrarr-agent update` job
+- with `--auto-update` only, a daily `infrarr-agent update` job run as root
   (`infrarr-agent-update.timer`, or root's crontab on OpenRC).
 
 ```sh
@@ -77,15 +79,31 @@ curl -fsSL https://raw.githubusercontent.com/<owner>/infrarr-agent/main/suppleme
 sh install-agent.sh --repo <owner>/infrarr-agent -k "<public key of the caller>"
 ```
 
-Options: `-p <port or address>` (default 45876), `-v <version>` (default: latest
-release), `--auto-update`, `-u` to uninstall, `-h` for help. Running the script
-again upgrades the binary and keeps the service configuration, except the key and
-port when `-k` or `-p` are given. The service's settings live in
-`/etc/systemd/system/infrarr-agent.service` (`Environment=` lines); after editing
-it, run `systemctl daemon-reload && systemctl restart infrarr-agent`.
+Options:
 
-To install by hand, copy the binary, then create a unit like the one the script
-writes:
+| Option | Effect |
+| --- | --- |
+| `-k <key>` | Public key allowed to connect. Repeat `-k` (or pass several lines) for several keys. Each line must be a plain OpenSSH public key: type, base64, optional comment (no quotes, `$`, backticks, `%`, backslashes). |
+| `-p <address>` | Port, `host:port` or Unix socket path (default 45876). |
+| `-v <version>` | Release to install (default: the latest). |
+| `--docker-group` | Add the user to the `docker` group, for container metrics. |
+| `--disk-group` | Add the user to the `disk` group, for S.M.A.R.T. |
+| `--auto-update` | Install the daily update job. |
+| `-u` | Uninstall: service, binary, settings, data and user. |
+
+**The `docker` and `disk` groups are root-equivalent**: a member of `docker` can
+start a privileged container, a member of `disk` can read and write every disk
+directly. The script therefore only adds them when asked. `systemd-journal` (added
+to the unit, for service log lines) lets the agent read the whole system journal.
+
+Running the script again upgrades the binary and keeps the settings, except the key
+file and the listen address when `-k` or `-p` are given; other lines of
+`/etc/infrarr-agent/env` are kept. The unit is rewritten on every run: put local
+changes in a drop-in (`systemctl edit infrarr-agent`). After editing the settings,
+run `systemctl restart infrarr-agent` (or `rc-service infrarr-agent restart`).
+
+To install by hand, copy the binary (owned by root), write the two files above,
+then create a unit like the one the script writes:
 
 ```ini
 [Unit]
@@ -94,21 +112,52 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-Environment="LISTEN=45876"
-Environment="KEY=<public key of the caller>"
+# LISTEN=45876 and KEY_FILE=/etc/infrarr-agent/keys
+EnvironmentFile=/etc/infrarr-agent/env
 ExecStart=/opt/infrarr-agent/infrarr-agent
 User=infrarr-agent
 SupplementaryGroups=systemd-journal
 Restart=on-failure
 RestartSec=5
 StateDirectory=infrarr-agent
-ProtectSystem=strict
-ProtectHome=read-only
+
+CapabilityBoundingSet=
+KeyringMode=private
+LockPersonality=yes
+NoNewPrivileges=yes
 PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=read-only
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+RemoveIPC=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+The agent runs with no capabilities and cannot gain any (`NoNewPrivileges`,
+empty bounding set), so a `setcap` on a helper tool such as `smartctl` or
+`intel_gpu_top` has no effect under this unit. To grant a capability, use a
+drop-in that sets both lists, for example for S.M.A.R.T. on NVMe and SATA
+pass-through:
+
+```ini
+# systemctl edit infrarr-agent
+[Service]
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO
+AmbientCapabilities=CAP_SYS_ADMIN CAP_SYS_RAWIO
+```
+
+These capabilities are close to root; grant them only if you need the feature.
 
 ## Settings
 
@@ -166,24 +215,28 @@ a warning.
 | --- | --- |
 | CPU, memory, load, disks, network, uptime | Nothing. In a container, `network_mode: host` for the host's interfaces and `/extra-filesystems` mounts for other disks. |
 | Temperatures and fans | Readable `/sys/class/hwmon` (default on most systems). |
-| Containers | Read access to the Docker or Podman socket: the `docker` group for a binary install, `/var/run/docker.sock:/var/run/docker.sock:ro` for a container. |
+| Containers | Read access to the Docker or Podman socket: the `docker` group (root-equivalent; `--docker-group`) for a binary install, `/var/run/docker.sock:/var/run/docker.sock:ro` for a container (equally powerful). |
 | NVIDIA GPU | `nvidia-smi` on the `PATH`, or the glibc build with `NVML=true`. For a container, the `nvidia` image with the NVIDIA container runtime (`runtime: nvidia` or a `gpus` device reservation). |
 | AMD GPU | `rocm-smi`, or `AMD_SYSFS=true`. |
-| Intel GPU | `intel_gpu_top` and `CAP_PERFMON`. For a container, the `intel` image with `cap_add: [CAP_PERFMON]` and `/dev/dri` mounted. |
-| S.M.A.R.T. | `smartctl` installed; root or the `disk` group; NVMe also needs `CAP_SYS_ADMIN`. For a container, the `alpine` image and, as an opt-in, `devices: ["/dev/sda:/dev/sda", "/dev/nvme0:/dev/nvme0"]` and `cap_add: [SYS_RAWIO, SYS_ADMIN]`. |
+| Intel GPU | `intel_gpu_top` and `CAP_PERFMON` (binary install: a drop-in as above with `CAP_PERFMON`). For a container, the `intel` image with `cap_add: [CAP_PERFMON]` and `/dev/dri` mounted. |
+| S.M.A.R.T. | `smartctl` installed and access to the devices: the `disk` group (root-equivalent; `--disk-group`); NVMe needs `CAP_SYS_ADMIN` and some SATA/SAS pass-through `CAP_SYS_RAWIO` (drop-in above). For a container, the `alpine` image and, as an opt-in, `devices: ["/dev/sda:/dev/sda", "/dev/nvme0:/dev/nvme0"]` and `cap_add: [SYS_RAWIO, SYS_ADMIN]`. |
 | systemd services | The systemd D-Bus system bus. For a container, mount `/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro`. |
-| Service log lines | `journalctl` readable by the agent: the `systemd-journal` group (the install script adds it to the unit). |
+| Service log lines | `journalctl` readable by the agent: the `systemd-journal` group (the install script adds it to the unit; it gives read access to the whole system journal). |
 | Pending package updates | A binary install on a machine with apt, dnf, zypper, pacman, apk or xbps. |
 | ZFS pools | `zpool` and `zfs` (in the `alpine`, `intel` and `nvidia` images). |
 
 ## Updating
 
 - Containers: pull the new image and recreate the container.
-- Binary installs: run `infrarr-agent update` as root. It reads the latest
+- Binary installs: run `infrarr-agent update` as root. The binary and its
+  directory must be owned by root and not writable by the service user (the
+  install script does this), since root runs it. It reads the latest
   release of the repository the binary was **built from**, and installs it only if
   it is newer than the agent's own version. The archive is checked against the
-  SHA-256 digest GitHub publishes for it, then the binary is replaced and
-  `infrarr-agent.service` restarted. Assets whose download address is not a release
+  SHA-256 digest GitHub publishes for it and unpacked in a new private (0700)
+  directory next to the binary (or in the system temp directory if others may
+  write next to the binary), never in the data directory; then the binary is
+  replaced, keeping root as its owner, and `infrarr-agent.service` restarted. Assets whose download address is not a release
   download of that same repository are refused.
 - A binary built without the repository (see [Building](#building)) refuses to
   update itself and says which build setting is missing.
@@ -199,8 +252,12 @@ a warning.
   no passwords, no terminal and no shell: a session receives one request and its
   answer. The host key is generated at start-up and not stored.
 - **Least privilege.** The install script runs the agent as the unprivileged
-  `infrarr-agent` user in a sandboxed systemd unit; grant groups and capabilities
-  only for the features you want (see above).
+  `infrarr-agent` user in a sandboxed systemd unit with no capabilities; the
+  binary and the settings belong to root. The features that need more are
+  opt-in, and some of what they need is **root-equivalent**: the `docker` group
+  (or a mounted Docker socket) and the `disk` group give full control of the
+  machine to whoever controls the agent process, and `CAP_SYS_ADMIN` is close to
+  it. Grant them only for the features you want (see above).
 - Limit who can reach the listening port (firewall, private network, or a Unix
   socket).
 
