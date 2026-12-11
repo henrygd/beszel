@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path"
 	"sort"
 	"strings"
 
@@ -140,6 +141,51 @@ func listCronDir(fd int) (names []string, more bool, err error) {
 	return names, more, nil
 }
 
+// lstat returns the mode of rel beneath the root without following a
+// symbolic link, the final component included.
+func (r *cronResolver) lstat(rel string) (uint32, error) {
+	dir, name := path.Split(rel)
+	dfd := r.root
+	if dir != "" {
+		fd, err := r.open(strings.TrimSuffix(dir, "/"), unix.O_RDONLY|unix.O_DIRECTORY)
+		if err != nil {
+			return 0, err
+		}
+		defer unix.Close(fd)
+		dfd = fd
+	}
+	return fileType(dfd, name)
+}
+
+// linkTarget returns the cleaned host path a symbolic link at rel points
+// to, read with readlink and never followed; ok is false when rel is not a
+// symbolic link.
+func (r *cronResolver) linkTarget(rel string) (target string, ok bool) {
+	dir, name := path.Split(rel)
+	dfd := r.root
+	if dir != "" {
+		fd, err := r.open(strings.TrimSuffix(dir, "/"), unix.O_RDONLY|unix.O_DIRECTORY)
+		if err != nil {
+			return "", false
+		}
+		defer unix.Close(fd)
+		dfd = fd
+	}
+	if mode, err := fileType(dfd, name); err != nil || mode&unix.S_IFMT != unix.S_IFLNK {
+		return "", false
+	}
+	buf := make([]byte, 4096)
+	n, err := unix.Readlinkat(dfd, name, buf)
+	if err != nil || n >= len(buf) {
+		return "", false
+	}
+	target = string(buf[:n])
+	if !path.IsAbs(target) {
+		target = path.Join("/"+dir, target)
+	}
+	return path.Clean(target), true
+}
+
 // fileType returns the type bits of name in dir, without following it.
 func fileType(dir int, name string) (uint32, error) {
 	var st unix.Stat_t
@@ -173,8 +219,37 @@ func walkCronSources(root string, w cronWalk) {
 		return true
 	}
 
-	// /etc/crontab
-	if fd, err := r.open("etc/crontab", cronFileFlags); err == nil {
+	// Debian's run-parts name rule applies on Debian, Ubuntu and Alpine.
+	debianNames := false
+	for _, marker := range []string{"etc/debian_version", "etc/alpine-release"} {
+		if _, err := r.lstat(marker); err == nil {
+			debianNames = true
+		}
+	}
+
+	// /etc/crontab: its type is checked through an O_PATH descriptor (which
+	// opens nothing for reading) before it is opened for reading.
+	crontabType := func() error {
+		fd, err := r.open("etc/crontab", unix.O_PATH)
+		if err != nil {
+			return err
+		}
+		defer unix.Close(fd)
+		var st unix.Stat_t
+		if err := unix.Fstat(fd, &st); err != nil {
+			return err
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFREG {
+			return errNotRegular
+		}
+		return nil
+	}
+	err = crontabType()
+	var fd int
+	if err == nil {
+		fd, err = r.open("etc/crontab", cronFileFlags)
+	}
+	if err == nil {
 		if !countFile() {
 			_ = unix.Close(fd)
 			return
@@ -191,20 +266,46 @@ func walkCronSources(root string, w cronWalk) {
 		return
 	}
 
+	// A source directory that is a symbolic link to another fixed source
+	// directory that is read (Alpine links /var/spool/cron/crontabs to
+	// /etc/crontabs) is skipped silently: that source is listed on its own.
+	sourceDirs := []string{"/etc/cron.d", "/var/spool/cron/crontabs", "/var/spool/cron", "/etc/crontabs",
+		"/etc/cron.hourly", "/etc/cron.daily", "/etc/cron.weekly", "/etc/cron.monthly"}
+	linksToReadSource := func(dir string) bool {
+		target, ok := r.linkTarget(strings.TrimPrefix(dir, "/"))
+		if !ok || target == dir {
+			return false
+		}
+		for _, other := range sourceDirs {
+			if other == target {
+				fd, err := r.open(strings.TrimPrefix(other, "/"), unix.O_RDONLY|unix.O_DIRECTORY)
+				if err != nil {
+					return false
+				}
+				_ = unix.Close(fd)
+				return true
+			}
+		}
+		return false
+	}
+
 	// openDir opens and lists a source directory; ok is false when it is
 	// missing or unreadable (already reported), stop when the walk ends.
-	openDir := func(path string) (fd int, names []string, ok, stop bool) {
-		fd, err := r.open(strings.TrimPrefix(path, "/"), unix.O_RDONLY|unix.O_DIRECTORY)
+	openDir := func(dirPath string) (fd int, names []string, ok, stop bool) {
+		fd, err := r.open(strings.TrimPrefix(dirPath, "/"), unix.O_RDONLY|unix.O_DIRECTORY)
 		if errors.Is(err, unix.ENOENT) {
 			return -1, nil, false, false
 		}
 		if err != nil {
-			return -1, nil, false, !w.unreadable(path)
+			if linksToReadSource(dirPath) {
+				return -1, nil, false, false
+			}
+			return -1, nil, false, !w.unreadable(dirPath)
 		}
 		names, more, err := listCronDir(fd)
 		if err != nil {
 			_ = unix.Close(fd)
-			return -1, nil, false, !w.unreadable(path)
+			return -1, nil, false, !w.unreadable(dirPath)
 		}
 		if more {
 			w.cut()
@@ -233,6 +334,10 @@ func walkCronSources(root string, w cronWalk) {
 			defer unix.Close(dfd)
 			for _, name := range names {
 				if !cronNameAccepted(name, dir.kind) {
+					continue
+				}
+				// /var/spool/cron/crontabs is its own source (or a link to one).
+				if dir.path == "/var/spool/cron" && name == "crontabs" {
 					continue
 				}
 				path := dir.path + "/" + name
@@ -308,19 +413,25 @@ func walkCronSources(root string, w cronWalk) {
 				if errors.Is(err, unix.ENOENT) {
 					continue
 				}
-				if err != nil || mode&unix.S_IFMT == unix.S_IFLNK {
+				if err != nil {
 					if !w.unreadable(dir.path + "/" + name) {
 						return false
 					}
 					continue
 				}
-				if mode&unix.S_IFMT != unix.S_IFREG {
+				// Packages install symbolic links here too: they are listed
+				// by name like the others and never followed, so only the
+				// name rule can disable them.
+				isLink := mode&unix.S_IFMT == unix.S_IFLNK
+				if mode&unix.S_IFMT != unix.S_IFREG && !isLink {
 					continue
 				}
 				if !countFile() {
 					return false
 				}
-				if !w.script(cronScript{dir: dir.path, name: name, schedule: dir.schedule, executable: mode&0o111 != 0}) {
+				script := cronScript{dir: dir.path, name: name, schedule: dir.schedule,
+					executable: isLink || mode&0o111 != 0, debianNames: debianNames}
+				if !w.script(script) {
 					return false
 				}
 			}

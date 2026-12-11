@@ -503,6 +503,8 @@ if [ "$INIT" = systemd ]; then
   if [ "$READ_USER_CRONTABS" = true ]; then
     CAPABILITIES="CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 AmbientCapabilities=CAP_DAC_READ_SEARCH"
+  elif [ -f "$SYSTEMD_UNIT" ] && grep -q '^AmbientCapabilities=.*CAP_DAC_READ_SEARCH' "$SYSTEMD_UNIT"; then
+    echo "Notice: --read-user-crontabs was not given; the agent's CAP_DAC_READ_SEARCH capability is removed (users' crontabs will be unreadable)."
   fi
 
   # The unit holds no setting given on the command line, so it is rewritten on

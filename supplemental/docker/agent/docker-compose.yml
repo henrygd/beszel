@@ -19,8 +19,12 @@ services:
       # under /hostfs and set HOST_ROOT below; /var/spool/cron holds users' crontabs
       # - /etc/crontab:/hostfs/etc/crontab:ro
       # - /etc/cron.d:/hostfs/etc/cron.d:ro
+      # - /etc/cron.hourly:/hostfs/etc/cron.hourly:ro
       # - /etc/cron.daily:/hostfs/etc/cron.daily:ro
-      # - /var/spool/cron:/hostfs/var/spool/cron:ro
+      # - /etc/cron.weekly:/hostfs/etc/cron.weekly:ro
+      # - /etc/cron.monthly:/hostfs/etc/cron.monthly:ro
+      # - /var/spool/cron:/hostfs/var/spool/cron:ro   # user crontabs
+      # - /etc/crontabs:/hostfs/etc/crontabs:ro       # user crontabs on Alpine
     environment:
       LISTEN: 45876
       KEY: "<public key of the caller>"

@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,6 +87,7 @@ func TestCronSystemAndUserFiles(t *testing.T) {
 	writeCronFile(t, root, "var/spool/cron/crontabs/carol", "MAILTO=carol\n0 3 * * 1 /home/carol/report.sh\n# @reboot /home/carol/start.sh\n")
 	writeCronFile(t, root, "var/spool/cron/dave", "@hourly /usr/bin/true\n")
 	writeCronFile(t, root, "etc/crontabs/erin", "0~30 * * * * /usr/bin/erin-task\n")
+	writeCronFile(t, root, "etc/debian_version", "13.0\n") // Debian run-parts name rule
 	daily := writeCronFile(t, root, "etc/cron.daily/logrotate", "#!/bin/sh\nsecret content never read\n")
 	require.NoError(t, os.Chmod(daily, 0o755))
 	writeCronFile(t, root, "etc/cron.daily/not-executable", "")
@@ -329,10 +331,12 @@ func TestCronSymlinks(t *testing.T) {
 			require.NoError(t, os.Symlink("/bin/sh", filepath.Join(root, "etc/cron.daily/shell")))
 
 			answer := readCronJobsQuickly(t, root)
-			require.Len(t, answer.Entries, 1)
+			require.Len(t, answer.Entries, 2)
 			assert.Equal(t, "/bin/real", answer.Entries[0].Command)
+			assert.Equal(t, common.CronEntry{Source: "/etc/cron.daily", User: "root", Schedule: "@daily",
+				Command: "/etc/cron.daily/shell"}, answer.Entries[1], "a run-parts symlink is listed by name, never followed")
 			assert.Equal(t, []string{"/etc/crontab", "/etc/cron.d/absolute", "/etc/cron.d/link", "/etc/cron.d/relative",
-				"/var/spool/cron/crontabs/gina", "/etc/cron.daily/shell"}, answer.Unreadable)
+				"/var/spool/cron/crontabs/gina"}, answer.Unreadable)
 			assertNoLeak(t, answer)
 		})
 
@@ -442,10 +446,27 @@ func TestCronCaps(t *testing.T) {
 		for range 100000 {
 			b.WriteString("* * * * * root /bin/true\n")
 		}
-		writeCronFile(t, root, "etc/crontab", b.String())
+		for _, name := range []string{"a", "b", "c", "d"} {
+			writeCronFile(t, root, "etc/cron.d/"+name, b.String())
+		}
 		answer := readCronJobsQuickly(t, root)
 		assert.True(t, answer.Truncated)
 		assert.Len(t, answer.Entries, cronMaxEntries)
+	})
+
+	t.Run("per file", func(t *testing.T) {
+		root := t.TempDir()
+		writeCronFile(t, root, "var/spool/cron/crontabs/alice", strings.Repeat("@daily /bin/alice\n", 1000))
+		writeCronFile(t, root, "var/spool/cron/crontabs/bob", "@daily /bin/bob\n")
+		for i := range cronMaxPerFile + 20 {
+			writeCronFile(t, root, fmt.Sprintf("etc/cron.daily/s%04d", i), "")
+		}
+		answer := readCronJobsQuickly(t, root)
+		assert.True(t, answer.Truncated)
+		require.Len(t, answer.Entries, 2*cronMaxPerFile+1)
+		assert.Equal(t, "alice", answer.Entries[cronMaxPerFile-1].User)
+		assert.Equal(t, "bob", answer.Entries[cronMaxPerFile].User, "one crontab cannot hide later sources")
+		assert.Equal(t, "/etc/cron.daily", answer.Entries[2*cronMaxPerFile].Source)
 	})
 
 	t.Run("walk stops at the entries cap", func(t *testing.T) {
@@ -453,7 +474,9 @@ func TestCronCaps(t *testing.T) {
 			t.Skip("permissions are not enforced for root")
 		}
 		root := t.TempDir()
-		writeCronFile(t, root, "etc/crontab", strings.Repeat("@daily root /bin/true\n", cronMaxEntries+1))
+		for _, name := range []string{"a", "b", "c", "d"} {
+			writeCronFile(t, root, "etc/cron.d/"+name, strings.Repeat("@daily root /bin/true\n", cronMaxPerFile))
+		}
 		locked := writeCronFile(t, root, "etc/cron.d/locked", "")
 		require.NoError(t, os.Chmod(locked, 0))
 		writeCronFile(t, root, "etc/cron.daily/script", "")
@@ -463,12 +486,28 @@ func TestCronCaps(t *testing.T) {
 		assert.Empty(t, answer.Unreadable, "later sources are not visited")
 	})
 
-	t.Run("exactly at the cap is not truncated", func(t *testing.T) {
+	t.Run("exactly at the caps is not truncated", func(t *testing.T) {
 		root := t.TempDir()
-		writeCronFile(t, root, "etc/crontab", strings.Repeat("@daily root /bin/true\n", cronMaxEntries))
+		for _, name := range []string{"a", "b", "c"} {
+			writeCronFile(t, root, "etc/cron.d/"+name, strings.Repeat("@daily root /bin/true\n", cronMaxPerFile))
+		}
 		answer := readCronJobsQuickly(t, root)
 		assert.False(t, answer.Truncated)
 		assert.Len(t, answer.Entries, cronMaxEntries)
+	})
+
+	t.Run("byte budget", func(t *testing.T) {
+		root := t.TempDir()
+		line := "@daily root " + strings.Repeat("€", cronMaxCommand) + "\n" // 3 bytes a character
+		for _, name := range []string{"a", "b", "c"} {
+			writeCronFile(t, root, "etc/cron.d/"+name, strings.Repeat(line, cronMaxPerFile))
+		}
+		answer := readCronJobsQuickly(t, root)
+		assert.True(t, answer.Truncated)
+		assert.Less(t, len(answer.Entries), cronMaxEntries)
+		var encoded bytes.Buffer
+		require.NoError(t, encodeSSHResponse(&encoded, answer, nil), "the SSH server's own encoding")
+		assert.Less(t, encoded.Len(), 256<<10)
 	})
 
 	t.Run("fields", func(t *testing.T) {
@@ -619,4 +658,153 @@ func TestCronCapabilityCountsRunPartsDirectories(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.weekly"), 0o755))
 	assert.True(t, cronAvailable(root), "a listable run-parts directory is a readable source")
+}
+
+func TestCronHiddenWiderMarkers(t *testing.T) {
+	cases := []struct{ line, want string }{
+		{"MYSQL_PWD=hunter2", "MYSQL_PWD=<hidden>"},
+		{"BEARER=abc", "BEARER=<hidden>"},
+		{"SESSION_COOKIE=abc", "SESSION_COOKIE=<hidden>"},
+		{"SLACK_WEBHOOK=https://hooks.example.invalid/x", "SLACK_WEBHOOK=<hidden>"},
+		{"HASH_SALT=abc", "HASH_SALT=<hidden>"},
+		{"BACKUP_URL=ftp://user:pa/ss@host/dir", "BACKUP_URL=<hidden>"},
+		{"BACKUP_URL=ftp://user:pa ss@host/dir", "BACKUP_URL=<hidden>"},
+		{"MIRROR=https://mirror.example.invalid/debian", "MIRROR=https://mirror.example.invalid/debian"},
+	}
+	for _, c := range cases {
+		entry, ok := parseCronEnv(c.line)
+		require.True(t, ok, c.line)
+		assert.Equal(t, c.want, entry.Command, c.line)
+	}
+}
+
+func TestCronStockExampleLineIsNotAJob(t *testing.T) {
+	root := t.TempDir()
+	writeCronFile(t, root, "etc/crontab", strings.Join([]string{
+		"# Example of job definition:",
+		"# .---------------- minute (0 - 59)",
+		"# |  .------------- hour (0 - 23)",
+		"# *  *  *  *  * user-name command to be executed",
+		"# *  *  *  *  * root command to be executed",
+		"# 17 *  *  *  * user-name /bin/x",
+		"# 17 *  *  *  * root /bin/old",
+	}, "\n"))
+	answer := readCronJobsQuickly(t, root)
+	assert.Equal(t, []common.CronEntry{
+		{Source: "/etc/crontab", User: "root", Schedule: "17 * * * *", Command: "/bin/old", Line: 7, Disabled: true},
+	}, answer.Entries)
+}
+
+func TestCronRunPartsNameRules(t *testing.T) {
+	scripts := []string{"0yum-daily.cron", "backup", "old~", "tool.rpmnew", "tool.rpmsave", "tool.rpmorig", "edit.swp", "rcs,v", "comma,"}
+	layout := func(t *testing.T, marker string) common.CronAnswer {
+		root := t.TempDir()
+		if marker != "" {
+			writeCronFile(t, root, marker, "x\n")
+		}
+		for _, name := range scripts {
+			path := writeCronFile(t, root, "etc/cron.daily/"+name, "")
+			require.NoError(t, os.Chmod(path, 0o755))
+		}
+		plain := writeCronFile(t, root, "etc/cron.daily/not-executable", "")
+		require.NoError(t, os.Chmod(plain, 0o644))
+		return readCronJobsQuickly(t, root)
+	}
+	disabled := func(answer common.CronAnswer) map[string]bool {
+		got := map[string]bool{}
+		for _, e := range answer.Entries {
+			got[strings.TrimPrefix(e.Command, "/etc/cron.daily/")] = e.Disabled
+		}
+		return got
+	}
+
+	t.Run("RHEL and others", func(t *testing.T) {
+		assert.Equal(t, map[string]bool{
+			"0yum-daily.cron": false, "backup": false, "old~": true, "tool.rpmnew": true,
+			"tool.rpmsave": true, "tool.rpmorig": true, "edit.swp": true, "rcs,v": true,
+			"comma,": true, "not-executable": true,
+		}, disabled(layout(t, "")))
+	})
+	for _, marker := range []string{"etc/debian_version", "etc/alpine-release"} {
+		t.Run(marker, func(t *testing.T) {
+			assert.Equal(t, map[string]bool{
+				"0yum-daily.cron": true, "backup": false, "old~": true, "tool.rpmnew": true,
+				"tool.rpmsave": true, "tool.rpmorig": true, "edit.swp": true, "rcs,v": true,
+				"comma,": true, "not-executable": true,
+			}, disabled(layout(t, marker)))
+		})
+	}
+	t.Run("symlinked marker is not followed", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "etc"), 0o755))
+		require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "debian_version"), filepath.Join(root, "etc/debian_version")))
+		path := writeCronFile(t, root, "etc/cron.daily/0yum-daily.cron", "")
+		require.NoError(t, os.Chmod(path, 0o755))
+		answer := readCronJobsQuickly(t, root)
+		require.Len(t, answer.Entries, 1)
+		assert.True(t, answer.Entries[0].Disabled, "the link itself is lstat-ed (never followed), so it marks Debian")
+	})
+}
+
+func TestCronRunPartsSymlinks(t *testing.T) {
+	bothResolvers(t, func(t *testing.T) {
+		root := t.TempDir()
+		writeCronFile(t, root, "etc/debian_version", "13.0\n")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "etc/cron.daily"), 0o755))
+		require.NoError(t, os.Symlink("/usr/share/tool/daily", filepath.Join(root, "etc/cron.daily/tool")))
+		require.NoError(t, os.Symlink("/usr/share/tool/x.sh", filepath.Join(root, "etc/cron.daily/tool.sh")))
+		require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(root, "etc/cron.weekly")))
+		answer := readCronJobsQuickly(t, root)
+		assert.Equal(t, []common.CronEntry{
+			{Source: "/etc/cron.daily", User: "root", Schedule: "@daily", Command: "/etc/cron.daily/tool"},
+			{Source: "/etc/cron.daily", User: "root", Schedule: "@daily", Command: "/etc/cron.daily/tool.sh", Disabled: true},
+		}, answer.Entries)
+		assert.Equal(t, []string{"/etc/cron.weekly"}, answer.Unreadable, "a symlinked run-parts directory is unreadable")
+	})
+}
+
+func TestCronAlpineLayout(t *testing.T) {
+	bothResolvers(t, func(t *testing.T) {
+		for _, target := range []string{"/etc/crontabs", "../../../etc/crontabs", "/etc/./crontabs/"} {
+			t.Run(target, func(t *testing.T) {
+				root := t.TempDir()
+				writeCronFile(t, root, "etc/alpine-release", "3.23.0\n")
+				writeCronFile(t, root, "etc/crontabs/root", "*/15 * * * * run-parts /etc/periodic/15min\n")
+				require.NoError(t, os.MkdirAll(filepath.Join(root, "var/spool/cron"), 0o755))
+				require.NoError(t, os.Symlink(target, filepath.Join(root, "var/spool/cron/crontabs")))
+				answer := readCronJobsQuickly(t, root)
+				assert.Empty(t, answer.Unreadable)
+				assert.Equal(t, []common.CronEntry{
+					{Source: "/etc/crontabs/root", User: "root", Schedule: "*/15 * * * *", Command: "run-parts /etc/periodic/15min", Line: 1},
+				}, answer.Entries)
+				assert.True(t, cronAvailable(root))
+			})
+		}
+	})
+
+	t.Run("link to a source that is not read", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "var/spool/cron"), 0o755))
+		require.NoError(t, os.Symlink("/etc/crontabs", filepath.Join(root, "var/spool/cron/crontabs")))
+		answer := readCronJobsQuickly(t, root)
+		assert.Equal(t, []string{"/var/spool/cron/crontabs"}, answer.Unreadable, "/etc/crontabs is missing")
+	})
+
+	t.Run("link elsewhere", func(t *testing.T) {
+		root := t.TempDir()
+		writeCronFile(t, root, "etc/crontabs/root", "@daily /bin/true\n")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "var/spool/cron"), 0o755))
+		require.NoError(t, os.Symlink("/etc/crontabs/../shadow", filepath.Join(root, "var/spool/cron/crontabs")))
+		answer := readCronJobsQuickly(t, root)
+		assert.Equal(t, []string{"/var/spool/cron/crontabs"}, answer.Unreadable)
+	})
+}
+
+func TestCronUnreadableDeduplicated(t *testing.T) {
+	got := readCronJobsWith(func(w cronWalk) {
+		w.unreadable("/etc/cron.d")
+		w.unreadable("/var/spool/cron")
+		w.unreadable("/etc/cron.d")
+	})
+	assert.Equal(t, []string{"/etc/cron.d", "/var/spool/cron"}, got.Unreadable)
 }

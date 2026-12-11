@@ -315,32 +315,49 @@ the environment lines of these sources, in this order:
 2. users' crontabs in `/var/spool/cron/crontabs`, `/var/spool/cron` and
    `/etc/crontabs` (Alpine); the file name is the user;
 3. the scripts of `/etc/cron.hourly`, `/etc/cron.daily`, `/etc/cron.weekly` and
-   `/etc/cron.monthly`, by file name only: a script is never opened. Each is
+   `/etc/cron.monthly`, by file name only: a script is never opened (a symbolic
+   link there is listed like the other scripts and never followed). Each is
    listed with user `root`, schedule `@hourly`, `@daily`, `@weekly` or
-   `@monthly`, and its path as the command; it is marked disabled when it is not
-   executable or its name is one `run-parts` skips (anything but letters,
-   digits, `_` and `-`).
+   `@monthly`, and its path as the command; it is marked disabled when
+   `run-parts` would skip it:
+   - on Debian, Ubuntu and Alpine (`/etc/debian_version` or `/etc/alpine-release`
+     exists): not executable, or a name with anything but letters, digits, `_`
+     and `-`;
+   - elsewhere (Fedora, RHEL and others, whose `run-parts` runs names such as
+     `0yum-daily.cron`): not executable, or a name ending in `~`, `,`,
+     `.rpmsave`, `.rpmorig`, `.rpmnew`, `.swp` or `,v`.
+
+   A symbolic link's execute bits are not looked at: only its name can mark it
+   disabled.
 
 A line starting with `#` that reads as a job is listed as disabled; other
-comments and blank lines are skipped. A source that exists but cannot be read
-is listed as unreadable; a missing one is not listed. **No symbolic link is
-followed**: a source, a directory above it, or an entry of a cron directory that
-is a symbolic link is listed as unreadable, even if it points to a readable
-crontab. Other special files (directories, FIFOs, sockets) inside the cron
-directories are skipped.
+comments and blank lines are skipped, and so is the commented example of the
+stock `/etc/crontab` (`# *  *  *  *  * user-name command to be executed`). A
+source that exists but cannot be read is listed as unreadable; a missing one is
+not listed. **No symbolic link is followed**: a source, a directory above it, or
+a crontab file in a cron directory that is a symbolic link is listed as
+unreadable, even if it points to a readable crontab. One exception: a source
+directory that is a link to another of these source directories that is read
+(Alpine links `/var/spool/cron/crontabs` to `/etc/crontabs`) is not listed, as
+its target is listed on its own; the link is read, never followed. Other
+special files (directories, FIFOs, sockets) inside the cron directories are
+skipped.
 
 Environment lines (`NAME=value`) are listed with their value replaced by
 `<hidden>` when the name contains, in any case, `KEY`, `TOKEN`, `SECRET`, `PASS`,
-`AUTH`, `PRIVATE`, `DSN` or `CREDENTIAL`, or when the value holds a URL with a
-password (`scheme://user:password@`). **A secret written inside a command line
+`PWD`, `AUTH`, `BEARER`, `COOKIE`, `PRIVATE`, `DSN`, `CREDENTIAL`, `WEBHOOK` or
+`SALT`, or when the value holds a URL with a password (`scheme://user:password@`,
+whatever the password holds but `@`). **A secret written inside a command line
 is not hidden**: in `curl -H "Authorization: Bearer abc" ...` or
 `mysqldump -psecret ...`, the agent cannot tell the secret from the rest of the
 command, and the command is sent as written. Keep secrets in files or in
 environment lines with such a name, or set `SKIP_CRON=true`.
 
-The answer is bounded: 300 entries, 500 characters per command, 100 per
-schedule, 64 per user, 200 per source path, 64 unreadable sources, 256 files and
-1 MiB read per file, 4096 names per directory. When a limit cuts something, the
+The answer is bounded: 300 entries, 100 from any one file or script directory
+(so one crontab cannot hide the later sources), 500 characters per command, 100
+per schedule, 64 per user, 200 per source path, 64 unreadable sources, 256 files
+and 1 MiB read per file, 4096 names per directory, and about 192 KiB in all
+(the reading stops there). When a limit cuts something, the
 answer says it is truncated. Control characters are removed from every field.
 The request takes no data from the caller (any data sent is ignored) and runs no
 command.
@@ -350,9 +367,11 @@ command.
 The answer (`AgentResponse` field 7) lists the systemd timer units with the unit
 each one starts, its next and last run (Unix milliseconds, 0 for none or never),
 the `Result` of the started service's last run, the timer's active state and its
-description. It is read over the D-Bus system bus, one connection per request,
-within 10 seconds; one read runs at a time (a request arriving meanwhile gets an
-error), and at most 300 timers are listed. No journal text is sent.
+description. It is read over the D-Bus system bus within 10 seconds; the
+connections are opened per request and closed after, and at most 300 timers
+are listed. No journal text is sent. Only one timers read runs at a time: a
+request arriving meanwhile gets an error, so a read that never returns makes
+later requests answer `timers: previous read still running` until the agent restarts.
 
 - A timer that has both calendar and monotonic triggers shows only its calendar
   next run.

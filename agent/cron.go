@@ -24,6 +24,9 @@ const (
 	cronMaxFiles      = 256
 	cronMaxFileBytes  = 1 << 20
 	cronMaxDirNames   = 4096
+	cronMaxPerFile    = 100       // entries from one file or run-parts directory
+	cronMaxBytes      = 192 << 10 // estimated answer size, under the caller's 256 KiB
+	cronEntryOverhead = 16        // CBOR keys, line number and flags of one entry
 )
 
 // errCronDisabled is answered to GetCronJobs when SKIP_CRON=true.
@@ -89,11 +92,35 @@ type cronRead struct {
 // cronScript is one entry of a run-parts directory (/etc/cron.daily...).
 // It is listed by name only; the file is never opened.
 type cronScript struct {
-	dir        string // directory path as seen by the host
-	name       string
-	schedule   string // @hourly, @daily, @weekly or @monthly
-	executable bool   // any execute bit set
+	dir      string // directory path as seen by the host
+	name     string
+	schedule string // @hourly, @daily, @weekly or @monthly
+	// executable: any execute bit set; true for a symbolic link, whose
+	// target is never looked at.
+	executable bool
+	// debianNames applies Debian's run-parts name rule (Debian, Ubuntu,
+	// Alpine); otherwise the rule of cronie's run-parts (RHEL, Fedora...).
+	debianNames bool
 }
+
+// disabled reports whether run-parts would skip the script.
+func (s cronScript) disabled() bool {
+	if !s.executable {
+		return true
+	}
+	if s.debianNames {
+		return !cronRunPartsName.MatchString(s.name)
+	}
+	for _, suffix := range cronRunPartsSkipped {
+		if strings.HasSuffix(s.name, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// cronRunPartsSkipped are the name endings cronie's run-parts skips.
+var cronRunPartsSkipped = []string{"~", ",", ".rpmsave", ".rpmorig", ".rpmnew", ".swp", ",v"}
 
 // cronWalk receives what walkCronSources finds, in source order. Each
 // callback returns false to stop the walk.
@@ -119,7 +146,7 @@ func cronNameAccepted(name string, kind cronSourceKind) bool {
 	return kind == cronUser || !strings.Contains(name, ".")
 }
 
-// cronRunPartsName is run-parts' rule for the scripts it runs.
+// cronRunPartsName is Debian run-parts' rule for the scripts it runs.
 var cronRunPartsName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // cronAvailable reports whether at least one cron source exists and is
@@ -141,13 +168,30 @@ func cronAvailable(root string) bool {
 // readCronJobs reads the cron sources under root (the HOST_ROOT prefix, ""
 // for none) and returns their jobs, disabled jobs and environment lines.
 func readCronJobs(root string) common.CronAnswer {
+	return readCronJobsWith(func(w cronWalk) { walkCronSources(root, w) })
+}
+
+// readCronJobsWith builds the answer from what walk reports.
+func readCronJobsWith(walk func(cronWalk)) common.CronAnswer {
 	answer := common.CronAnswer{Entries: []common.CronEntry{}, Unreadable: []string{}}
 	clean := func(s string, max int) string {
 		cleaned, cut := cronClean(s, max)
 		answer.Truncated = answer.Truncated || cut
 		return cleaned
 	}
-	// add appends an entry, or reports false once the entries cap is reached.
+	// size estimates the encoded answer; the walk stops before it passes
+	// cronMaxBytes, as the caps count characters, not bytes.
+	size := 0
+	fits := func(n int) bool {
+		if size+n > cronMaxBytes {
+			answer.Truncated = true
+			return false
+		}
+		size += n
+		return true
+	}
+	// add appends an entry, or reports false once the entries cap or the
+	// byte budget is reached.
 	add := func(entry common.CronEntry) bool {
 		if len(answer.Entries) >= cronMaxEntries {
 			answer.Truncated = true
@@ -157,15 +201,22 @@ func readCronJobs(root string) common.CronAnswer {
 		entry.User = clean(entry.User, cronMaxUser)
 		entry.Schedule = clean(entry.Schedule, cronMaxSchedule)
 		entry.Command = clean(entry.Command, cronMaxCommand)
+		if !fits(len(entry.Source) + len(entry.User) + len(entry.Schedule) + len(entry.Command) + cronEntryOverhead) {
+			return false
+		}
 		answer.Entries = append(answer.Entries, entry)
 		return true
 	}
+	// perSource counts the entries of the current file or run-parts directory.
+	perSource := map[string]int{}
+	seenUnreadable := map[string]bool{}
 
-	walkCronSources(root, cronWalk{
+	walk(cronWalk{
 		readContent: true,
 		crontab: func(f cronFile, read cronRead) bool {
 			answer.Truncated = answer.Truncated || read.cut
 			data := read.data
+			count := 0
 			for lineNo := 1; len(data) > 0; lineNo++ {
 				var line []byte
 				if i := indexNewline(data); i >= 0 {
@@ -182,28 +233,46 @@ func readCronJobs(root string) common.CronAnswer {
 				if f.kind == cronUser {
 					entry.User = f.user
 				}
+				if count == cronMaxPerFile {
+					answer.Truncated = true
+					return true // later sources are still read
+				}
 				if !add(entry) {
 					return false
 				}
+				count++
 			}
 			return true
 		},
 		runParts: func(string) bool { return true },
 		script: func(s cronScript) bool {
+			if perSource[s.dir] == cronMaxPerFile {
+				answer.Truncated = true
+				return true
+			}
+			perSource[s.dir]++
 			return add(common.CronEntry{
 				Source:   s.dir,
 				User:     "root",
 				Schedule: s.schedule,
 				Command:  s.dir + "/" + s.name,
-				Disabled: !s.executable || !cronRunPartsName.MatchString(s.name),
+				Disabled: s.disabled(),
 			})
 		},
 		unreadable: func(source string) bool {
+			source = clean(source, cronMaxSource)
+			if seenUnreadable[source] {
+				return true
+			}
 			if len(answer.Unreadable) >= cronMaxUnreadable {
 				answer.Truncated = true
 				return true
 			}
-			answer.Unreadable = append(answer.Unreadable, clean(source, cronMaxSource))
+			if !fits(len(source) + 2) {
+				return false
+			}
+			seenUnreadable[source] = true
+			answer.Unreadable = append(answer.Unreadable, source)
 			return true
 		},
 		cut: func() { answer.Truncated = true },
@@ -221,10 +290,15 @@ func indexNewline(data []byte) int {
 }
 
 // cronSecretMarkers mark an environment variable whose value is hidden.
-var cronSecretMarkers = []string{"KEY", "TOKEN", "SECRET", "PASS", "AUTH", "PRIVATE", "DSN", "CREDENTIAL"}
+var cronSecretMarkers = []string{
+	"KEY", "TOKEN", "SECRET", "PASS", "PWD", "AUTH", "BEARER", "COOKIE",
+	"PRIVATE", "DSN", "CREDENTIAL", "WEBHOOK", "SALT",
+}
 
-// cronURLPassword finds a scheme://user:password@ userinfo with a password.
-var cronURLPassword = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s/@:]*:[^\s/@]+@`)
+// cronURLPassword finds a scheme://user:password@ userinfo. The password
+// may hold any character but @ (a / or a space included); this may also
+// hide a value such as https://host:8080/path@x, which errs on the safe side.
+var cronURLPassword = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s@]*:[^@]*@`)
 
 // cronSecret reports whether an environment line's value must be hidden.
 func cronSecret(name, value string) bool {
@@ -252,6 +326,9 @@ func parseCronLine(line string, kind cronSourceKind) (common.CronEntry, bool) {
 	}
 	if line[0] == '#' {
 		entry, ok := parseCronJob(strings.Trim(line[1:], " \t\r"), kind)
+		if ok && cronExampleLine(entry) {
+			return common.CronEntry{}, false
+		}
 		entry.Disabled = true
 		return entry, ok
 	}
@@ -259,6 +336,13 @@ func parseCronLine(line string, kind cronSourceKind) (common.CronEntry, bool) {
 		return entry, true
 	}
 	return parseCronJob(line, kind)
+}
+
+// cronExampleLine recognises the commented example of the stock
+// /etc/crontab of Debian, Ubuntu and RHEL:
+// "# *  *  *  *  * user-name command to be executed".
+func cronExampleLine(entry common.CronEntry) bool {
+	return entry.User == "user-name" || strings.HasPrefix(entry.Command, "command to be executed")
 }
 
 // parseCronEnv parses NAME=value or NAME = value, the name possibly quoted
