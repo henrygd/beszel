@@ -13,10 +13,18 @@ import (
 	"strings"
 )
 
-// GetEnv retrieves an environment variable with a "BESZEL_AGENT_" prefix, or falls back to the unprefixed key.
+// envPrefixes are the prefixes a setting is looked up with, in order, before
+// its plain name. BESZEL_AGENT_ is kept so Beszel configurations keep working.
+var envPrefixes = [...]string{"INFRARR_AGENT_", "BESZEL_AGENT_"}
+
+// GetEnv retrieves a setting from the environment: INFRARR_AGENT_<key>, then
+// BESZEL_AGENT_<key>, then <key>. The first variable that is set wins, even
+// when its value is empty.
 func GetEnv(key string) (value string, exists bool) {
-	if value, exists = os.LookupEnv("BESZEL_AGENT_" + key); exists {
-		return value, exists
+	for _, prefix := range envPrefixes {
+		if value, exists = os.LookupEnv(prefix + key); exists {
+			return value, exists
+		}
 	}
 	return os.LookupEnv(key)
 }

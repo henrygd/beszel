@@ -3,6 +3,8 @@ package ghupdate
 import (
 	"archive/tar"
 	"compress/gzip"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,14 +16,13 @@ func TestArchiveSuffix(t *testing.T) {
 		binary, goos, goarch string
 		goarm, want          string
 	}{
-		{"armv5 agent", "beszel-agent", "linux", "arm", "5", "beszel-agent_linux_armv5.tar.gz"},
-		{"armv6 keeps legacy name", "beszel-agent", "linux", "arm", "6", "beszel-agent_linux_arm.tar.gz"},
-		{"hub keeps legacy arm name", "beszel", "linux", "arm", "6", "beszel_linux_arm.tar.gz"},
-		{"armv7 agent", "beszel-agent", "linux", "arm", "7", "beszel-agent_linux_armv7.tar.gz"},
-		{"newer arm keeps legacy name", "beszel-agent", "linux", "arm", "8", "beszel-agent_linux_arm.tar.gz"},
-		{"unknown arm keeps legacy name", "beszel-agent", "linux", "arm", "", "beszel-agent_linux_arm.tar.gz"},
-		{"amd64 hub", "beszel", "linux", "amd64", "", "beszel_linux_amd64.tar.gz"},
-		{"windows", "beszel-agent", "windows", "amd64", "", "beszel-agent_windows_amd64.zip"},
+		{"armv5", "infrarr-agent", "linux", "arm", "5", "infrarr-agent_linux_armv5.tar.gz"},
+		{"armv6 keeps plain arm name", "infrarr-agent", "linux", "arm", "6", "infrarr-agent_linux_arm.tar.gz"},
+		{"armv7", "infrarr-agent", "linux", "arm", "7", "infrarr-agent_linux_armv7.tar.gz"},
+		{"newer arm keeps plain arm name", "infrarr-agent", "linux", "arm", "8", "infrarr-agent_linux_arm.tar.gz"},
+		{"unknown arm keeps plain arm name", "infrarr-agent", "linux", "arm", "", "infrarr-agent_linux_arm.tar.gz"},
+		{"arm64", "infrarr-agent", "linux", "arm64", "", "infrarr-agent_linux_arm64.tar.gz"},
+		{"windows", "infrarr-agent", "windows", "amd64", "", "infrarr-agent_windows_amd64.zip"},
 	}
 
 	for _, tt := range tests {
@@ -33,24 +34,70 @@ func TestArchiveSuffix(t *testing.T) {
 	}
 }
 
-func TestReleaseFindAssetBySuffix(t *testing.T) {
+func TestReleaseFindAssetByName(t *testing.T) {
 	r := release{
 		Assets: []*releaseAsset{
-			{Name: "test1.zip", Id: 1},
-			{Name: "test2.zip", Id: 2},
-			{Name: "test22.zip", Id: 22},
-			{Name: "test3.zip", Id: 3},
+			{Name: "other-infrarr-agent_linux_arm64.tar.gz", Id: 1},
+			{Name: "infrarr-agent_linux_arm64.tar.gz", Id: 2},
 		},
 	}
 
-	asset, err := r.findAssetBySuffix("2.zip")
+	asset, err := r.findAssetByName("infrarr-agent_linux_arm64.tar.gz")
 	if err != nil {
 		t.Fatalf("Expected nil, got err: %v", err)
 	}
-
 	if asset.Id != 2 {
 		t.Fatalf("Expected asset with id %d, got %v", 2, asset)
 	}
+	if _, err := r.findAssetByName("infrarr-agent_linux_amd64.tar.gz"); err == nil {
+		t.Fatal("expected a missing asset to be an error")
+	}
+}
+
+func TestReleaseURLs(t *testing.T) {
+	if got := latestReleaseURL("https://api.github.com/", "o", "r"); got != "https://api.github.com/repos/o/r/releases/latest" {
+		t.Errorf("latestReleaseURL() = %q", got)
+	}
+	prefix := releaseDownloadPrefix("https://github.com", "Owner", "repo")
+	for _, tc := range []struct {
+		url  string
+		want bool
+	}{
+		{"https://github.com/Owner/repo/releases/download/v0.2.0/infrarr-agent_linux_arm64.tar.gz", true},
+		{"https://github.com/owner/REPO/releases/download/v0.2.0/infrarr-agent_linux_arm64.tar.gz", true},
+		{"https://github.com/other/repo/releases/download/v0.2.0/infrarr-agent_linux_arm64.tar.gz", false},
+		{"https://github.com/Owner/repo-fork/releases/download/v0.2.0/infrarr-agent_linux_arm64.tar.gz", false},
+		{"https://github.com/Owner/repo/releases/download/../../../other/repo/releases/download/v1/a.tar.gz", false},
+		{"https://github.com/Owner/repo/releases/download/v0.2.0/%2e%2e/a.tar.gz", false},
+		{"https://github.com/Owner/repo/releases/download/v0.2.0/a.tar.gz?x=1", false},
+		{"https://github.com.evil.example/Owner/repo/releases/download/v0.2.0/a.tar.gz", false},
+		{"http://github.com/Owner/repo/releases/download/v0.2.0/a.tar.gz", false},
+	} {
+		if got := assetURLAllowed(tc.url, prefix); got != tc.want {
+			t.Errorf("assetURLAllowed(%q) = %v, want %v", tc.url, got, tc.want)
+		}
+	}
+}
+
+func TestUpdateRequiresRepositoryAndVersion(t *testing.T) {
+	for _, config := range []Config{
+		{Repo: "r", CurrentVersion: "0.1.0"},
+		{Owner: "o", CurrentVersion: "0.1.0"},
+		{Owner: "o", Repo: "r", CurrentVersion: "not a version"},
+	} {
+		config.HttpClient = failingClient{t}
+		config.DataDir = t.TempDir()
+		if _, err := Update(config); err == nil {
+			t.Errorf("expected Update(%+v) to fail", config)
+		}
+	}
+}
+
+type failingClient struct{ t *testing.T }
+
+func (c failingClient) Do(req *http.Request) (*http.Response, error) {
+	c.t.Errorf("unexpected request to %s", req.URL)
+	return nil, errors.New("no request expected")
 }
 
 func TestExtractFailure(t *testing.T) {

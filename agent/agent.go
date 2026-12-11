@@ -118,7 +118,7 @@ func NewAgent(dataDir ...string) (agent *Agent, err error) {
 		}
 	}
 
-	slog.Debug(beszel.Version)
+	slog.Debug(beszel.AppName, "version", beszel.Version, "protocol", beszel.ProtocolVersion)
 
 	agent.warnIfRootCgroup()
 

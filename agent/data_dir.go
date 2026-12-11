@@ -7,8 +7,13 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/henrygd/beszel"
 	"github.com/henrygd/beszel/agent/utils"
 )
+
+// DefaultDataDir is the first data directory tried on Unix-like systems when
+// DATA_DIR is not set.
+const DefaultDataDir = "/var/lib/" + beszel.AppName
 
 // GetDataDir returns the path to the data directory for the agent and an error
 // if the directory is not valid. Attempts to find the optimal data directory if
@@ -25,13 +30,13 @@ func GetDataDir(dataDirs ...string) (string, error) {
 
 	if runtime.GOOS == "windows" {
 		dataDirs = append(dataDirs,
-			filepath.Join(os.Getenv("APPDATA"), "beszel-agent"),
-			filepath.Join(os.Getenv("LOCALAPPDATA"), "beszel-agent"),
+			filepath.Join(os.Getenv("APPDATA"), beszel.AppName),
+			filepath.Join(os.Getenv("LOCALAPPDATA"), beszel.AppName),
 		)
 	} else {
-		dataDirs = append(dataDirs, "/var/lib/beszel-agent")
+		dataDirs = append(dataDirs, DefaultDataDir)
 		if homeDir, err := os.UserHomeDir(); err == nil {
-			dataDirs = append(dataDirs, filepath.Join(homeDir, ".config", "beszel"))
+			dataDirs = append(dataDirs, filepath.Join(homeDir, ".config", beszel.AppName))
 		}
 	}
 	return testDataDirs(dataDirs)

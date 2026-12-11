@@ -2,7 +2,6 @@ package ghupdate
 
 import (
 	"errors"
-	"strings"
 )
 
 type releaseAsset struct {
@@ -23,15 +22,13 @@ type release struct {
 	Id        int             `json:"id"`
 }
 
-// findAssetBySuffix returns the first available asset containing the specified suffix.
-func (r *release) findAssetBySuffix(suffix string) (*releaseAsset, error) {
-	if suffix != "" {
-		for _, asset := range r.Assets {
-			if strings.HasSuffix(asset.Name, suffix) {
-				return asset, nil
-			}
+// findAssetByName returns the asset with exactly the given name.
+func (r *release) findAssetByName(name string) (*releaseAsset, error) {
+	for _, asset := range r.Assets {
+		if asset.Name == name {
+			return asset, nil
 		}
 	}
 
-	return nil, errors.New("missing asset containing " + suffix)
+	return nil, errors.New("missing release asset " + name)
 }

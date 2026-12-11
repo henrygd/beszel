@@ -1,14 +1,20 @@
 // Package beszel provides core application constants and version information
-// which are used throughout the application.
+// which are used throughout the application. The package keeps its upstream
+// name so that Beszel commits apply without rewriting imports.
 package beszel
 
 import "github.com/blang/semver"
 
 const (
-	// Version is the current version of the application.
-	Version = "0.21.2"
-	// AppName is the name of the application.
-	AppName = "beszel"
+	// Version is the version of infrarr-agent itself. It is reported in the
+	// SSH identification and the system info, and self-update compares
+	// releases against it.
+	Version = "0.1.0"
+	// ProtocolVersion is the Beszel version whose wire protocol this agent
+	// speaks. It is used only for wire-format decisions, never for updates.
+	ProtocolVersion = "0.21.2"
+	// AppName is the name of the application, also its binary and service name.
+	AppName = "infrarr-agent"
 )
 
 // MinVersionCbor is the minimum supported version for CBOR compatibility.

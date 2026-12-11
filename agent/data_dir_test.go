@@ -54,6 +54,20 @@ func TestGetDataDir(t *testing.T) {
 		assert.Equal(t, tempDir, result)
 	})
 
+	t.Run("INFRARR_AGENT_DATA_DIR wins over BESZEL_AGENT_DATA_DIR", func(t *testing.T) {
+		ours := t.TempDir()
+		t.Setenv("INFRARR_AGENT_DATA_DIR", ours)
+		t.Setenv("BESZEL_AGENT_DATA_DIR", t.TempDir())
+
+		result, err := GetDataDir()
+		require.NoError(t, err)
+		assert.Equal(t, ours, result)
+	})
+
+	t.Run("default data directory", func(t *testing.T) {
+		assert.Equal(t, "/var/lib/infrarr-agent", DefaultDataDir)
+	})
+
 	// Test with invalid explicit dataDir
 	t.Run("invalid explicit data dir", func(t *testing.T) {
 		invalidPath := invalidDataDir(t)

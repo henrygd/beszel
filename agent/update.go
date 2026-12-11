@@ -1,15 +1,31 @@
 package agent
 
 import (
-	"log"
+	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
+	"strings"
 
+	"github.com/henrygd/beszel"
 	"github.com/henrygd/beszel/internal/ghupdate"
 )
 
-// restarter knows how to restart the beszel-agent service.
+// UpdateOwner and UpdateRepo name the GitHub repository the binary was built
+// from; `update` installs releases of that repository only. They are set at
+// build time, for example:
+//
+//	-ldflags "-X github.com/henrygd/beszel/agent.UpdateOwner=<owner> -X github.com/henrygd/beszel/agent.UpdateRepo=<repo>"
+//
+// A binary built without them refuses to update itself.
+var (
+	UpdateOwner string
+	UpdateRepo  string
+)
+
+// serviceName is the name of the installed service and of its system user.
+const serviceName = beszel.AppName
+
+// restarter knows how to restart the agent service.
 type restarter interface {
 	Restart() error
 }
@@ -17,43 +33,23 @@ type restarter interface {
 type systemdRestarter struct{ cmd string }
 
 func (s *systemdRestarter) Restart() error {
+	unit := serviceName + ".service"
 	// Only restart if the service is active
-	if err := exec.Command(s.cmd, "is-active", "beszel-agent.service").Run(); err != nil {
+	if err := exec.Command(s.cmd, "is-active", unit).Run(); err != nil {
 		return nil
 	}
-	ghupdate.ColorPrint(ghupdate.ColorYellow, "Restarting beszel-agent.service via systemd…")
-	return exec.Command(s.cmd, "restart", "beszel-agent.service").Run()
+	ghupdate.ColorPrint(ghupdate.ColorYellow, "Restarting "+unit+" via systemd…")
+	return exec.Command(s.cmd, "restart", unit).Run()
 }
 
 type openRCRestarter struct{ cmd string }
 
 func (o *openRCRestarter) Restart() error {
-	if err := exec.Command(o.cmd, "beszel-agent", "status").Run(); err != nil {
+	if err := exec.Command(o.cmd, serviceName, "status").Run(); err != nil {
 		return nil
 	}
-	ghupdate.ColorPrint(ghupdate.ColorYellow, "Restarting beszel-agent via OpenRC…")
-	return exec.Command(o.cmd, "beszel-agent", "restart").Run()
-}
-
-type openWRTRestarter struct{ cmd string }
-
-func (w *openWRTRestarter) Restart() error {
-	// https://openwrt.org/docs/guide-user/base-system/managing_services?s[]=service
-	if err := exec.Command("/etc/init.d/beszel-agent", "running").Run(); err != nil {
-		return nil
-	}
-	ghupdate.ColorPrint(ghupdate.ColorYellow, "Restarting beszel-agent via procd…")
-	return exec.Command("/etc/init.d/beszel-agent", "restart").Run()
-}
-
-type freeBSDRestarter struct{ cmd string }
-
-func (f *freeBSDRestarter) Restart() error {
-	if err := exec.Command(f.cmd, "beszel-agent", "status").Run(); err != nil {
-		return nil
-	}
-	ghupdate.ColorPrint(ghupdate.ColorYellow, "Restarting beszel-agent via FreeBSD rc…")
-	return exec.Command(f.cmd, "beszel-agent", "restart").Run()
+	ghupdate.ColorPrint(ghupdate.ColorYellow, "Restarting "+serviceName+" via OpenRC…")
+	return exec.Command(o.cmd, serviceName, "restart").Run()
 }
 
 func detectRestarter() restarter {
@@ -63,33 +59,77 @@ func detectRestarter() restarter {
 	if path, err := exec.LookPath("rc-service"); err == nil {
 		return &openRCRestarter{cmd: path}
 	}
-	if path, err := exec.LookPath("procd"); err == nil {
-		return &openWRTRestarter{cmd: path}
-	}
-	if path, err := exec.LookPath("service"); err == nil {
-		if runtime.GOOS == "freebsd" {
-			return &freeBSDRestarter{cmd: path}
-		}
-	}
 	return nil
 }
 
-// Update checks GitHub for a newer release of beszel-agent, applies it,
-// fixes SELinux context if needed, and restarts the service.
-func Update(useMirror bool) error {
-	exePath, _ := os.Executable()
+// updateOptions holds everything selfUpdate needs, so tests can point it at a
+// local server and a temporary executable.
+type updateOptions struct {
+	owner, repo     string
+	apiBaseURL      string // empty: GitHub API
+	downloadBaseURL string // empty: github.com
+	httpClient      ghupdate.HttpClient
+	executablePath  string // empty: the running executable
+	dataDir         string
+}
+
+// errNoBuildRepository names the build settings that are missing.
+func errNoBuildRepository(owner, repo string) error {
+	var missing []string
+	if owner == "" {
+		missing = append(missing, "UpdateOwner")
+	}
+	if repo == "" {
+		missing = append(missing, "UpdateRepo")
+	}
+	return fmt.Errorf("self-update is unavailable: this binary was built without %s; "+
+		"build with -ldflags \"-X github.com/henrygd/beszel/agent.UpdateOwner=<owner> -X github.com/henrygd/beszel/agent.UpdateRepo=<repo>\"",
+		strings.Join(missing, " and "))
+}
+
+// selfUpdate replaces the executable with the latest release of the build
+// repository when that release is newer than the agent's own version.
+func selfUpdate(opts updateOptions) (bool, error) {
+	if opts.owner == "" || opts.repo == "" {
+		return false, errNoBuildRepository(opts.owner, opts.repo)
+	}
+	return ghupdate.Update(ghupdate.Config{
+		Owner:             opts.owner,
+		Repo:              opts.repo,
+		ArchiveExecutable: beszel.AppName,
+		CurrentVersion:    beszel.Version,
+		HttpClient:        opts.httpClient,
+		DataDir:           opts.dataDir,
+		ExecutablePath:    opts.executablePath,
+		APIBaseURL:        opts.apiBaseURL,
+		DownloadBaseURL:   opts.downloadBaseURL,
+	})
+}
+
+// Update checks the build repository for a newer release of the agent,
+// applies it, fixes SELinux context if needed, and restarts the service.
+func Update() error {
+	if UpdateOwner == "" || UpdateRepo == "" {
+		return errNoBuildRepository(UpdateOwner, UpdateRepo)
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return err
+	}
 
 	dataDir, err := GetDataDir()
 	if err != nil {
 		dataDir = os.TempDir()
 	}
-	updated, err := ghupdate.Update(ghupdate.Config{
-		ArchiveExecutable: "beszel-agent",
-		DataDir:           dataDir,
-		UseMirror:         useMirror,
+	updated, err := selfUpdate(updateOptions{
+		owner:          UpdateOwner,
+		repo:           UpdateRepo,
+		executablePath: exePath,
+		dataDir:        dataDir,
 	})
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	if !updated {
 		return nil
@@ -99,9 +139,10 @@ func Update(useMirror bool) error {
 	if err := os.Chmod(exePath, 0755); err != nil {
 		ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set executable permissions: %v", err)
 	}
-	// set ownership to beszel:beszel if possible
+	// give the file to the service user (fails harmlessly where it does not exist)
 	if chownPath, err := exec.LookPath("chown"); err == nil {
-		if err := exec.Command(chownPath, "beszel:beszel", exePath).Run(); err != nil {
+		owner := serviceName + ":" + serviceName
+		if err := exec.Command(chownPath, owner, exePath).Run(); err != nil {
 			ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set file ownership: %v", err)
 		}
 	}

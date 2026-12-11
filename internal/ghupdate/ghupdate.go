@@ -1,6 +1,6 @@
 // Package ghupdate implements a new command to self update the current
-// executable with the latest GitHub release. This is based on PocketBase's
-// ghupdate package with modifications.
+// executable with the latest GitHub release of a given repository. This is
+// based on PocketBase's ghupdate package with modifications.
 package ghupdate
 
 import (
@@ -11,13 +11,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/henrygd/beszel"
 
 	"github.com/blang/semver"
 )
@@ -49,18 +49,19 @@ type HttpClient interface {
 }
 
 // Config defines the config options of the ghupdate plugin.
-//
-// NB! This plugin is considered experimental and its config options may change in the future.
 type Config struct {
-	// Owner specifies the account owner of the repository (default to "pocketbase").
+	// Owner specifies the account owner of the repository. Required.
 	Owner string
 
-	// Repo specifies the name of the repository (default to "pocketbase").
+	// Repo specifies the name of the repository. Required.
 	Repo string
 
-	// ArchiveExecutable specifies the name of the executable file in the release archive
-	// (default to "pocketbase"; an additional ".exe" check is also performed as a fallback).
+	// ArchiveExecutable specifies the name of the executable file in the release
+	// archive (an additional ".exe" check is also performed as a fallback).
 	ArchiveExecutable string
+
+	// CurrentVersion is the version releases are compared against. Required.
+	CurrentVersion string
 
 	// Optional context to use when fetching and downloading the latest release.
 	Context context.Context
@@ -72,14 +73,27 @@ type Config struct {
 	// The data directory to use when fetching and downloading the latest release.
 	DataDir string
 
-	// UseMirror specifies whether to use the beszel.dev mirror instead of GitHub API.
-	// When false (default), always uses api.github.com. When true, uses gh.beszel.dev.
-	UseMirror bool
+	// ExecutablePath is the file to replace. Defaults to the running executable.
+	ExecutablePath string
+
+	// APIBaseURL is the GitHub API base URL. Defaults to DefaultAPIBaseURL.
+	APIBaseURL string
+
+	// DownloadBaseURL is the base URL release assets must be downloaded from:
+	// an asset is accepted only under <DownloadBaseURL>/<Owner>/<Repo>/releases/download/.
+	// Defaults to DefaultDownloadBaseURL.
+	DownloadBaseURL string
 }
 
+const (
+	// DefaultAPIBaseURL is the GitHub API base URL.
+	DefaultAPIBaseURL = "https://api.github.com"
+	// DefaultDownloadBaseURL is the base URL of GitHub release downloads.
+	DefaultDownloadBaseURL = "https://github.com"
+)
+
 type updater struct {
-	config         Config
-	currentVersion string
+	config Config
 }
 
 // ErrSelfUpdateDisabled is returned by Update when the binary was built with
@@ -91,27 +105,25 @@ func Update(config Config) (updated bool, err error) {
 		return false, ErrSelfUpdateDisabled
 	}
 
-	p := &updater{
-		currentVersion: beszel.Version,
-		config:         config,
-	}
+	p := &updater{config: config}
 
 	return p.update()
 }
 
 func (p *updater) update() (updated bool, err error) {
+	if p.config.Owner == "" || p.config.Repo == "" {
+		return false, errors.New("the repository to update from is not set")
+	}
+
+	currentVersion, err := semver.ParseTolerant(p.config.CurrentVersion)
+	if err != nil {
+		return false, fmt.Errorf("invalid current version %q: %w", p.config.CurrentVersion, err)
+	}
+
 	ColorPrint(ColorYellow, "Fetching release information...")
 
 	if p.config.DataDir == "" {
 		p.config.DataDir = os.TempDir()
-	}
-
-	if p.config.Owner == "" {
-		p.config.Owner = "henrygd"
-	}
-
-	if p.config.Repo == "" {
-		p.config.Repo = "beszel"
 	}
 
 	if p.config.Context == nil {
@@ -122,36 +134,49 @@ func (p *updater) update() (updated bool, err error) {
 		p.config.HttpClient = http.DefaultClient
 	}
 
+	if p.config.APIBaseURL == "" {
+		p.config.APIBaseURL = DefaultAPIBaseURL
+	}
+
+	if p.config.DownloadBaseURL == "" {
+		p.config.DownloadBaseURL = DefaultDownloadBaseURL
+	}
+
 	var latest *release
 
-	apiURL := getApiURL(p.config.UseMirror, p.config.Owner, p.config.Repo)
-	if p.config.UseMirror {
-		ColorPrint(ColorYellow, "Using mirror for update.")
-	}
+	apiURL := latestReleaseURL(p.config.APIBaseURL, p.config.Owner, p.config.Repo)
 
 	latest, err = FetchLatestRelease(p.config.Context, p.config.HttpClient, apiURL)
 	if err != nil {
 		return false, err
 	}
 
-	currentVersion := semver.MustParse(strings.TrimPrefix(p.currentVersion, "v"))
-	newVersion := semver.MustParse(strings.TrimPrefix(latest.Tag, "v"))
+	newVersion, err := semver.ParseTolerant(latest.Tag)
+	if err != nil {
+		return false, fmt.Errorf("invalid release tag %q: %w", latest.Tag, err)
+	}
 
 	if newVersion.LTE(currentVersion) {
-		ColorPrintf(ColorGreen, "You already have the latest version %s.", p.currentVersion)
+		ColorPrintf(ColorGreen, "You already have the latest version %s.", p.config.CurrentVersion)
 		return false, nil
 	}
 
-	suffix := archiveSuffix(p.config.ArchiveExecutable, runtime.GOOS, runtime.GOARCH, buildGOARM)
-	asset, err := latest.findAssetBySuffix(suffix)
+	asset, err := latest.findAssetByName(ArchiveName(p.config.ArchiveExecutable))
 	if err != nil {
 		return false, err
+	}
+
+	// Only accept an asset published by the repository the update was asked
+	// from, whatever the release metadata says.
+	downloadPrefix := releaseDownloadPrefix(p.config.DownloadBaseURL, p.config.Owner, p.config.Repo)
+	if !assetURLAllowed(asset.DownloadUrl, downloadPrefix) {
+		return false, fmt.Errorf("refusing to download %q: it is not a release asset of %s/%s", asset.DownloadUrl, p.config.Owner, p.config.Repo)
 	}
 
 	if err := os.MkdirAll(p.config.DataDir, 0755); err != nil {
 		return false, fmt.Errorf("failed to create update data directory: %w", err)
 	}
-	releaseDir, err := os.MkdirTemp(p.config.DataDir, ".beszel_update-")
+	releaseDir, err := os.MkdirTemp(p.config.DataDir, ".update-")
 	if err != nil {
 		return false, fmt.Errorf("failed to create update directory: %w", err)
 	}
@@ -164,7 +189,7 @@ func (p *updater) update() (updated bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if err := downloadFile(p.config.Context, p.config.HttpClient, asset.DownloadUrl, assetPath, p.config.UseMirror); err != nil {
+	if err := downloadFile(p.config.Context, p.config.HttpClient, asset.DownloadUrl, assetPath); err != nil {
 		return false, err
 	}
 	ColorPrint(ColorYellow, "Verifying checksum...")
@@ -183,9 +208,11 @@ func (p *updater) update() (updated bool, err error) {
 
 	ColorPrint(ColorYellow, "Replacing the executable...")
 
-	oldExec, err := os.Executable()
-	if err != nil {
-		return false, err
+	oldExec := p.config.ExecutablePath
+	if oldExec == "" {
+		if oldExec, err = os.Executable(); err != nil {
+			return false, err
+		}
 	}
 	renamedOldExec := oldExec + ".old"
 	defer os.Remove(renamedOldExec)
@@ -243,12 +270,12 @@ func (p *updater) update() (updated bool, err error) {
 	return true, nil
 }
 
-func FetchLatestRelease(ctx context.Context, client HttpClient, url string) (*release, error) {
-	if url == "" {
-		url = getApiURL(false, "henrygd", "beszel")
+func FetchLatestRelease(ctx context.Context, client HttpClient, releaseURL string) (*release, error) {
+	if releaseURL == "" {
+		return nil, errors.New("no release URL")
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", releaseURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -284,14 +311,10 @@ func FetchLatestRelease(ctx context.Context, client HttpClient, url string) (*re
 func downloadFile(
 	ctx context.Context,
 	client HttpClient,
-	url string,
+	downloadURL string,
 	destPath string,
-	useMirror bool,
 ) error {
-	if useMirror {
-		url = strings.Replace(url, "github.com", "gh.beszel.dev", 1)
-	}
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", downloadURL, nil)
 	if err != nil {
 		return err
 	}
@@ -359,16 +382,21 @@ func copyFile(src, dst string) error {
 	return destFile.Chmod(sourceInfo.Mode())
 }
 
+// ArchiveName returns the name of the release archive for this platform.
+func ArchiveName(binaryName string) string {
+	return archiveSuffix(binaryName, runtime.GOOS, runtime.GOARCH, buildGOARM)
+}
+
 func archiveSuffix(binaryName, goos, goarch, goarm string) string {
 	if goos == "windows" {
 		return fmt.Sprintf("%s_%s_%s.zip", binaryName, goos, goarch)
 	}
-	// Use glibc build for agent on glibc systems (includes NVML support via purego)
-	if binaryName == "beszel-agent" && goos == "linux" && goarch == "amd64" && isGlibc() {
+	// Use glibc build on glibc systems (includes NVML support via purego)
+	if goos == "linux" && goarch == "amd64" && isGlibc() {
 		return fmt.Sprintf("%s_%s_%s_glibc.tar.gz", binaryName, goos, goarch)
 	}
 	armSuffix := ""
-	if binaryName == "beszel-agent" && goarch == "arm" && (goarm == "5" || goarm == "7") {
+	if goarch == "arm" && (goarm == "5" || goarm == "7") {
 		armSuffix = "v" + goarm
 	}
 	return fmt.Sprintf("%s_%s_%s%s.tar.gz", binaryName, goos, goarch, armSuffix)
@@ -397,9 +425,29 @@ func isGlibc() bool {
 	return false
 }
 
-func getApiURL(useMirror bool, owner, repo string) string {
-	if useMirror {
-		return fmt.Sprintf("https://gh.beszel.dev/repos/%s/%s/releases/latest?api=true", owner, repo)
+func latestReleaseURL(apiBaseURL, owner, repo string) string {
+	return fmt.Sprintf("%s/repos/%s/%s/releases/latest", strings.TrimRight(apiBaseURL, "/"), url.PathEscape(owner), url.PathEscape(repo))
+}
+
+func releaseDownloadPrefix(downloadBaseURL, owner, repo string) string {
+	return fmt.Sprintf("%s/%s/%s/releases/download/", strings.TrimRight(downloadBaseURL, "/"), url.PathEscape(owner), url.PathEscape(repo))
+}
+
+// assetURLAllowed reports whether rawURL is a plain URL (no dot segments,
+// escapes, query or fragment) under prefix.
+func assetURLAllowed(rawURL, prefix string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.RawPath != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return false
 	}
-	return fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", owner, repo)
+	if path.Clean(u.Path) != u.Path {
+		return false
+	}
+	return hasPrefixFold(rawURL, prefix)
+}
+
+// hasPrefixFold reports whether s begins with prefix, ignoring case: GitHub
+// owner and repository names are case-insensitive.
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }

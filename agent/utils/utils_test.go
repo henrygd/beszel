@@ -156,3 +156,43 @@ func TestGetEnv(t *testing.T) {
 		assert.Empty(t, val)
 	})
 }
+
+func TestGetEnvPrecedence(t *testing.T) {
+	const key = "TEST_PRECEDENCE_VAR"
+
+	t.Run("INFRARR_AGENT_ wins over BESZEL_AGENT_ and plain", func(t *testing.T) {
+		t.Setenv("INFRARR_AGENT_"+key, "infrarr")
+		t.Setenv("BESZEL_AGENT_"+key, "beszel")
+		t.Setenv(key, "plain")
+
+		val, exists := GetEnv(key)
+		assert.True(t, exists)
+		assert.Equal(t, "infrarr", val)
+	})
+
+	t.Run("BESZEL_AGENT_ wins over plain", func(t *testing.T) {
+		t.Setenv("BESZEL_AGENT_"+key, "beszel")
+		t.Setenv(key, "plain")
+
+		val, exists := GetEnv(key)
+		assert.True(t, exists)
+		assert.Equal(t, "beszel", val)
+	})
+
+	t.Run("plain name is the last resort", func(t *testing.T) {
+		t.Setenv(key, "plain")
+
+		val, exists := GetEnv(key)
+		assert.True(t, exists)
+		assert.Equal(t, "plain", val)
+	})
+
+	t.Run("an empty INFRARR_AGENT_ value still counts as set", func(t *testing.T) {
+		t.Setenv("INFRARR_AGENT_"+key, "")
+		t.Setenv(key, "plain")
+
+		val, exists := GetEnv(key)
+		assert.True(t, exists)
+		assert.Empty(t, val)
+	})
+}

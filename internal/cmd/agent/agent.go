@@ -21,7 +21,7 @@ import (
 type noKeyProvidedError struct{}
 
 func (noKeyProvidedError) Error() string {
-	return "no key provided: must set -key flag, KEY env var, or KEY_FILE env var. Use 'beszel-agent help' for usage"
+	return "no key provided: must set -key flag, KEY env var, or KEY_FILE env var. Use '" + beszel.AppName + " help' for usage"
 }
 
 // parseKeyOrFile parses inline SSH public key material, falling back to
@@ -106,7 +106,7 @@ func (opts *cmdOptions) parse() bool {
 		builder.WriteString("\nCommands:\n")
 		builder.WriteString("  health       Check if the agent is running\n")
 		if !ghupdate.SelfUpdateDisabled {
-			builder.WriteString("  update       Update to the latest version\n")
+			builder.WriteString("  update       Update to the latest release of the repository this binary was built from\n")
 		}
 		builder.WriteString("\nFlags:\n")
 		fmt.Print(builder.String())
@@ -119,13 +119,15 @@ func (opts *cmdOptions) parse() bool {
 	// Must run after pflag.Parse()
 	switch {
 	case *version:
-		fmt.Println(beszel.AppName+"-agent", beszel.Version)
+		fmt.Println(beszel.AppName, beszel.Version)
 		return true
 	case *help || subcommand == "help":
 		pflag.Usage()
 		return true
 	case subcommand == "update":
-		agent.Update(false)
+		if err := agent.Update(); err != nil {
+			log.Fatal(err)
+		}
 		return true
 	}
 

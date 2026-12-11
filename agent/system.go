@@ -27,6 +27,7 @@ import (
 
 // Sets initial / non-changing values about the host system
 func (a *Agent) refreshSystemDetails() {
+	// The agent's own version; the wire protocol is beszel.ProtocolVersion.
 	a.systemInfo.AgentVersion = beszel.Version
 
 	// get host info from Docker if available
