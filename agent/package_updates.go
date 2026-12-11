@@ -232,9 +232,10 @@ func aptCounts(packages []system.PackageUpdate) []uint16 {
 }
 
 // checkApt simulates a full upgrade against the current package lists.
-// It never refreshes the lists; apt-daily or the user does that.
+// It never refreshes the lists; apt-daily or the user does that. -V adds
+// versions to the package lists, including the phasing deferral list.
 func checkApt(ctx context.Context) (packageUpdatesResult, error) {
-	out, err := runPackageCommand(ctx, nil, "apt-get", "-s", "dist-upgrade")
+	out, err := runPackageCommand(ctx, nil, "apt-get", "-s", "-V", "dist-upgrade")
 	if err != nil {
 		return packageUpdatesResult{}, err
 	}
@@ -400,8 +401,10 @@ func checkApk(ctx context.Context) (packageUpdatesResult, error) {
 // Packages listed in the "deferred due to phasing" section are kept back by a
 // phased rollout: they are marked Phased and, if apt nevertheless prints an
 // Inst line for them, stay the single entry so the count can exclude them.
+// With -V the section lists "name (current => available)" per line; without it,
+// only names.
 func parseAptSimulate(out string) (packages []system.PackageUpdate) {
-	deferred := make(map[string]struct{})
+	var deferred []system.PackageUpdate
 	inDeferred := false
 	scanner := bufio.NewScanner(strings.NewReader(out))
 	for scanner.Scan() {
@@ -411,9 +414,7 @@ func parseAptSimulate(out string) (packages []system.PackageUpdate) {
 			if !strings.HasPrefix(line, " ") {
 				inDeferred = false
 			} else {
-				for _, name := range strings.Fields(line) {
-					deferred[name] = struct{}{}
-				}
+				deferred = append(deferred, parseAptDeferredLine(line)...)
 				continue
 			}
 		}
@@ -436,15 +437,32 @@ func parseAptSimulate(out string) (packages []system.PackageUpdate) {
 		packages = append(packages, pkg)
 	}
 	// each deferred package is either merged into its own Inst line or appended
-	// name-only, since the deferral section does not carry versions
-	for name := range deferred {
-		if i := slices.IndexFunc(packages, func(pkg system.PackageUpdate) bool { return pkg.Name == name }); i >= 0 {
+	for _, d := range deferred {
+		if i := slices.IndexFunc(packages, func(pkg system.PackageUpdate) bool { return pkg.Name == d.Name }); i >= 0 {
 			packages[i].Phased = true
 			continue
 		}
-		packages = append(packages, system.PackageUpdate{Name: name, Phased: true})
+		packages = append(packages, d)
 	}
 	return packages
+}
+
+// parseAptDeferredLine parses one line of apt's phasing deferral list: either
+// "name (current => available)", as printed with -V, or a list of names.
+func parseAptDeferredLine(line string) []system.PackageUpdate {
+	trimmed := strings.TrimSpace(line)
+	if name, versions, ok := strings.Cut(trimmed, " ("); ok {
+		current, available, ok := strings.Cut(strings.TrimSuffix(versions, ")"), " => ")
+		if ok {
+			return []system.PackageUpdate{{Name: name, Current: current, Available: available, Phased: true}}
+		}
+	}
+	names := strings.Fields(trimmed)
+	pkgs := make([]system.PackageUpdate, 0, len(names))
+	for _, name := range names {
+		pkgs = append(pkgs, system.PackageUpdate{Name: name, Phased: true})
+	}
+	return pkgs
 }
 
 // parseDnfCheckUpdate parses "name.arch version repo" lines, stopping at the

@@ -180,6 +180,22 @@ Inst apparmor [4.0] (4.1 Ubuntu:24.04/noble-updates [amd64])
 	})
 }
 
+func TestParseAptSimulateVerboseDeferred(t *testing.T) {
+	out := `The following upgrades have been deferred due to phasing:
+   apt (3.2.1ubuntu0.1 => 3.2.2ubuntu0.1)
+   tmux (3.5a-3 => 3.5a-3ubuntu0.1)
+The following packages will be upgraded:
+   libc6 (2.35-0ubuntu3.4 => 2.35-0ubuntu3.15)
+1 upgraded, 0 newly installed, 0 to remove and 2 not upgraded.
+Inst libc6 [2.35-0ubuntu3.4] (2.35-0ubuntu3.15 Ubuntu:22.04/jammy-security [amd64])
+`
+	packages := parseAptSimulate(out)
+	assert.Len(t, packages, 3)
+	assert.Equal(t, system.PackageUpdate{Name: "apt", Current: "3.2.1ubuntu0.1", Available: "3.2.2ubuntu0.1", Phased: true}, findPackage(t, packages, "apt"))
+	assert.Equal(t, system.PackageUpdate{Name: "tmux", Current: "3.5a-3", Available: "3.5a-3ubuntu0.1", Phased: true}, findPackage(t, packages, "tmux"))
+	assert.Equal(t, []uint16{1, 1, 2}, aptCounts(packages))
+}
+
 func TestPackageCounts(t *testing.T) {
 	packages := []system.PackageUpdate{
 		{Name: "a", Security: true},
