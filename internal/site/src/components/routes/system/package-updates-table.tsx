@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-table"
 import {
 	ArrowUpDownIcon,
+	ClockIcon,
 	GitCompareArrowsIcon,
 	PackageCheckIcon,
 	PackageIcon,
@@ -28,6 +29,7 @@ import { DataTablePagination, usePagination } from "@/components/ui/data-table-p
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { pb } from "@/lib/api"
 import { classifyVersionChange, type VersionChange } from "@/lib/package-updates"
 import { cn, formatShortDate } from "@/lib/utils"
@@ -102,7 +104,25 @@ function getColumns(securityKnown: boolean): ColumnDef<PackageUpdateRow>[] {
 					Icon={PackageIcon}
 				/>
 			),
-			cell: ({ getValue }) => <span className="ms-1.5 block">{getValue() as string}</span>,
+			cell: ({ row }) =>
+				row.original.phased ? (
+					<span className="ms-1.5 flex items-center gap-2">
+						{row.original.name}
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<ClockIcon
+									className="size-3.5 shrink-0 text-muted-foreground"
+									aria-label={t({ message: "Held back", comment: "Package update held back by a phased rollout" })}
+								/>
+							</TooltipTrigger>
+							<TooltipContent>
+								<Trans>Held back by a phased rollout.</Trans>
+							</TooltipContent>
+						</Tooltip>
+					</span>
+				) : (
+					<span className="ms-1.5 block">{row.original.name}</span>
+				),
 		},
 		{
 			id: "current",
@@ -173,37 +193,57 @@ function getColumns(securityKnown: boolean): ColumnDef<PackageUpdateRow>[] {
 
 /**
  * Lists pending package updates reported by the agent. The agent caches the result of
- * its background check, so this refetches only when the update counts change.
+ * its background check, so this refetches when the counts change or the system reconnects.
  */
-export default function PackageUpdatesTable({ systemId, counts }: { systemId: string; counts: string }) {
-	const [data, setData] = useState<PackageUpdates | null>(null)
-	const [error, setError] = useState<string | null>(null)
+export default function PackageUpdatesTable({
+	systemId,
+	counts,
+	isOnline,
+}: {
+	systemId: string
+	counts: string
+	isOnline: boolean
+}) {
+	// The last result stays on screen while new counts are fetched, so the card does
+	// not disappear on every check or reconnect. It is dropped when the system changes.
+	const [result, setResult] = useState<{
+		systemId: string
+		data?: PackageUpdates
+		error?: string
+	} | null>(null)
+	const currentResult = result?.systemId === systemId ? result : null
+	const data = currentResult?.data
+	const error = currentResult?.error
 	const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }])
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
 
 	useEffect(() => {
+		if (!isOnline) return
 		let cancelled = false
 		pb.send<PackageUpdates>("/api/beszel/package-updates", { query: { system: systemId } })
 			.then((result) => {
 				if (cancelled) return
-				setData(result)
-				setError(null)
+				setResult({ systemId, data: result })
 			})
 			.catch((err) => {
 				if (cancelled) return
-				setError(err?.message || t`Failed to load package updates`)
+				setResult({ systemId, error: err?.message || t`Failed to load package updates` })
 			})
 		return () => {
 			cancelled = true
 		}
-	}, [systemId, counts])
+	}, [systemId, counts, isOnline])
 
 	const rows = useMemo<PackageUpdateRow[]>(
 		() => (data?.packages ?? []).map((pkg) => ({ ...pkg, change: classifyVersionChange(pkg.current, pkg.available) })),
 		[data]
 	)
-	const securityKnown = !!data?.securityKnown
+	// While offline the list is not fetched, so the summary uses the counts
+	// [installable, security?, phased?] from the system record.
+	const cachedCounts = counts.split(",").map(Number)
+	const securityKnown = isOnline ? !!data?.securityKnown : cachedCounts.length > 1 && cachedCounts[1] >= 0
+	const phasedCount = isOnline ? rows.filter((pkg) => pkg.phased).length : (cachedCounts[2] ?? 0)
 	const columns = useMemo(() => getColumns(securityKnown), [securityKnown])
 
 	const table = useReactTable({
@@ -234,12 +274,13 @@ export default function PackageUpdatesTable({ systemId, counts }: { systemId: st
 		},
 	})
 
-	if (!data && !error) {
+	if (isOnline && !data && !error) {
 		return null
 	}
 
-	const securityCount = rows.filter((pkg) => pkg.security).length
-	const tableRows = table.getRowModel().rows
+	const securityCount = isOnline ? rows.filter((pkg) => pkg.security).length : cachedCounts[1]
+	// offline the last list may be stale, so only the message row is shown
+	const tableRows = isOnline && !error ? table.getRowModel().rows : []
 
 	return (
 		<Card className="@container w-full px-3 py-5 sm:py-6 sm:px-6">
@@ -250,20 +291,26 @@ export default function PackageUpdatesTable({ systemId, counts }: { systemId: st
 							<Trans>Package Updates</Trans>
 						</CardTitle>
 						<CardDescription className="flex items-center flex-wrap">
-							{data?.manager && (
+							{isOnline && data?.manager && (
 								<>
 									<span className="font-mono">{data.manager}</span>
 									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
 								</>
 							)}
-							<Trans>Total: {rows.length}</Trans>
+							<Trans>Total: {isOnline ? rows.length : cachedCounts[0] + phasedCount}</Trans>
+							{phasedCount > 0 && (
+								<>
+									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
+									<Trans comment="Package updates held back by a phased rollout">Phased: {phasedCount}</Trans>
+								</>
+							)}
 							{securityKnown && (
 								<>
 									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
 									<Trans>Security: {securityCount}</Trans>
 								</>
 							)}
-							{!!data?.checkedAt && (
+							{isOnline && !!data?.checkedAt && (
 								<>
 									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
 									<Trans>Checked {formatShortDate(new Date(data.checkedAt * 1000).toISOString())}</Trans>
@@ -271,7 +318,7 @@ export default function PackageUpdatesTable({ systemId, counts }: { systemId: st
 							)}
 						</CardDescription>
 					</div>
-					{rows.length > 0 && (
+					{isOnline && rows.length > 0 && (
 						<div className="relative ms-auto w-full max-w-full md:w-64">
 							<Input
 								placeholder={t`Filter...`}
@@ -295,45 +342,52 @@ export default function PackageUpdatesTable({ systemId, counts }: { systemId: st
 					)}
 				</div>
 			</CardHeader>
-			{error ? (
-				<p className="px-2 sm:px-1 text-sm text-muted-foreground">{error}</p>
-			) : (
-				<div className="max-w-full relative overflow-x-auto border rounded-md">
-					<table className="text-sm w-full text-nowrap">
-						<TableHeader className="sticky top-0 z-50 w-full border-b-2">
-							{table.getHeaderGroups().map((headerGroup) => (
-								<tr key={headerGroup.id}>
-									{headerGroup.headers.map((header) => (
-										<TableHead className={cn("px-2", header.column.id === "change" && "w-0")} key={header.id}>
-											{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-										</TableHead>
+			<div className="max-w-full relative overflow-x-auto border rounded-md">
+				<table className="text-sm w-full text-nowrap">
+					<TableHeader className="sticky top-0 z-50 w-full border-b-2">
+						{table.getHeaderGroups().map((headerGroup) => (
+							<tr key={headerGroup.id}>
+								{headerGroup.headers.map((header) => (
+									<TableHead className={cn("px-2", header.column.id === "change" && "w-0")} key={header.id}>
+										{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+									</TableHead>
+								))}
+							</tr>
+						))}
+					</TableHeader>
+					<TableBody>
+						{tableRows.length ? (
+							tableRows.map((row) => (
+								<TableRow key={row.id} className={cn(row.original.phased && "text-muted-foreground")}>
+									{row.getVisibleCells().map((cell) => (
+										<TableCell key={cell.id} className="py-2.5">
+											{flexRender(cell.column.columnDef.cell, cell.getContext())}
+										</TableCell>
 									))}
-								</tr>
-							))}
-						</TableHeader>
-						<TableBody>
-							{tableRows.length ? (
-								tableRows.map((row) => (
-									<TableRow key={row.id}>
-										{row.getVisibleCells().map((cell) => (
-											<TableCell key={cell.id} className="py-2.5">
-												{flexRender(cell.column.columnDef.cell, cell.getContext())}
-											</TableCell>
-										))}
-									</TableRow>
-								))
-							) : (
-								<TableRow>
-									<TableCell colSpan={columns.length} className="h-24 text-center pointer-events-none">
-										{rows.length ? <Trans>No results.</Trans> : <Trans>Up to date</Trans>}
-									</TableCell>
 								</TableRow>
-							)}
-						</TableBody>
-					</table>
-				</div>
-			)}
-			{!error && <DataTablePagination table={table} showSelected={false} />}
+							))
+						) : (
+							<TableRow>
+								<TableCell
+									colSpan={columns.length}
+									className="h-37 text-center whitespace-normal text-muted-foreground pointer-events-none"
+								>
+									{!isOnline ? (
+										<Trans>Package details will be refreshed when the system is back online.</Trans>
+									) : error ? (
+										error
+									) : rows.length ? (
+										<Trans>No results.</Trans>
+									) : (
+										<Trans>Up to date</Trans>
+									)}
+								</TableCell>
+							</TableRow>
+						)}
+					</TableBody>
+				</table>
+			</div>
+			{isOnline && !error && <DataTablePagination table={table} showSelected={false} />}
 		</Card>
 	)
 }

@@ -133,7 +133,7 @@ func (t *SSHTransport) Request(ctx context.Context, action common.WebSocketActio
 	}
 
 	if resp.Error != "" {
-		return errors.New(resp.Error)
+		return AgentError(resp.Error)
 	}
 
 	if err := session.Wait(); err != nil {
@@ -282,6 +282,10 @@ func (t *SSHTransport) RequestWithRetry(ctx context.Context, action common.WebSo
 // isConnectionError checks if an error indicates a connection problem.
 func isConnectionError(err error) bool {
 	if err == nil {
+		return false
+	}
+	// The agent responded, so the connection works whatever the message says.
+	if _, ok := errors.AsType[AgentError](err); ok {
 		return false
 	}
 	errStr := err.Error()

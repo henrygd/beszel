@@ -61,7 +61,7 @@ func (um *UserManager) InitializeUserRole(e *core.RecordEvent) error {
 // Initialize user settings with defaults if not set
 func (um *UserManager) InitializeUserSettings(e *core.RecordEvent) error {
 	record := e.Record
-	// intialize settings with defaults (zero values can be ignored)
+	// initialize settings with defaults (zero values can be ignored)
 	settings := struct {
 		ChartTime string   `json:"chartTime"`
 		Emails    []string `json:"emails"`
