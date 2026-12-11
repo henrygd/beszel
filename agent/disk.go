@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -318,16 +320,26 @@ func findPartitionByFilesystemSetting(filesystem string, partitions []disk.Parti
 // discovered partition and falling back to any path that disk.Usage accepts.
 func (d *diskDiscovery) addConfiguredExtraFsEntry(filesystem, customName string) {
 	if p, found := findPartitionByFilesystemSetting(filesystem, d.partitions); found {
-		d.addFsStat(p.Device, p.Mountpoint, false, customName)
+		d.addConfiguredExtraMount(p.Device, p.Mountpoint, customName)
 		return
 	}
 
 	if _, err := d.usageFn(filesystem); err == nil {
-		d.addFsStat(filepath.Base(filesystem), filesystem, false, customName)
+		d.addConfiguredExtraMount(filepath.Base(filesystem), filesystem, customName)
 		return
 	} else {
 		slog.Error("Invalid filesystem", "name", filesystem, "err", err)
 	}
+}
+
+func (d *diskDiscovery) addConfiguredExtraMount(device, mountpoint, customName string) {
+	if volume, ok := resolveFolderVolume(mountpoint); ok {
+		if customName == "" {
+			customName = device
+		}
+		device = volume
+	}
+	d.addFsStat(device, mountpoint, false, customName)
 }
 
 // addConfiguredExtraFilesystems parses and registers the comma-separated
@@ -639,6 +651,7 @@ func windowsVolumeName(value string) (string, bool) {
 
 // Sets start values for disk I/O stats.
 func (a *Agent) initializeDiskIoStats(diskIoCounters map[string]disk.IOCountersStat) {
+	addFolderVolumeDiskIO(diskIoCounters, maps.Keys(a.fsStats))
 	a.fsNames = a.fsNames[:0]
 	now := time.Now()
 	// ZFS datasets have no /proc/diskstats entry, so they are excluded from
@@ -728,6 +741,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 func (a *Agent) updateDiskIo(cacheTimeMs uint16, systemStats *system.Stats) {
 	// disk i/o (cache-aware per interval)
 	if ioCounters, err := disk.IOCounters(a.fsNames...); err == nil {
+		addFolderVolumeDiskIO(ioCounters, slices.Values(a.fsNames))
 		// Ensure map for this interval exists
 		if _, ok := a.diskPrev[cacheTimeMs]; !ok {
 			a.diskPrev[cacheTimeMs] = make(map[string]prevDisk)
