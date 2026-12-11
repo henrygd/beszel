@@ -111,7 +111,7 @@ func testUpdateOptions(f *fakeReleases, owner, repo, exe string) updateOptions {
 }
 
 func TestUpdateRefusesWithoutBuildRepo(t *testing.T) {
-	f := newFakeReleases(t, "v0.2.0", "o/r", nil)
+	f := newFakeReleases(t, "v0.3.0", "o/r", nil)
 
 	for _, tc := range []struct {
 		name, owner, repo string
@@ -168,10 +168,10 @@ func TestUpdateUsesBuildRepoAndOwnVersion(t *testing.T) {
 	assert.True(t, strings.HasSuffix(archive, ".tar.gz"), archive)
 
 	newBinary := []byte("new infrarr-agent binary")
-	// v0.2.0 is newer than the agent version (0.1.0) but older than the
+	// v0.3.0 is newer than the agent version (0.2.0) but older than the
 	// protocol version (0.21.2): it is installed only if the agent compares
 	// against its own version. The upstream-named asset must be ignored.
-	f := newFakeReleases(t, "v0.2.0", "o/r", map[string][]byte{
+	f := newFakeReleases(t, "v0.3.0", "o/r", map[string][]byte{
 		archive: tarGz(t, "infrarr-agent", newBinary),
 		"beszel-agent_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz": tarGz(t, "beszel-agent", []byte("wrong")),
 	})
@@ -206,13 +206,13 @@ func TestUpdateUsesBuildRepoAndOwnVersion(t *testing.T) {
 	assert.Equal(t, string(newBinary), string(content))
 	assert.Equal(t, []string{
 		"/repos/o/r/releases/latest",
-		"/o/r/releases/download/v0.2.0/" + archive,
+		"/o/r/releases/download/v0.3.0/" + archive,
 	}, f.paths())
 }
 
 func TestUpdateKeepsCurrentWhenNotNewer(t *testing.T) {
 	archive := ghupdate.ArchiveName("infrarr-agent")
-	f := newFakeReleases(t, "v0.1.0", "o/r", map[string][]byte{
+	f := newFakeReleases(t, "v0.2.0", "o/r", map[string][]byte{
 		archive: tarGz(t, "infrarr-agent", []byte("same version")),
 	})
 	exe := fakeExecutable(t)
@@ -229,7 +229,7 @@ func TestUpdateKeepsCurrentWhenNotNewer(t *testing.T) {
 func TestUpdateRefusesAssetFromAnotherRepository(t *testing.T) {
 	archive := ghupdate.ArchiveName("infrarr-agent")
 	// The release of o/r lists an asset whose download URL belongs to another repository.
-	f := newFakeReleases(t, "v0.2.0", "other/repo", map[string][]byte{
+	f := newFakeReleases(t, "v0.3.0", "other/repo", map[string][]byte{
 		archive: tarGz(t, "infrarr-agent", []byte("foreign")),
 	})
 	exe := fakeExecutable(t)

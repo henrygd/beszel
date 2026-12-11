@@ -441,7 +441,7 @@ func TestVersionOutput(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.True(t, handled, "the program must exit after printing the version")
-			assert.Equal(t, "infrarr-agent 0.1.0\n", string(out))
+			assert.Equal(t, "infrarr-agent 0.2.0\n", string(out))
 		})
 	}
 }

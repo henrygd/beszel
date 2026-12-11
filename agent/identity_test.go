@@ -12,16 +12,16 @@ import (
 
 func TestVersionConstants(t *testing.T) {
 	assert.Equal(t, "infrarr-agent", beszel.AppName)
-	assert.Equal(t, "0.1.0", beszel.Version)
+	assert.Equal(t, "0.2.0", beszel.Version)
 	assert.Equal(t, "0.21.2", beszel.ProtocolVersion)
 }
 
 func TestServerIdentification(t *testing.T) {
-	assert.Equal(t, "SSH-2.0-infrarr-agent_0.1.0", newSSHServerConfig(nil).ServerVersion)
+	assert.Equal(t, "SSH-2.0-infrarr-agent_0.2.0", newSSHServerConfig(nil).ServerVersion)
 
 	// The identification a connecting client actually receives.
 	client := dialTestAgentClient(t, "SSH-2.0-beszel_0.21.2")
-	assert.Equal(t, "SSH-2.0-infrarr-agent_0.1.0", string(client.ServerVersion()))
+	assert.Equal(t, "SSH-2.0-infrarr-agent_0.2.0", string(client.ServerVersion()))
 }
 
 func TestCallerVersionParsedFromBeszelIdent(t *testing.T) {

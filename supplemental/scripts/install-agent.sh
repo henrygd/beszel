@@ -31,7 +31,7 @@ OPENRC_ERR="/var/log/$NAME.err"
 NL='
 '
 # Plain setting names the OpenRC script exports from the settings file (README).
-PLAIN_SETTINGS="KEY|KEY_FILE|LISTEN|PORT|NETWORK|DATA_DIR|LOG_LEVEL|FILESYSTEM|EXTRA_FILESYSTEMS|DISK_USAGE_CACHE|NICS|MEM_CALC|USE_CGROUP|SENSORS|PRIMARY_SENSOR|SYS_SENSORS|SENSORS_TIMEOUT|FAN_SENSORS|SKIP_GPU|GPU_COLLECTOR|NVML|AMD_SYSFS|INTEL_GPU_DEVICE|DOCKER_HOST|DOCKER_TIMEOUT|EXCLUDE_CONTAINERS|CONTAINER_NAME_LABEL|DOCKER_IMAGE_CHECK|SMART_DEVICES|SMART_DEVICES_SEPARATOR|EXCLUDE_SMART|SMART_INTERVAL|SKIP_SYSTEMD|SKIP_SYSTEMD_LOGS|SERVICE_PATTERNS|PACKAGE_UPDATES_INTERVAL|ZFS_INTERVAL|SKIP_WIFI|HOST_SYS"
+PLAIN_SETTINGS="KEY|KEY_FILE|LISTEN|PORT|NETWORK|DATA_DIR|LOG_LEVEL|FILESYSTEM|EXTRA_FILESYSTEMS|DISK_USAGE_CACHE|NICS|MEM_CALC|USE_CGROUP|SENSORS|PRIMARY_SENSOR|SYS_SENSORS|SENSORS_TIMEOUT|FAN_SENSORS|SKIP_GPU|GPU_COLLECTOR|NVML|AMD_SYSFS|INTEL_GPU_DEVICE|DOCKER_HOST|DOCKER_TIMEOUT|EXCLUDE_CONTAINERS|CONTAINER_NAME_LABEL|DOCKER_IMAGE_CHECK|SMART_DEVICES|SMART_DEVICES_SEPARATOR|EXCLUDE_SMART|SMART_INTERVAL|SKIP_SYSTEMD|SKIP_SYSTEMD_LOGS|SERVICE_PATTERNS|PACKAGE_UPDATES_INTERVAL|ZFS_INTERVAL|SKIP_WIFI|HOST_SYS|SKIP_CRON|HOST_ROOT"
 CRON_TAG="# $NAME-auto-update"
 CR=$(printf '\r')
 LISTEN_RE='^[][A-Za-z0-9.:_/-]+$'
@@ -66,6 +66,11 @@ Options:
                       metrics). The docker group is root-equivalent.
   --disk-group        Add the service user to the disk group (S.M.A.R.T.).
                       The disk group is root-equivalent.
+  --read-user-crontabs
+                      Let the agent read users' crontabs (systemd only): the
+                      unit gets CAP_DAC_READ_SEARCH, which lets the agent read
+                      any file on the machine. Kept on a re-run only if given
+                      again.
   --auto-update       Also install a daily job that runs '$NAME update' as root
   -u                  Uninstall the agent, its service, settings, user and data
   -h, --help          Show this help
@@ -276,6 +281,7 @@ UNINSTALL=false
 PORT_PROVIDED=false
 DOCKER_GROUP=false
 DISK_GROUP=false
+READ_USER_CRONTABS=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -302,6 +308,7 @@ while [ $# -gt 0 ]; do
     ;;
   --docker-group) DOCKER_GROUP=true ;;
   --disk-group) DISK_GROUP=true ;;
+  --read-user-crontabs) READ_USER_CRONTABS=true ;;
   --auto-update) AUTO_UPDATE=true ;;
   -u) UNINSTALL=true ;;
   -h | --help)
@@ -347,6 +354,10 @@ if [ "$UNINSTALL" = true ]; then
   echo "$NAME has been uninstalled."
   exit 0
 fi
+
+# OpenRC starts the agent as its user with no way to hand it one capability.
+[ "$READ_USER_CRONTABS" = false ] || [ "$INIT" = systemd ] ||
+  fail "--read-user-crontabs needs systemd; it is not supported under OpenRC."
 
 valid_repo "$REPO" || fail "Set the repository to install from with --repo <owner>/<repo> (letters, digits, '.', '_', '-')."
 case "$VERSION" in
@@ -484,6 +495,16 @@ if [ "$INIT" = systemd ]; then
     SUPPLEMENTARY_GROUPS="SupplementaryGroups=systemd-journal"
   fi
 
+  # Capabilities: none, unless --read-user-crontabs was given on this run.
+  # CAP_DAC_READ_SEARCH bypasses read permission checks on every file, so
+  # the agent can read users' crontabs in /var/spool/cron. The ambient set
+  # needs the same capability in the bounding set.
+  CAPABILITIES="CapabilityBoundingSet="
+  if [ "$READ_USER_CRONTABS" = true ]; then
+    CAPABILITIES="CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_DAC_READ_SEARCH"
+  fi
+
   # The unit holds no setting given on the command line, so it is rewritten on
   # every run. Local changes belong in a drop-in (systemctl edit $NAME).
   echo "Writing $SYSTEMD_UNIT..."
@@ -502,9 +523,10 @@ Restart=on-failure
 RestartSec=5
 StateDirectory=$NAME
 
-# Security/sandboxing settings. The agent runs without capabilities; see the
-# README for the drop-in that grants the ones S.M.A.R.T. on NVMe needs.
-CapabilityBoundingSet=
+# Security/sandboxing settings. The agent runs without capabilities unless
+# the installer was run with --read-user-crontabs; see the README for the
+# drop-in that grants the ones S.M.A.R.T. on NVMe needs.
+$CAPABILITIES
 KeyringMode=private
 LockPersonality=yes
 NoNewPrivileges=yes

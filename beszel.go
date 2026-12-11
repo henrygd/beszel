@@ -9,7 +9,7 @@ const (
 	// Version is the version of infrarr-agent itself. It is reported in the
 	// SSH identification and the system info, and self-update compares
 	// releases against it.
-	Version = "0.1.0"
+	Version = "0.2.0"
 	// ProtocolVersion is the Beszel version whose wire protocol this agent
 	// speaks. It is used only for wire-format decisions, never for updates.
 	ProtocolVersion = "0.21.2"

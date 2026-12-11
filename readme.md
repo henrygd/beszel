@@ -2,8 +2,8 @@
 
 A small, read-only monitoring agent for Linux machines. It answers requests over
 SSH with system metrics (CPU, memory, disks, network, temperatures), container
-statistics, GPU usage, S.M.A.R.T. disk health, systemd services and pending
-package updates. It is the agent Infrarr polls, and any caller that
+statistics, GPU usage, S.M.A.R.T. disk health, systemd services, systemd
+timers, cron jobs and pending package updates. It is the agent Infrarr polls, and any caller that
 speaks the Beszel agent protocol can use it.
 
 In the commands below, replace `<owner>` with the GitHub account that publishes
@@ -51,8 +51,8 @@ services:
       interval: 120s
 ```
 
-Image tags (each also exists with the version, for example `0.1.0` and
-`0.1.0-alpine`):
+Image tags (each also exists with the version, for example `0.2.0` and
+`0.2.0-alpine`):
 
 | Tag       | Base                       | Adds                                         |
 | --------- | -------------------------- | -------------------------------------------- |
@@ -63,6 +63,33 @@ Image tags (each also exists with the version, for example `0.1.0` and
 
 `network_mode: host` lets the agent see the host's network interfaces; without it
 it reports the container's own.
+
+Optional mounts, for an agent in a container (add only what you want; every
+mount is read-only):
+
+```yaml
+    volumes:
+      # systemd services and timers: the host's D-Bus system socket.
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+      # cron jobs: the host's cron sources under one prefix, named by HOST_ROOT.
+      # Mount only paths that exist on the host (Docker creates a missing
+      # source as an empty directory).
+      - /etc/crontab:/hostfs/etc/crontab:ro
+      - /etc/cron.d:/hostfs/etc/cron.d:ro
+      - /etc/cron.hourly:/hostfs/etc/cron.hourly:ro
+      - /etc/cron.daily:/hostfs/etc/cron.daily:ro
+      - /etc/cron.weekly:/hostfs/etc/cron.weekly:ro
+      - /etc/cron.monthly:/hostfs/etc/cron.monthly:ro
+      - /var/spool/cron:/hostfs/var/spool/cron:ro   # user crontabs
+      # - /etc/crontabs:/hostfs/etc/crontabs:ro     # user crontabs on Alpine
+    environment:
+      HOST_ROOT: /hostfs
+```
+
+The images run the agent as root inside the container, so it can read the
+mounted user crontabs; mounting `/var/spool/cron` therefore shows every user's
+crontab to the agent. Mounting the whole host root (`/:/hostfs:ro`) also works,
+but gives the agent read access to every file of the host.
 
 ### Binary and systemd (or OpenRC)
 
@@ -96,6 +123,7 @@ Options:
 | `-v <version>` | Release to install (default: the latest). |
 | `--docker-group` | Add the user to the `docker` group, for container metrics. |
 | `--disk-group` | Add the user to the `disk` group, for S.M.A.R.T. |
+| `--read-user-crontabs` | Let the agent read users' crontabs (systemd only, see below). |
 | `--auto-update` | Install the daily update job. |
 | `-u` | Uninstall: service, drop-ins, binary, settings, data, user, and the crontab line the script added. |
 
@@ -104,8 +132,25 @@ start a privileged container, a member of `disk` can read and write every disk
 directly. The script therefore only adds them when asked. `systemd-journal` (added
 to the unit, for service log lines) lets the agent read the whole system journal.
 
+**`--read-user-crontabs` lets the agent read every file on the machine.** Users'
+crontabs (`/var/spool/cron/crontabs/<user>` on Debian and Ubuntu,
+`/var/spool/cron/<user>` on Fedora and RHEL) are readable by root only, so
+without this option the agent lists the system crontabs and reports the users'
+directory as unreadable. With it, the unit gets `CAP_DAC_READ_SEARCH` (in its
+bounding set and as an ambient capability), which bypasses read permission
+checks on all files and directories: the agent, and the tools it runs
+(`journalctl`, `smartctl`...), can then read any file, including password
+hashes, private keys and raw disk devices. The agent itself only reads the
+fixed cron paths listed in [Cron jobs](#cron-jobs-request-101), but whoever
+controls the agent process could read everything. The unit's other sandboxing
+lines (`NoNewPrivileges`, `ProtectSystem=strict`...) stay as they are and do not
+cancel the capability. The option is not supported under OpenRC (the script
+refuses it there). Like the rest of the unit, it is rewritten on every run: the
+capability is kept only if `--read-user-crontabs` is given again.
+
 Running the script again upgrades the binary and keeps the settings, except the key
-file and the listen address when `-k` or `-p` are given. Every line of
+file and the listen address when `-k` or `-p` are given. Options that change the
+unit (`--read-user-crontabs`) apply only to the run that gives them. Every line of
 `/etc/infrarr-agent/env` setting `KEY`, `KEY_FILE`, `LISTEN` or `PORT` (plain,
 `BESZEL_AGENT_` or `INFRARR_AGENT_` form) is replaced by the script's own
 `LISTEN` and `KEY_FILE` lines, so `-k` really replaces the old keys; the script
@@ -163,11 +208,20 @@ SystemCallArchitectures=native
 WantedBy=multi-user.target
 ```
 
-The agent runs with no capabilities and cannot gain any (`NoNewPrivileges`,
-empty bounding set), so a `setcap` on a helper tool such as `smartctl` or
-`intel_gpu_top` has no effect under this unit. To grant a capability, use a
-drop-in that sets both lists, for example for S.M.A.R.T. on NVMe and SATA
-pass-through:
+With `--read-user-crontabs`, the script writes these two lines instead of the
+empty `CapabilityBoundingSet=` (for the `.deb` package's unit, or a unit written
+by hand, put them in a drop-in):
+
+```ini
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+```
+
+Otherwise the agent runs with no capabilities and cannot gain any
+(`NoNewPrivileges`, empty bounding set), so a `setcap` on a helper tool such as
+`smartctl` or `intel_gpu_top` has no effect under this unit. To grant a
+capability, use a drop-in that sets both lists (a drop-in adds to the unit's
+lists), for example for S.M.A.R.T. on NVMe and SATA pass-through:
 
 ```ini
 # systemctl edit infrarr-agent
@@ -221,12 +275,14 @@ command line, `-k/--key` and `-l/--listen` take precedence over `KEY` and `LISTE
 | `SMART_DEVICES_SEPARATOR` | `,` | Separator for `SMART_DEVICES`. |
 | `EXCLUDE_SMART` | – | Comma-separated devices to skip. |
 | `SMART_INTERVAL` | – | How often S.M.A.R.T. data is refreshed in the background (duration). |
-| `SKIP_SYSTEMD` | `false` | `true` disables systemd services. |
+| `SKIP_SYSTEMD` | `false` | `true` disables systemd services and timers. |
 | `SKIP_SYSTEMD_LOGS` | `false` | `true` refuses requests for service log lines. |
 | `SERVICE_PATTERNS` | `*service` | Comma-separated unit patterns to report. |
 | `PACKAGE_UPDATES_INTERVAL` | `1h` | How often pending package updates are checked; `0` disables. |
 | `ZFS_INTERVAL` | – | Refresh interval of ZFS pool and dataset details. |
 | `SKIP_WIFI` | `false` | `true` disables Wi-Fi details. |
+| `SKIP_CRON` | `false` | `true` disables cron jobs (request 101 answers an error). |
+| `HOST_ROOT` | – | Absolute path under which the host's cron sources are mounted (for an agent in a container, for example `/hostfs`). Any other value is ignored with a warning. Paths in answers are the host's, without this prefix. |
 
 `HUB_URL`, `TOKEN` and `DISABLE_SSH` are Beszel hub settings; they are ignored with
 a warning.
@@ -243,9 +299,82 @@ a warning.
 | Intel GPU | `intel_gpu_top` and `CAP_PERFMON` (binary install: a drop-in as above with `CAP_PERFMON`). For a container, the `intel` image with `cap_add: [CAP_PERFMON]` and `/dev/dri` mounted. |
 | S.M.A.R.T. | `smartctl` installed and access to the devices: the `disk` group (root-equivalent; `--disk-group`); NVMe needs `CAP_SYS_ADMIN` and some SATA/SAS pass-through `CAP_SYS_RAWIO` (drop-in above). For a container, the `alpine` image and, as an opt-in, `devices: ["/dev/sda:/dev/sda", "/dev/nvme0:/dev/nvme0"]` and `cap_add: [SYS_RAWIO, SYS_ADMIN]`. |
 | systemd services | The systemd D-Bus system bus. For a container, mount `/var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro`. |
+| systemd timers | Same as systemd services. |
+| Cron jobs | The system crontabs are world-readable on most systems: nothing to add. Users' crontabs: `--read-user-crontabs` for a binary install (it grants `CAP_DAC_READ_SEARCH`, see above). For a container, the cron sources mounted read-only under a prefix named by `HOST_ROOT` (see [Container](#container)). |
 | Service log lines | `journalctl` readable by the agent: the `systemd-journal` group (the install script adds it to the unit; it gives read access to the whole system journal). |
 | Pending package updates | A binary install on a machine with apt, dnf, zypper, pacman, apk or xbps. |
 | ZFS pools | `zpool` and `zfs` (in the `alpine`, `intel` and `nvidia` images). |
+
+## Cron jobs (request 101)
+
+The answer (`AgentResponse` field 7) lists the jobs, the commented-out jobs and
+the environment lines of these sources, in this order:
+
+1. `/etc/crontab` and the files of `/etc/cron.d` (lines with a user field);
+   names with a dot or ending in `~` are skipped, as cron does;
+2. users' crontabs in `/var/spool/cron/crontabs`, `/var/spool/cron` and
+   `/etc/crontabs` (Alpine); the file name is the user;
+3. the scripts of `/etc/cron.hourly`, `/etc/cron.daily`, `/etc/cron.weekly` and
+   `/etc/cron.monthly`, by file name only: a script is never opened. Each is
+   listed with user `root`, schedule `@hourly`, `@daily`, `@weekly` or
+   `@monthly`, and its path as the command; it is marked disabled when it is not
+   executable or its name is one `run-parts` skips (anything but letters,
+   digits, `_` and `-`).
+
+A line starting with `#` that reads as a job is listed as disabled; other
+comments and blank lines are skipped. A source that exists but cannot be read
+is listed as unreadable; a missing one is not listed. **No symbolic link is
+followed**: a source, a directory above it, or an entry of a cron directory that
+is a symbolic link is listed as unreadable, even if it points to a readable
+crontab. Other special files (directories, FIFOs, sockets) inside the cron
+directories are skipped.
+
+Environment lines (`NAME=value`) are listed with their value replaced by
+`<hidden>` when the name contains, in any case, `KEY`, `TOKEN`, `SECRET`, `PASS`,
+`AUTH`, `PRIVATE`, `DSN` or `CREDENTIAL`, or when the value holds a URL with a
+password (`scheme://user:password@`). **A secret written inside a command line
+is not hidden**: in `curl -H "Authorization: Bearer abc" ...` or
+`mysqldump -psecret ...`, the agent cannot tell the secret from the rest of the
+command, and the command is sent as written. Keep secrets in files or in
+environment lines with such a name, or set `SKIP_CRON=true`.
+
+The answer is bounded: 300 entries, 500 characters per command, 100 per
+schedule, 64 per user, 200 per source path, 64 unreadable sources, 256 files and
+1 MiB read per file, 4096 names per directory. When a limit cuts something, the
+answer says it is truncated. Control characters are removed from every field.
+The request takes no data from the caller (any data sent is ignored) and runs no
+command.
+
+## Timers (request 102)
+
+The answer (`AgentResponse` field 7) lists the systemd timer units with the unit
+each one starts, its next and last run (Unix milliseconds, 0 for none or never),
+the `Result` of the started service's last run, the timer's active state and its
+description. It is read over the D-Bus system bus, one connection per request,
+within 10 seconds; one read runs at a time (a request arriving meanwhile gets an
+error), and at most 300 timers are listed. No journal text is sent.
+
+- A timer that has both calendar and monotonic triggers shows only its calendar
+  next run.
+- Reading the last result of the unit a timer activates is a D-Bus property
+  read, which may make systemd load that unit briefly.
+
+## Capabilities (request 100)
+
+The answer lists the optional features this agent can report, and for each
+unavailable one a reason:
+
+| Feature | Available when | Reasons when not |
+| --- | --- | --- |
+| `containers` | the Docker or Podman API answers | `disabled by setting`, `no docker socket` |
+| `gpu` | a GPU collector was found | `disabled by setting`, `no gpu` |
+| `smart` | `smartctl` was found | `smartctl not found` |
+| `systemd` | the systemd bus was reached | `disabled by setting` (`SKIP_SYSTEMD=true`), `no systemd bus` |
+| `cron` | `SKIP_CRON` is not `true` and at least one cron source exists and can be read (a cron directory that can be listed counts, even if empty) | `disabled by setting`, `no readable crontab` |
+| `timers` | the systemd bus was reached and `SKIP_SYSTEMD` is not `true` | `disabled by setting`, `no systemd bus` |
+
+A request for a feature that is turned off or unavailable answers an error
+string.
 
 ## Updating
 
@@ -273,7 +402,8 @@ a warning.
 ## Security model
 
 - **Read-only.** Every request only reads the machine's state. No request runs a
-  command or opens a path chosen by the caller; requests that name a container or
+  command or opens a path chosen by the caller (cron jobs come from fixed paths
+  only); requests that name a container or
   a service only select which data is read. The agent itself runs a few tools with
   fixed arguments (`smartctl`, `journalctl`, GPU and package tools).
 - **Key-only SSH.** Only the public keys in `KEY`/`KEY_FILE` may connect. There are
@@ -284,8 +414,12 @@ a warning.
   binary and the settings belong to root. The features that need more are
   opt-in, and some of what they need is **root-equivalent**: the `docker` group
   (or a mounted Docker socket) and the `disk` group give full control of the
-  machine to whoever controls the agent process, and so does `CAP_SYS_ADMIN`.
+  machine to whoever controls the agent process, and so does `CAP_SYS_ADMIN`;
+  `--read-user-crontabs` (`CAP_DAC_READ_SEARCH`) lets it read every file.
   Grant them only for the features you want (see above).
+- **Cron commands are sent as written.** Only environment values with a
+  secret-looking name or a URL password are hidden; a secret inside a command is
+  not (see [Cron jobs](#cron-jobs-request-101)).
 - Limit who can reach the listening port (firewall, private network, or a Unix
   socket).
 

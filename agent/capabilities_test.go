@@ -57,7 +57,7 @@ func TestCapabilitiesAnswer(t *testing.T) {
 	require.NoError(t, cbor.Unmarshal(resp.Data, &caps))
 	assert.Equal(t, "infrarr-agent", caps.Agent)
 	assert.Equal(t, beszel.Version, caps.Version)
-	assert.Equal(t, "0.1.0", caps.Version)
+	assert.Equal(t, "0.2.0", caps.Version)
 	assert.Equal(t, "0.21.2", caps.Protocol)
 	assert.NotNil(t, caps.Features)
 	assert.NotNil(t, caps.Unavailable)

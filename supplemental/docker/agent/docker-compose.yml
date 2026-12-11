@@ -13,9 +13,18 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # monitor other disks / partitions by mounting a folder in /extra-filesystems
       # - /mnt/disk1/.infrarr:/extra-filesystems/disk1:ro
+      # systemd services and timers (opt-in): the host's D-Bus system socket
+      # - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+      # cron jobs (opt-in): mount the host's cron sources that exist, read-only,
+      # under /hostfs and set HOST_ROOT below; /var/spool/cron holds users' crontabs
+      # - /etc/crontab:/hostfs/etc/crontab:ro
+      # - /etc/cron.d:/hostfs/etc/cron.d:ro
+      # - /etc/cron.daily:/hostfs/etc/cron.daily:ro
+      # - /var/spool/cron:/hostfs/var/spool/cron:ro
     environment:
       LISTEN: 45876
       KEY: "<public key of the caller>"
+      # HOST_ROOT: /hostfs
     healthcheck:
       test: ["CMD", "/infrarr-agent", "health"]
       interval: 120s
