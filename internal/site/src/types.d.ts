@@ -95,7 +95,7 @@ export interface SystemInfo {
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
-	pu?: [number, number?]
+	pu?: [number, number?, number?]
 	/** proxmox guests [total, running], missing if the last poll failed (use pvc to check if configured) */
 	pve?: [number, number]
 	/** proxmox monitoring is configured on the agent */
@@ -244,6 +244,8 @@ export interface PackageUpdate {
 	current?: string
 	available: string
 	security?: boolean
+	/** true if the package is held back by a phased update rollout */
+	phased?: boolean
 }
 
 export interface PackageUpdates {

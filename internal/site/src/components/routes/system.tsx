@@ -80,8 +80,10 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	const hasProxmox = pveData.length > 0 || !!system.info?.pvc
 	const hasZfs = Object.keys(systemStats.at(-1)?.stats?.z ?? {}).length > 0
 	const hasNetworkMonitors = supportsNetworkMonitors(system)
-	// counts key the table so it refetches the list only after a new check
-	const packageUpdates = system.status === SystemStatus.Up && system.info.pu?.[0] ? system.info.pu.join(",") : ""
+	// counts key the table so it refetches the list only after a new check.
+	// pu[2] counts apt packages held back by phasing, which are not in the total.
+	const pu = system.info.pu
+	const packageUpdates = system.status === SystemStatus.Up && pu && (pu[0] || pu[2]) ? pu.join(",") : ""
 
 	// keep tabsRef in sync for keyboard navigation
 	const tabs = ["core", "network", "disk"]
