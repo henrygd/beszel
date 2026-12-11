@@ -4,7 +4,7 @@ infrarr-agent keeps its own version numbers. The history of the Beszel agent it 
 derived from (up to Beszel 0.21.2) is in the
 [Beszel repository](https://github.com/henrygd/beszel/blob/main/supplemental/CHANGELOG.md).
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 - First version, derived from the Beszel 0.21.2 agent; see `NOTICE.md` for what was
   removed and changed.

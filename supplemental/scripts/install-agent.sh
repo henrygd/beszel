@@ -30,6 +30,9 @@ OPENRC_ERR="/var/log/$NAME.err"
 
 NL='
 '
+# Plain setting names the OpenRC script exports from the settings file (README).
+PLAIN_SETTINGS="KEY|KEY_FILE|LISTEN|PORT|NETWORK|DATA_DIR|LOG_LEVEL|FILESYSTEM|EXTRA_FILESYSTEMS|DISK_USAGE_CACHE|NICS|MEM_CALC|USE_CGROUP|SENSORS|PRIMARY_SENSOR|SYS_SENSORS|SENSORS_TIMEOUT|FAN_SENSORS|SKIP_GPU|GPU_COLLECTOR|NVML|AMD_SYSFS|INTEL_GPU_DEVICE|DOCKER_HOST|DOCKER_TIMEOUT|EXCLUDE_CONTAINERS|CONTAINER_NAME_LABEL|DOCKER_IMAGE_CHECK|SMART_DEVICES|SMART_DEVICES_SEPARATOR|EXCLUDE_SMART|SMART_INTERVAL|SKIP_SYSTEMD|SKIP_SYSTEMD_LOGS|SERVICE_PATTERNS|PACKAGE_UPDATES_INTERVAL|ZFS_INTERVAL|SKIP_WIFI"
+CRON_TAG="# $NAME-auto-update"
 CR=$(printf '\r')
 LISTEN_RE='^[][A-Za-z0-9.:_/-]+$'
 REPO_RE='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
@@ -115,12 +118,40 @@ has_openrc() {
   command -v rc-service >/dev/null 2>&1 && command -v rc-update >/dev/null 2>&1
 }
 
+# userland_bits prints 32 or 64 for the userland (not the kernel), or nothing
+# when it cannot tell: getconf LONG_BIT, else the ELF class of /bin/sh.
+userland_bits() {
+  bits=$(getconf LONG_BIT 2>/dev/null || true)
+  case "$bits" in
+  32 | 64)
+    echo "$bits"
+    return 0
+    ;;
+  esac
+  # Byte 5 of an ELF header: 1 = 32-bit, 2 = 64-bit.
+  elf_class=$(od -An -t u1 -j 4 -N 1 /bin/sh 2>/dev/null | tr -d ' \n' || true)
+  case "$elf_class" in
+  1) echo 32 ;;
+  2) echo 64 ;;
+  esac
+}
+
+# The release to install must match the userland: a 64-bit kernel can run a
+# 32-bit userland, and the unit's SystemCallArchitectures=native then only
+# allows that userland's architecture.
 detect_architecture() {
-  case "$(uname -m)" in
-  x86_64) echo "amd64" ;;
-  aarch64 | arm64) echo "arm64" ;;
-  armv7*) echo "armv7" ;;
-  *) fail "Unsupported architecture: $(uname -m)" ;;
+  machine=$(uname -m)
+  bits=$(userland_bits)
+  case "$machine" in
+  x86_64 | amd64)
+    [ "$bits" != 32 ] || fail "This machine runs a 32-bit userland on a 64-bit kernel; no 32-bit x86 build of $NAME is published."
+    echo "amd64"
+    ;;
+  aarch64 | arm64)
+    if [ "$bits" = 32 ]; then echo "armv7"; else echo "arm64"; fi
+    ;;
+  armv7* | armv8l) echo "armv7" ;;
+  *) fail "Unsupported architecture: $machine" ;;
   esac
 }
 
@@ -275,14 +306,16 @@ if [ "$UNINSTALL" = true ]; then
     systemctl disable --now "$NAME-update.timer" >/dev/null 2>&1 || true
     systemctl disable --now "$NAME.service" >/dev/null 2>&1 || true
     rm -f "$SYSTEMD_UNIT" "$SYSTEMD_UPDATE_SERVICE" "$SYSTEMD_UPDATE_TIMER"
+    rm -rf "$SYSTEMD_UNIT.d"
     systemctl daemon-reload
   else
     echo "Stopping and removing the service..."
     rc-service "$NAME" stop >/dev/null 2>&1 || true
     rc-update del "$NAME" default >/dev/null 2>&1 || true
     rm -f "$OPENRC_SCRIPT" "$OPENRC_LOG" "$OPENRC_ERR"
-    if read_root_crontab | grep -qF "$BIN_PATH update"; then
-      read_root_crontab | grep -vF "$BIN_PATH update" | crontab -u root -
+    # Only the line the installer added (marked with its tag).
+    if read_root_crontab | grep -qF "$CRON_TAG"; then
+      read_root_crontab | grep -vF "$CRON_TAG" | crontab -u root -
     fi
   fi
   echo "Removing $AGENT_DIR, $CONF_DIR and $DATA_DIR..."
@@ -348,10 +381,19 @@ if [ -n "$KEYS" ]; then
   echo "Writing $KEY_FILE..."
   printf '%s\n' "$KEYS" | write_root_file "$KEY_FILE" 640 "$AGENT_USER"
 fi
-# Keep any other settings already in the file; replace LISTEN and KEY_FILE.
+# Keep the other settings already in the file. Every line setting the key or
+# the address (plain, BESZEL_AGENT_ or INFRARR_AGENT_ form) is replaced by the
+# installer's own two lines, so a key given with -k really replaces the old one.
+OWN_SETTINGS_RE='^[[:space:]]*(INFRARR_AGENT_|BESZEL_AGENT_)?(KEY|KEY_FILE|LISTEN|PORT)[[:space:]]*='
+if [ -f "$ENV_FILE" ]; then
+  REPLACED=$(grep -E "$OWN_SETTINGS_RE" "$ENV_FILE" | grep -vxF -e "LISTEN=$PORT" -e "KEY_FILE=$KEY_FILE" || true)
+  if [ -n "$REPLACED" ]; then
+    echo "Removed from $ENV_FILE (replaced by LISTEN and KEY_FILE): $(printf '%s\n' "$REPLACED" | sed 's/[[:space:]]*=.*//' | tr -d ' \t' | sort -u | tr '\n' ' ')"
+  fi
+fi
 {
   if [ -f "$ENV_FILE" ]; then
-    grep -v -e '^LISTEN=' -e '^KEY_FILE=' "$ENV_FILE" || true
+    grep -vE "$OWN_SETTINGS_RE" "$ENV_FILE" || true
   else
     echo "# infrarr-agent settings, one NAME=value per line (no quotes)."
   fi
@@ -509,16 +551,19 @@ start_pre() {
     checkpath -d -m 0750 -o $AGENT_USER:$AGENT_USER "$DATA_DIR"
     checkpath -f -m 0644 -o $AGENT_USER:$AGENT_USER "\$output_log" "\$error_log"
     export DATA_DIR="$DATA_DIR"
-    # Settings are read as data, never sourced.
+    # Settings are read as data, never sourced. Only the agent's settings
+    # are exported: INFRARR_AGENT_*, BESZEL_AGENT_* and the documented names.
+    cr=\$(printf '\\r')
     while IFS= read -r line || [ -n "\$line" ]; do
-        case "\$line" in
-        ""|"#"*) continue ;;
-        esac
+        line=\${line%"\$cr"}
         setting_name=\${line%%=*}
-        case "\$setting_name" in
-        ""|[!A-Z]*|*[!A-Z0-9_]*) continue ;;
-        esac
         [ "\$setting_name" != "\$line" ] || continue
+        case "\$setting_name" in
+        ""|*[!A-Z0-9_]*) continue ;;
+        INFRARR_AGENT_?*|BESZEL_AGENT_?*) ;;
+        $PLAIN_SETTINGS) ;;
+        *) continue ;;
+        esac
         export "\$setting_name=\${line#*=}"
     done < "$ENV_FILE"
 }
@@ -527,9 +572,9 @@ EOF
 
   rc-service "$NAME" restart || fail "Could not start the agent; see $OPENRC_ERR"
 
-  if [ "$AUTO_UPDATE" = true ] && ! read_root_crontab | grep -qF "$BIN_PATH update"; then
+  if [ "$AUTO_UPDATE" = true ] && ! read_root_crontab | grep -qF "$CRON_TAG"; then
     echo "Enabling the daily update job in root's crontab..."
-    (read_root_crontab; echo "12 0 * * * $BIN_PATH update >/dev/null 2>&1") | crontab -u root -
+    (read_root_crontab; echo "12 0 * * * $BIN_PATH update >/dev/null 2>&1 $CRON_TAG") | crontab -u root -
   fi
 
   sleep 2

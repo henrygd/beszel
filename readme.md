@@ -65,7 +65,9 @@ it reports the container's own.
 
 The install script downloads the release archive for the machine
 (`infrarr-agent_linux_<arch>.tar.gz`, amd64, arm64 or armv7; a glibc build on
-glibc amd64 systems), checks it against the release's `checksums.txt`, and
+glibc amd64 systems), chosen from the userland rather than the kernel (a 32-bit
+ARM userland on a 64-bit kernel gets armv7; a 32-bit x86 userland is refused, as
+there is no 32-bit x86 build), checks it against the release's `checksums.txt`, and
 installs:
 
 - the binary `/opt/infrarr-agent/infrarr-agent`, owned by root (mode 0755), run
@@ -92,7 +94,7 @@ Options:
 | `--docker-group` | Add the user to the `docker` group, for container metrics. |
 | `--disk-group` | Add the user to the `disk` group, for S.M.A.R.T. |
 | `--auto-update` | Install the daily update job. |
-| `-u` | Uninstall: service, binary, settings, data and user. |
+| `-u` | Uninstall: service, drop-ins, binary, settings, data, user, and the crontab line the script added. |
 
 **The `docker` and `disk` groups are root-equivalent**: a member of `docker` can
 start a privileged container, a member of `disk` can read and write every disk
@@ -100,8 +102,13 @@ directly. The script therefore only adds them when asked. `systemd-journal` (add
 to the unit, for service log lines) lets the agent read the whole system journal.
 
 Running the script again upgrades the binary and keeps the settings, except the key
-file and the listen address when `-k` or `-p` are given; other lines of
-`/etc/infrarr-agent/env` are kept. The unit is rewritten on every run: put local
+file and the listen address when `-k` or `-p` are given. Every line of
+`/etc/infrarr-agent/env` setting `KEY`, `KEY_FILE`, `LISTEN` or `PORT` (plain,
+`BESZEL_AGENT_` or `INFRARR_AGENT_` form) is replaced by the script's own
+`LISTEN` and `KEY_FILE` lines, so `-k` really replaces the old keys; the script
+says when it removed such a line. Other lines are kept. Under OpenRC the file is
+read as data and only the agent's settings are exported (`INFRARR_AGENT_*`,
+`BESZEL_AGENT_*` and the names in [Settings](#settings)). The unit is rewritten on every run: put local
 changes in a drop-in (`systemctl edit infrarr-agent`). After editing the settings,
 run `systemctl restart infrarr-agent` (or `rc-service infrarr-agent restart`).
 
@@ -160,7 +167,9 @@ CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_RAWIO
 AmbientCapabilities=CAP_SYS_ADMIN CAP_SYS_RAWIO
 ```
 
-These capabilities are close to root; grant them only if you need the feature.
+**`CAP_SYS_ADMIN` is root-equivalent** (and `CAP_SYS_RAWIO` nearly so): with it,
+whoever controls the agent process controls the machine. Grant it only if you need
+the feature.
 
 ## Settings
 
@@ -237,13 +246,17 @@ a warning.
   release of the repository the binary was **built from**, and installs it only if
   it is newer than the agent's own version. The archive is checked against the
   SHA-256 digest GitHub publishes for it and unpacked in a new private (0700)
-  directory next to the binary (or in the system temp directory if others may
-  write next to the binary), never in the data directory; then the binary is
-  replaced, keeping root as its owner, and `infrarr-agent.service` restarted. Assets whose download address is not a release
+  directory next to the binary, never in the data directory; then the binary is
+  replaced, keeping root as its owner, and `infrarr-agent.service` restarted.
+  Before any download, `update` resolves the binary (symlinks included) and
+  refuses to continue unless the binary and its directory are owned by root (or
+  the user running `update`) and writable by their owner only; re-run the install
+  script to fix an older layout. Assets whose download address is not a release
   download of that same repository are refused.
 - A binary built without the repository (see [Building](#building)) refuses to
   update itself and says which build setting is missing.
 - `--auto-update` in the install script runs `infrarr-agent update` once a day.
+- Container images are built without self-update: `update` there says so.
 
 ## Security model
 
@@ -259,8 +272,8 @@ a warning.
   binary and the settings belong to root. The features that need more are
   opt-in, and some of what they need is **root-equivalent**: the `docker` group
   (or a mounted Docker socket) and the `disk` group give full control of the
-  machine to whoever controls the agent process, and `CAP_SYS_ADMIN` is close to
-  it. Grant them only for the features you want (see above).
+  machine to whoever controls the agent process, and so does `CAP_SYS_ADMIN`.
+  Grant them only for the features you want (see above).
 - Limit who can reach the listening port (firewall, private network, or a Unix
   socket).
 
