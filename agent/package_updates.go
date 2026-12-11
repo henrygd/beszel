@@ -32,7 +32,8 @@ const (
 
 // packageUpdatesResult is the outcome of one package manager check.
 type packageUpdatesResult struct {
-	// counts is [total] or [total, security] pending package updates.
+	// counts is [total], [total, security] or, for apt with packages held back
+	// by a phased rollout, [total, security, phased] pending package updates.
 	counts   []uint16
 	packages []system.PackageUpdate
 	// securityKnown is true if packages carry per-package security flags.
@@ -219,6 +220,17 @@ func countInstallable(packages []system.PackageUpdate) (count uint16) {
 	return count
 }
 
+// aptCounts returns [installable, security], with the number of phased
+// packages appended when there are any. The phased count lets the UI show the
+// package list even when every pending update is held back by phasing.
+func aptCounts(packages []system.PackageUpdate) []uint16 {
+	counts := []uint16{countInstallable(packages), countSecurity(packages)}
+	if phased := uint16(len(packages)) - counts[0]; phased > 0 {
+		counts = append(counts, phased)
+	}
+	return counts
+}
+
 // checkApt simulates a full upgrade against the current package lists.
 // It never refreshes the lists; apt-daily or the user does that.
 func checkApt(ctx context.Context) (packageUpdatesResult, error) {
@@ -228,7 +240,7 @@ func checkApt(ctx context.Context) (packageUpdatesResult, error) {
 	}
 	packages := parseAptSimulate(out)
 	return packageUpdatesResult{
-		counts:        []uint16{countInstallable(packages), countSecurity(packages)},
+		counts:        aptCounts(packages),
 		packages:      packages,
 		securityKnown: true,
 	}, nil

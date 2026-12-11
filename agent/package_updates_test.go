@@ -189,6 +189,9 @@ func TestPackageCounts(t *testing.T) {
 	}
 	assert.EqualValues(t, 2, countInstallable(packages))
 	assert.EqualValues(t, 1, countSecurity(packages))
+	assert.Equal(t, []uint16{2, 1, 2}, aptCounts(packages))
+	assert.Equal(t, []uint16{2, 1}, aptCounts(packages[:2]), "phased count is omitted when nothing is phased")
+	assert.Equal(t, []uint16{0, 0, 2}, aptCounts(packages[2:]), "phased-only systems still report the phased count")
 }
 
 func TestParseDnfCheckUpdate(t *testing.T) {
