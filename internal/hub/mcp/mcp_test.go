@@ -510,6 +510,55 @@ func TestMcpListContainersShareAll(t *testing.T) {
 	require.Equal(t, "other-system", data["containers"].([]any)[0].(map[string]any)["system"])
 }
 
+func TestMcpListContainersState(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	// docker status text -> expected state, using the hub's rules for stopped
+	// and crashed containers
+	statuses := []struct {
+		status string
+		state  string
+	}{
+		{"", "running"}, // older agents send running containers without a status
+		{"Up 2 hours", "running"},
+		{"Up 3 days (healthy)", "running"},
+		{"Up 2 days (Paused)", "stopped"},
+		{"Created", "stopped"},
+		{"Exited (0) 2 hours ago", "stopped"},
+		{"Exited (143) 2 hours ago", "stopped"}, // SIGTERM from docker stop
+		{"Exited (137) 2 hours ago", "crashed"}, // SIGKILL, usually OOM
+		{"Exited (1) 5 minutes ago", "crashed"},
+		{"Restarting (1) 5 seconds ago", "crashed"},
+		{"Dead", "crashed"},
+	}
+	expected := map[string][]string{}
+	for i, s := range statuses {
+		name := fmt.Sprintf("c%02d", i)
+		createContainer(t, hub, fmt.Sprintf("cccccc0000%02d", i), userSystem.Id, map[string]any{"name": name, "status": s.status})
+		expected[s.state] = append(expected[s.state], name)
+	}
+	session := mcpClient(t, server.URL, user.Token)
+
+	// every container reports its state
+	data := callTool(t, session, "list_containers", map[string]any{"sort": "name"})
+	containers := data["containers"].([]any)
+	require.Len(t, containers, len(statuses))
+	for i, c := range containers {
+		require.Equal(t, statuses[i].state, c.(map[string]any)["state"], "status %q", statuses[i].status)
+	}
+
+	// the state filter selects exactly the containers that report that state
+	for _, state := range []string{"running", "stopped", "crashed"} {
+		data := callTool(t, session, "list_containers", map[string]any{"sort": "name", "state": state})
+		var names []string
+		for _, c := range data["containers"].([]any) {
+			names = append(names, c.(map[string]any)["name"].(string))
+		}
+		require.Equal(t, expected[state], names, "state %s", state)
+	}
+
+	require.Contains(t, callToolError(t, session, "list_containers", map[string]any{"state": "paused"}), "invalid state")
+}
+
 func TestMcpListAlerts(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)
@@ -857,14 +906,14 @@ func TestMcpTruncatedSystems(t *testing.T) {
 
 func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
-	// pending package updates ("pu": [total, security]), battery ("bat":
+	// pending package updates ("pu": [total, security, phased]), battery ("bat":
 	// [percent, charge state]) and connected Wi-Fi ("wf") come from system info
 	reloadSystem := hubFindSystem(t, hub, userSystem.Id)
 	reloadSystem.Set("info", map[string]any{
 		"cpu": 42,
 		"dt":  61.5,
-		"pu":  [2]uint16{12, 2},
-		"bat": [2]int{80, 3}, // plain ints: json/v2 encodes [2]uint8 as base64
+		"pu":  [3]uint16{12, 2, 3}, // [total, security, phased]
+		"bat": [2]int{80, 3},       // plain ints: json/v2 encodes [2]uint8 as base64
 		"wf": map[string]any{
 			"wlan0": map[string]any{"s": "home", "r": -52},
 			"wlan1": map[string]any{"s": "guest"}, // associated, no RSSI
@@ -874,7 +923,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	require.NoError(t, hub.Save(reloadSystem))
 	session := mcpClient(t, server.URL, user.Token)
 	data := callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
-	require.Equal(t, map[string]any{"total": float64(12), "security": float64(2)}, data["updates"])
+	require.Equal(t, map[string]any{"total": float64(12), "security": float64(2), "phased": float64(3)}, data["updates"])
 	require.Equal(t, map[string]any{"percent": float64(80), "state": "charging"}, data["battery"])
 	wifi := map[string]any{
 		"wlan0": map[string]any{"ssid": "home", "signal_dbm": float64(-52)},
