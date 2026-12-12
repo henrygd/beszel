@@ -9,6 +9,7 @@ declare global {
 		HUB_URL: string
 		OAUTH_DISABLE_POPUP: boolean
 		AUTO_LOGIN?: boolean
+		NO_CHINA_MIRRORS?: boolean
 	}
 }
 
