@@ -13,6 +13,7 @@ import { ZfsCharts } from "./system/charts/storage-pool-charts"
 import { BandwidthChart, ContainerNetworkChart } from "./system/charts/network-charts"
 import { TemperatureChart, FanChart, BatteryChart } from "./system/charts/sensor-charts"
 import { WiFiChart } from "./system/charts/wifi-chart"
+import { TcpConnectionsChart } from "./system/charts/tcp-connections-chart"
 import { GpuPowerChart, GpuCharts } from "./system/charts/gpu-charts"
 import { ProxmoxCharts } from "./system/charts/proxmox-charts"
 import {
@@ -143,6 +144,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						/>
 					)}
 
+					<TcpConnectionsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
+
 					<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemStats={systemStats} />
 
 					<LoadAverageChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
@@ -267,6 +270,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 							<div className="grid xl:grid-cols-2 gap-4">
 								<BandwidthChart {...coreProps} systemStats={systemStats} />
 								<WiFiChart system={system} {...coreProps} />
+								<TcpConnectionsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
 							</div>
 							{hasNetworkMonitors && <LazyNetworkMonitorsTable systemId={system.id} />}
 						</>
