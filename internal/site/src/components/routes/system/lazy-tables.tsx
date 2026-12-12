@@ -61,11 +61,19 @@ export function LazySystemdTable({ systemId }: { systemId: string }) {
 
 const PackageUpdatesTable = lazy(() => import("./package-updates-table"))
 
-export function LazyPackageUpdatesTable({ systemId, counts }: { systemId: string; counts: string }) {
+export function LazyPackageUpdatesTable({
+	systemId,
+	counts,
+	isOnline,
+}: {
+	systemId: string
+	counts: string
+	isOnline: boolean
+}) {
 	const { isIntersecting, ref } = useIntersectionObserver({ rootMargin: "90px" })
 	return (
 		<div ref={ref} className={cn(isIntersecting && "contents")}>
-			{isIntersecting && <PackageUpdatesTable systemId={systemId} counts={counts} />}
+			{isIntersecting && <PackageUpdatesTable systemId={systemId} counts={counts} isOnline={isOnline} />}
 		</div>
 	)
 }
@@ -83,5 +91,9 @@ export function LazyNetworkMonitorsTable({ systemId }: { systemId: string }) {
 
 function SystemNetworkMonitorsTable({ systemId }: { systemId: string }) {
 	const { monitors, isLoading } = useNetworkMonitors({ systemId })
+	// hide the section for systems without monitors (they can be added from the Monitors page)
+	if (!monitors.length) {
+		return null
+	}
 	return <NetworkMonitorsTable systemId={systemId} monitors={monitors} isLoading={isLoading} />
 }
