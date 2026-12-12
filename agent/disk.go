@@ -284,6 +284,13 @@ func (d *diskDiscovery) addLastResortRootFs() {
 	rootKey := mostActiveIoDevice(d.ctx.diskIoCounters)
 	if rootKey != "" {
 		slog.Warn("Using most active device for root I/O; set FILESYSTEM to override", "device", rootKey)
+		// Keep an entry already registered for this device (e.g. the host root
+		// mounted at /extra-filesystems/nvme0n1__Boot in a container, #1782), so
+		// usage comes from that mount instead of the container's own "/".
+		if stats, exists := d.agent.fsStats[rootKey]; exists {
+			stats.Root = true
+			return
+		}
 	} else {
 		rootKey = filepath.Base(d.rootMountPoint)
 		if _, exists := d.agent.fsStats[rootKey]; exists {
