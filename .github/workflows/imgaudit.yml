@@ -1,0 +1,38 @@
+name: Image audit
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - "Dockerfile.*"
+      - "**/*.Dockerfile"
+      - "**/Containerfile"
+      - "**/compose.y*ml"
+      - "**/docker-compose*.y*ml"
+      - "**/*.hcl"
+      - ".github/workflows/imgaudit.yml"
+      - ".imgaudit.yaml"
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imgaudit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  imgaudit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit container images
+        uses: amirparsadd/imgaudit@d91084881a979be006591fd1e312e0084a19314f # v1.1.1
+        with:
+          version: v1.1.1
+          fail-on: none
+          format: github
