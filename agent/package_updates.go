@@ -58,15 +58,29 @@ type packageUpdatesManager struct {
 // is found. Agents running in a container are skipped because the container's
 // package database is not the host's. dataDir holds the package managers' per-user
 // caches and state, which they cannot write to their usual locations as the agent user.
+// On Windows the manager is Windows Update.
 func newPackageUpdatesManager(dataDir string) *packageUpdatesManager {
-	if runtime.GOOS != "linux" || runningInContainer() {
+	return newPackageUpdatesManagerFor(runtime.GOOS, dataDir)
+}
+
+func newPackageUpdatesManagerFor(goos, dataDir string) *packageUpdatesManager {
+	if (goos != "linux" && goos != "windows") || runningInContainer() {
 		return nil
 	}
 	interval, enabled := packageUpdatesInterval()
 	if !enabled {
 		return nil
 	}
-	name, check := detectPackageManager(dataDir)
+	var name string
+	var check packageUpdatesCheck
+	if goos == "windows" {
+		name, check = "windows update", checkWindowsUpdate
+		if _, exists := utils.GetEnv("PACKAGE_UPDATES_INTERVAL"); !exists {
+			interval = defaultWindowsUpdatesInterval
+		}
+	} else {
+		name, check = detectPackageManager(dataDir)
+	}
 	if check == nil {
 		return nil
 	}
