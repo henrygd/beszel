@@ -22,6 +22,8 @@
 
 - Fix the network monitors section showing for systems without monitors (#2607)
 
+- Fix heartbeat errors exposing the full ping URL (#3034)
+
 - Fix isolated data points not showing in area charts (#3021)
 
 - Fix layout shift when the GPU and Containers tabs load (#2942)
