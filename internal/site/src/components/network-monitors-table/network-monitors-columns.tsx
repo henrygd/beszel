@@ -57,8 +57,11 @@ const protocolColors: Record<string, string> = {
 	tcp: "bg-purple-500/15! text-purple-600 dark:text-purple-400",
 	http: "bg-teal-500/15! text-teal-700 dark:text-teal-400",
 	https: "bg-green-500/15! text-green-700 dark:text-green-400",
+	// TCP monitors that negotiate TLS
+	tls: "bg-green-500/15! text-green-700 dark:text-green-400",
+	starttls: "bg-green-500/15! text-green-700 dark:text-green-400",
 	dns: "bg-amber-500/15! text-amber-600 dark:text-amber-400",
-	// HTTP monitors that skip TLS certificate verification
+	// HTTPS and TLS monitors that skip TLS certificate verification
 	insecure: "bg-orange-500/15! text-orange-600 dark:text-orange-400",
 }
 
@@ -369,6 +372,10 @@ const responseTimeThresholds = {
 	tcp: { warning: 500_000, critical: 2_000_000 },
 	icmp: { warning: 100_000, critical: 500_000 },
 	dns: { warning: 150_000, critical: 800_000 },
+	// TCP monitors with TLS add handshakes to the connection time.
+	tls: { warning: 800_000, critical: 3_000_000 },
+	// STARTTLS also waits for the SMTP greeting, which mail servers often delay on purpose.
+	starttls: { warning: 3_000_000, critical: 6_000_000 },
 }
 
 function responseTimeCell(cell: CellContext<NetworkMonitorRecord, unknown>) {
@@ -381,13 +388,14 @@ function responseTimeCell(cell: CellContext<NetworkMonitorRecord, unknown>) {
 	}
 
 	const muted = isMuted(monitor, systemRecord)
+	const thresholds = responseTimeThresholds[(monitor.protocol === "tcp" && monitor.tlsMode) || monitor.protocol]
 	let color = "bg-green-500"
 	if (muted) {
 		color = "bg-muted-foreground/50"
-	} else if (responseTime > responseTimeThresholds[monitor.protocol].warning) {
+	} else if (responseTime > thresholds.warning) {
 		color = "bg-yellow-500"
 	}
-	if (!muted && responseTime > responseTimeThresholds[monitor.protocol].critical) {
+	if (!muted && responseTime > thresholds.critical) {
 		color = "bg-red-500"
 	}
 	return (

@@ -44,20 +44,28 @@ type MonitorValues = {
 	skipTlsVerify: boolean
 	ipVersion: MonitorIPVersion
 	statusCodes: string
+	tlsMode: MonitorTLSMode
 }
 
 type MonitorIPVersion = NetworkMonitorRecord["ipVersion"]
+
+type MonitorTLSMode = NetworkMonitorRecord["tlsMode"]
 
 type NormalizedMonitorValues = Omit<MonitorValues, "system" | "interval"> & {
 	interval: number
 }
 
 type BulkMonitorLineSource = Pick<NetworkMonitorRecord, "target" | "protocol" | "port" | "interval" | "server"> &
-	Partial<Pick<NetworkMonitorRecord, "ipVersion">>
+	Partial<Pick<NetworkMonitorRecord, "ipVersion" | "tlsMode">>
 
 const defaultInterval = 30
 
 const MonitorProtocolSchema = v.picklist(["icmp", "tcp", "http", "dns"])
+
+/** TCP monitors default to the HTTPS port, or the SMTP submission port for STARTTLS. */
+function defaultTcpPort(tlsMode: MonitorTLSMode = "") {
+	return tlsMode === "starttls" ? 587 : 443
+}
 
 const MonitorIntervalSchema = v.pipe(v.string(), v.toNumber(), v.minValue(1), v.maxValue(3600))
 
@@ -83,6 +91,7 @@ const NormalizedMonitorValuesSchema = v.pipe(
 		skipTlsVerify: v.boolean(),
 		ipVersion: v.picklist([0, 4, 6]),
 		statusCodes: MonitorStatusCodesSchema,
+		tlsMode: v.picklist(["", "tls", "starttls"]),
 	}),
 	v.transform((input): NormalizedMonitorValues => {
 		let { protocol, port } = input
@@ -93,8 +102,10 @@ const NormalizedMonitorValuesSchema = v.pipe(
 			}
 			port = 0
 		} else if (protocol === "tcp" && !port) {
-			port = 443
+			port = defaultTcpPort(input.tlsMode)
 		}
+		// Only TCP monitors negotiate TLS after connecting; clear it for other protocols.
+		const tlsMode = protocol === "tcp" ? input.tlsMode : ""
 		return {
 			// HTTP monitors may be entered as bare hostnames, so normalize them to a
 			// scheme-bearing URL before the payload is sent to PocketBase.
@@ -104,11 +115,12 @@ const NormalizedMonitorValuesSchema = v.pipe(
 			// Only DNS monitors use a custom server; clear it for other protocols.
 			server: protocol === "dns" ? input.server : "",
 			interval: input.interval,
-			// Only HTTPS targets use TLS; clear it for everything else.
-			skipTlsVerify: protocol === "http" && isHttpsTarget(httpTarget) && input.skipTlsVerify,
+			// Only HTTPS targets and TCP monitors with TLS verify certificates; clear it for everything else.
+			skipTlsVerify: ((protocol === "http" && isHttpsTarget(httpTarget)) || tlsMode !== "") && input.skipTlsVerify,
 			ipVersion: input.ipVersion,
 			// Only HTTP monitors check status codes; clear them for other protocols.
 			statusCodes: protocol === "http" ? input.statusCodes : "",
+			tlsMode,
 		}
 	}),
 	v.forward(
@@ -204,9 +216,12 @@ function buildMonitorPayload(values: MonitorValues, enabled = true) {
 	return payload
 }
 
-type MonitorIdentity = Pick<MonitorValues, "system" | "target" | "protocol" | "port" | "server" | "ipVersion">
-function getMonitorIdentityKey({ system, target, protocol, port, server, ipVersion }: MonitorIdentity) {
-	return `${system}${target}${protocol}${port}${protocol === "dns" ? server : ""}${ipVersion ? `/v${ipVersion}` : ""}`
+type MonitorIdentity = Pick<
+	MonitorValues,
+	"system" | "target" | "protocol" | "port" | "server" | "ipVersion" | "tlsMode"
+>
+function getMonitorIdentityKey({ system, target, protocol, port, server, ipVersion, tlsMode }: MonitorIdentity) {
+	return `${system}${target}${protocol}${port}${protocol === "dns" ? server : ""}${ipVersion ? `/v${ipVersion}` : ""}${protocol === "tcp" && tlsMode ? `/${tlsMode}` : ""}`
 }
 
 function parseBulkMonitorLine(line: string, lineNumber: number, system: string) {
@@ -228,19 +243,26 @@ function parseBulkMonitorLine(line: string, lineNumber: number, system: string) 
 	if (!parsed.success) {
 		throw new Error(`Line ${lineNumber}: ${parsed.issues[0]?.message || "invalid monitor entry"}`)
 	}
-	const protocol = (parsed.output.protocol?.toLowerCase() ||
-		(/^https?:\/\//i.test(parsed.output.target) ? "http" : "icmp")) as MonitorProtocol
+	let protocol = (parsed.output.protocol?.toLowerCase() ||
+		(/^https?:\/\//i.test(parsed.output.target) ? "http" : "icmp")) as MonitorProtocol | MonitorTLSMode
+	// "tls" and "starttls" name TCP monitors with that TLS mode, as the protocol column shows them.
+	let tlsMode: MonitorTLSMode = ""
+	if (protocol === "tls" || protocol === "starttls") {
+		tlsMode = protocol
+		protocol = "tcp"
+	}
 
 	return buildMonitorPayload({
 		system,
 		target: parsed.output.target,
-		protocol,
+		protocol: protocol as MonitorProtocol,
 		port: parsed.output.port ? Number(parsed.output.port) : 0,
 		server: parsed.output.server || "",
 		interval: parsed.output.interval || `${defaultInterval}`,
 		skipTlsVerify: false,
 		ipVersion: parseBulkIpVersion(parsed.output.ipVersion),
 		statusCodes: "",
+		tlsMode,
 	})
 }
 
@@ -251,12 +273,13 @@ function parseBulkIpVersion(value = ""): MonitorIPVersion {
 }
 
 export function formatBulkMonitorLine(monitor: BulkMonitorLineSource) {
-	const port = monitor.protocol !== "tcp" || monitor.port === 443 ? "" : `${monitor.port}`
+	const tlsMode = monitor.protocol === "tcp" ? (monitor.tlsMode ?? "") : ""
+	const port = monitor.protocol !== "tcp" || monitor.port === defaultTcpPort(tlsMode) ? "" : `${monitor.port}`
 	const interval = monitor.interval === defaultInterval ? "" : `${monitor.interval}`
 	const server = monitor.protocol !== "dns" ? "" : monitor.server
 	const ipVersion = monitor.ipVersion ? `ipv${monitor.ipVersion}` : ""
 	return formatMonitorFields(
-		trimTrailingEmptyFields([monitor.target, monitor.protocol, port, interval, server, ipVersion])
+		trimTrailingEmptyFields([monitor.target, tlsMode || monitor.protocol, port, interval, server, ipVersion])
 	)
 }
 
@@ -719,6 +742,7 @@ export function AddMonitorDialog({ systemId, monitors }: { systemId?: string; mo
 									placeholder={[
 										"1.1.1.1",
 										"example.com,tcp",
+										"mail.example.com,starttls",
 										"https://example.com,http,,60",
 										"example.com,dns,,,1.1.1.1",
 										"example.com,icmp,,,,ipv6",
@@ -803,6 +827,7 @@ function MonitorDialogContent({
 	const [skipTlsVerify, setSkipTlsVerify] = useState(monitor?.skipTlsVerify ?? false)
 	const [ipVersion, setIpVersion] = useState<MonitorIPVersion>(monitor?.ipVersion ?? 0)
 	const [statusCodes, setStatusCodes] = useState(monitor?.statusCodes ?? "")
+	const [tlsMode, setTlsMode] = useState<MonitorTLSMode>(monitor?.tlsMode ?? "")
 	const [loading, setLoading] = useState(false)
 	const [selectedSystemId, setSelectedSystemId] = useState(monitor?.system ?? "")
 	const [selectedSystemIds, setSelectedSystemIds] = useState<Set<string>>(new Set())
@@ -812,7 +837,7 @@ function MonitorDialogContent({
 	const isEditing = !!monitor
 	const dnsTargetIsIp = protocol === "dns" && isIpAddress(target.trim())
 	// Bare hostnames are normalized to https, so they can also skip verification.
-	const usesTls = protocol === "http" && !/^http:\/\//i.test(target.trim())
+	const usesTls = (protocol === "http" && !/^http:\/\//i.test(target.trim())) || (protocol === "tcp" && tlsMode !== "")
 
 	// When the dialog is opened, initialize form fields with monitor values (if editing) or defaults (if adding).
 	useEffect(() => {
@@ -828,6 +853,7 @@ function MonitorDialogContent({
 		setSkipTlsVerify(monitor?.skipTlsVerify ?? false)
 		setIpVersion(monitor?.ipVersion ?? 0)
 		setStatusCodes(monitor?.statusCodes ?? "")
+		setTlsMode(monitor?.tlsMode ?? "")
 		setSelectedSystemId(monitor?.system ?? "")
 		setSelectedSystemIds(new Set())
 		setLoading(false)
@@ -852,6 +878,7 @@ function MonitorDialogContent({
 					skipTlsVerify,
 					ipVersion,
 					statusCodes,
+					tlsMode,
 				},
 				monitor ? monitor.enabled : true
 			)
@@ -967,10 +994,42 @@ function MonitorDialogContent({
 							type="number"
 							value={port}
 							onChange={(e) => setPort(e.target.value)}
-							placeholder="443"
+							placeholder={String(defaultTcpPort(tlsMode))}
 							min={1}
 							max={65535}
 						/>
+					</div>
+				)}
+				{protocol === "tcp" && (
+					<div className="grid gap-2">
+						<Label>
+							<Trans>TLS</Trans>
+						</Label>
+						{/* Select items can't have an empty value, so "none" stands for no TLS. */}
+						<Select
+							value={tlsMode || "none"}
+							onValueChange={(value) => setTlsMode(value === "none" ? "" : (value as MonitorTLSMode))}
+						>
+							<SelectTrigger>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="none">
+									<Trans>None</Trans>
+								</SelectItem>
+								<SelectItem value="tls">TLS</SelectItem>
+								<SelectItem value="starttls">STARTTLS (SMTP)</SelectItem>
+							</SelectContent>
+						</Select>
+						{tlsMode && (
+							<p className="text-xs text-muted-foreground">
+								{tlsMode === "tls" ? (
+									<Trans>Completes a TLS handshake after connecting and tracks the certificate.</Trans>
+								) : (
+									<Trans>Sends EHLO, upgrades the connection with STARTTLS and tracks the certificate.</Trans>
+								)}
+							</p>
+						)}
 					</div>
 				)}
 				{protocol === "dns" && (

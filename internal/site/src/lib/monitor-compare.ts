@@ -22,8 +22,14 @@ export function isHttpsTarget(target: string) {
 	return /^https:\/\//i.test(target)
 }
 
-/** The protocol to show next to a target, since getMonitorTarget hides whether an HTTP monitor uses https. */
-export function getMonitorProtocolLabel(monitor: Pick<NetworkMonitorRecord, "target" | "protocol">) {
+/**
+ * The protocol to show next to a target, since getMonitorTarget hides whether an HTTP monitor uses https.
+ * TCP monitors that negotiate TLS show their TLS mode.
+ */
+export function getMonitorProtocolLabel(
+	monitor: Pick<NetworkMonitorRecord, "target" | "protocol"> & Partial<Pick<NetworkMonitorRecord, "tlsMode">>
+) {
+	if (monitor.protocol === "tcp" && monitor.tlsMode) return monitor.tlsMode
 	return monitor.protocol === "http" && isHttpsTarget(monitor.target) ? "https" : monitor.protocol
 }
 
@@ -34,9 +40,10 @@ export function getMonitorIdentityKey({
 	port,
 	server,
 	ipVersion,
+	tlsMode,
 }: Pick<NetworkMonitorRecord, "protocol" | "target" | "port" | "server"> &
-	Partial<Pick<NetworkMonitorRecord, "ipVersion">>) {
-	return JSON.stringify([protocol, target, port, server, ipVersion ?? 0])
+	Partial<Pick<NetworkMonitorRecord, "ipVersion" | "tlsMode">>) {
+	return JSON.stringify([protocol, target, port, server, ipVersion ?? 0, tlsMode ?? ""])
 }
 
 interface MonitorCompareInput {
@@ -53,7 +60,7 @@ interface MonitorCompareInput {
 
 /**
  * Works out what the monitor sheet can compare and what it charts. Comparisons are limited to the opened
- * monitor's protocol, since response time and loss mean different things per protocol.
+ * monitor's protocol and TLS mode, since response time and loss mean different things per protocol.
  */
 export function getMonitorCompareState({
 	monitor,
@@ -63,7 +70,9 @@ export function getMonitorCompareState({
 	selectedTargetIds,
 	getSystemName,
 }: MonitorCompareInput) {
-	const sameProtocol = (m: NetworkMonitorRecord) => m.protocol === monitor.protocol
+	// TLS adds handshakes to a TCP monitor's response time, so plain and TLS TCP monitors aren't compared.
+	const sameProtocol = (m: NetworkMonitorRecord) =>
+		m.protocol === monitor.protocol && (m.tlsMode ?? "") === (monitor.tlsMode ?? "")
 	const systemTargets = localMonitors.filter(
 		(m) => m.system === monitor.system && m.id !== monitor.id && sameProtocol(m)
 	)

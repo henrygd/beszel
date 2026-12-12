@@ -72,6 +72,12 @@ func networkMonitorProbe(clients monitorHTTPClients) monitorProbe {
 		case "icmp":
 			return monitorICMP(ctx, config.Target, config.IPVersion)
 		case "tcp":
+			if !monitor.ValidTLSMode(config.TLSMode) {
+				return -1, fmt.Errorf("unknown monitor TLS mode: %s", config.TLSMode)
+			}
+			if config.TLSMode != monitor.TLSModeNone {
+				return monitorTCPTLS(ctx, config)
+			}
 			return monitorTCP(ctx, config.Target, config.Port, config.IPVersion)
 		case "http":
 			return monitorHTTP(ctx, clients(config.IPVersion, config.SkipTLSVerify), config)
@@ -128,33 +134,46 @@ func monitorTCP(ctx context.Context, target string, port uint16, ipVersion uint8
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	// Resolve DNS first, outside the timing window but within the probe deadline.
-	ips, err := lookupMonitorIPs(ctx, net.DefaultResolver, target, ipVersion)
+	conn, start, err := dialMonitorTCP(ctx, target, port, ipVersion)
 	if err != nil {
 		return -1, err
 	}
+	responseUs := time.Since(start).Microseconds()
+	conn.Close()
+	return responseUs, nil
+}
+
+// dialMonitorTCP connects to target:port, trying each resolved address in turn.
+// It returns the connection and the time the first dial started, which is after
+// DNS resolution, so callers can time the connection without the lookup.
+func dialMonitorTCP(ctx context.Context, target string, port uint16, ipVersion uint8) (net.Conn, time.Time, error) {
+	// Resolve DNS first, outside the timing window but within the probe deadline.
+	ips, err := lookupMonitorIPs(ctx, net.DefaultResolver, target, ipVersion)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
 	network := monitor.Network("tcp", ipVersion)
-	portString := fmt.Sprintf("%d", port)
-	deadline, _ := ctx.Deadline()
+	portString := strconv.FormatUint(uint64(port), 10)
+	deadline, hasDeadline := ctx.Deadline()
+	if !hasDeadline {
+		deadline = time.Now().Add(monitor.MaxProbeTimeout)
+	}
 
 	// Share the remaining probe budget across addresses so an unresponsive
 	// first address cannot consume all the time available for alternatives.
 	start := time.Now()
 	for i, ip := range ips {
 		if err := ctx.Err(); err != nil {
-			return -1, err
+			return nil, time.Time{}, err
 		}
 		dialer := net.Dialer{Timeout: time.Until(deadline) / time.Duration(len(ips)-i)}
 		var conn net.Conn
 		conn, err = dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portString))
-		if err != nil {
-			continue
+		if err == nil {
+			return conn, start, nil
 		}
-		responseUs := time.Since(start).Microseconds()
-		conn.Close()
-		return responseUs, nil
 	}
-	return -1, err
+	return nil, time.Time{}, err
 }
 
 // monitorDNS measures DNS resolution response time in microseconds. If server is

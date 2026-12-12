@@ -757,12 +757,14 @@ export interface NetworkMonitorRecord {
 	protocol: "icmp" | "tcp" | "http" | "dns"
 	port: number
 	server: string
-	/** Skip TLS certificate verification for HTTPS targets. */
+	/** Skip TLS certificate verification for HTTPS targets and TCP monitors with a TLS mode. */
 	skipTlsVerify: boolean
 	/** Address family the agent probes over: 0 (auto), 4 (IPv4), or 6 (IPv6). */
 	ipVersion: 0 | 4 | 6
 	/** Accepted HTTP status codes and ranges, such as "200-299,401". Empty means any status below 400. */
 	statusCodes: string
+	/** TLS a TCP monitor negotiates after connecting: "tls" (implicit TLS), "starttls" (SMTP STARTTLS) or "" (none). */
+	tlsMode: "" | "tls" | "starttls"
 	res: number
 	resMin1h: number
 	resMax1h: number

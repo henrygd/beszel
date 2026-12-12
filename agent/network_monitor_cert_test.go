@@ -21,7 +21,7 @@ func TestCheckCertReadsUnverifiedLeaf(t *testing.T) {
 	defer server.Close()
 
 	// httptest uses a self-signed certificate, which must still be reported.
-	info, err := checkCert(context.Background(), server.URL, monitor.IPVersionAuto)
+	info, err := checkCert(context.Background(), monitor.Config{Protocol: "http", Target: server.URL})
 	require.NoError(t, err)
 	leaf := server.Certificate()
 	assert.Equal(t, leaf.NotAfter.UnixMilli(), info.Expires)
@@ -58,7 +58,7 @@ func TestRefreshCertCadence(t *testing.T) {
 		var calls int
 		var fail error
 		expires := time.Now().Add(365 * 24 * time.Hour).UnixMilli()
-		check := func(context.Context, string, uint8) (monitor.CertInfo, error) {
+		check := func(context.Context, monitor.Config) (monitor.CertInfo, error) {
 			calls++
 			if fail != nil {
 				return monitor.CertInfo{}, fail
@@ -97,25 +97,28 @@ func TestRefreshCertCadence(t *testing.T) {
 
 func TestCertCheckEnabled(t *testing.T) {
 	tests := []struct {
-		protocol, target string
-		want             bool
+		protocol, target, tlsMode string
+		want                      bool
 	}{
-		{"http", "https://example.com", true},
-		{"http", "HTTPS://example.com:8443/path", true},
-		{"http", "http://example.com", false},
-		{"http", "https://", false},
-		{"tcp", "https://example.com", false},
-		{"icmp", "example.com", false},
+		{"http", "https://example.com", "", true},
+		{"http", "HTTPS://example.com:8443/path", "", true},
+		{"http", "http://example.com", "", false},
+		{"http", "https://", "", false},
+		{"tcp", "https://example.com", "", false},
+		{"tcp", "example.com", monitor.TLSModeTLS, true},
+		{"tcp", "example.com", monitor.TLSModeSTARTTLS, true},
+		{"icmp", "example.com", "", false},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, certCheckEnabled(monitor.Config{Protocol: tt.protocol, Target: tt.target}), tt.protocol+" "+tt.target)
+		config := monitor.Config{Protocol: tt.protocol, Target: tt.target, TLSMode: tt.tlsMode}
+		assert.Equal(t, tt.want, certCheckEnabled(config), tt.protocol+" "+tt.target+" "+tt.tlsMode)
 	}
 }
 
 func TestRefreshCertSkipsNonHTTPS(t *testing.T) {
 	task := newMonitorTask(monitor.Config{ID: "test", Target: "http://example.test", Protocol: "http"})
 	defer task.cancel()
-	task.refreshCert(func(context.Context, string, uint8) (monitor.CertInfo, error) {
+	task.refreshCert(func(context.Context, monitor.Config) (monitor.CertInfo, error) {
 		t.Fatal("certificate check must not run for non-https targets")
 		return monitor.CertInfo{}, nil
 	})

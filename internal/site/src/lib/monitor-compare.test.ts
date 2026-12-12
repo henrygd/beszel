@@ -149,6 +149,32 @@ test("shows https as the protocol for https targets", () => {
 	expect(getMonitorProtocolLabel({ target: "example.com", protocol: "tcp" })).toBe("tcp")
 })
 
+test("shows the TLS mode as the protocol for TCP monitors with TLS", () => {
+	expect(getMonitorProtocolLabel({ target: "mail.example.com", protocol: "tcp", tlsMode: "" })).toBe("tcp")
+	expect(getMonitorProtocolLabel({ target: "mail.example.com", protocol: "tcp", tlsMode: "tls" })).toBe("tls")
+	expect(getMonitorProtocolLabel({ target: "mail.example.com", protocol: "tcp", tlsMode: "starttls" })).toBe("starttls")
+})
+
+test("keeps plain and TLS TCP monitors apart", () => {
+	const plain = mon("plain", "a", "mail.example.com", { protocol: "tcp", port: 587, tlsMode: "" })
+	const starttls = mon("starttls", "a", "mail.example.com", { protocol: "tcp", port: 587, tlsMode: "starttls" })
+	const otherStarttls = mon("otherStarttls", "b", "mail.example.com", { protocol: "tcp", port: 587, tlsMode: "starttls" })
+	const otherPlain = mon("otherPlain", "c", "mail.example.com", { protocol: "tcp", port: 587, tlsMode: "" })
+	expect(getMonitorIdentityKey(plain)).not.toBe(getMonitorIdentityKey(starttls))
+	expect(getMonitorIdentityKey(starttls)).toBe(getMonitorIdentityKey(otherStarttls))
+
+	const s = getMonitorCompareState({
+		monitor: starttls,
+		localMonitors: [plain, starttls],
+		otherMonitors: [otherStarttls, otherPlain],
+		selectedSystemIds: new Set(),
+		selectedTargetIds: new Set(),
+		getSystemName: (id) => id,
+	})
+	expect(s.targetOptions).toEqual([])
+	expect(s.systemOptions).toEqual(["b"])
+})
+
 test("uses separate local and fetched monitor lists on single-system pages", () => {
 	const s = getMonitorCompareState({
 		monitor: a1,

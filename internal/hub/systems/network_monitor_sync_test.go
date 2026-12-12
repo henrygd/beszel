@@ -80,9 +80,18 @@ func TestNetworkMonitorSyncIPVersionOlderAgent(t *testing.T) {
 	_, err := sys.UpsertNetworkMonitor(monitor.Config{ID: "v6", IPVersion: monitor.IPVersion6}, true)
 	require.ErrorContains(t, err, "does not support IP version")
 
-	configs := []monitor.Config{{ID: "auto"}, {ID: "v4", IPVersion: monitor.IPVersion4}, {ID: "v6", IPVersion: monitor.IPVersion6}}
-	require.Equal(t, []monitor.Config{{ID: "auto"}}, withoutIPVersionConfigs(configs))
-	require.Len(t, configs, 3, "input must not be modified")
+	_, err = sys.UpsertNetworkMonitor(monitor.Config{ID: "tls", Protocol: "tcp", TLSMode: monitor.TLSModeTLS}, true)
+	require.ErrorContains(t, err, "does not support TLS mode")
+
+	configs := []monitor.Config{
+		{ID: "auto"},
+		{ID: "v4", IPVersion: monitor.IPVersion4},
+		{ID: "v6", IPVersion: monitor.IPVersion6},
+		{ID: "tls", Protocol: "tcp", TLSMode: monitor.TLSModeTLS},
+		{ID: "starttls", Protocol: "tcp", TLSMode: monitor.TLSModeSTARTTLS},
+	}
+	require.Equal(t, []monitor.Config{{ID: "auto"}}, withoutNewerOptionConfigs(configs))
+	require.Len(t, configs, 5, "input must not be modified")
 }
 
 func TestNetworkMonitorReconnectSync(t *testing.T) {
@@ -222,6 +231,24 @@ func TestGetMonitorConfigsForSystemIncludesStatusCodes(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, configs, 1)
 	require.Equal(t, "200-299,401", configs[0].StatusCodes, "full sync must keep the accepted status codes")
+}
+
+func TestGetMonitorConfigsForSystemIncludesTLSMode(t *testing.T) {
+	sys, app := newTestSystemWithHub(t)
+	collection, err := app.FindCachedCollectionByNameOrId("network_monitors")
+	require.NoError(t, err)
+	record := core.NewRecord(collection)
+	record.Load(map[string]any{
+		"system": sys.Id, "target": "mail.example.com", "protocol": "tcp", "port": 587,
+		"interval": 60, "enabled": true, "tlsMode": "starttls", "skipTlsVerify": true,
+	})
+	require.NoError(t, app.SaveNoValidate(record))
+
+	configs, err := sys.manager.GetMonitorConfigsForSystem(sys.Id)
+	require.NoError(t, err)
+	require.Len(t, configs, 1)
+	require.Equal(t, monitor.TLSModeSTARTTLS, configs[0].TLSMode, "full sync must keep the TLS mode")
+	require.True(t, configs[0].SkipTLSVerify)
 }
 
 func TestGetMonitorConfigsForSystemQueryError(t *testing.T) {

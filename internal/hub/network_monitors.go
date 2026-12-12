@@ -18,6 +18,11 @@ func generateMonitorID(systemId string, config monitor.Config) string {
 	// only use port for TCP monitors, since for other protocols it's not relevant as standalone value
 	if config.Protocol == "tcp" {
 		args = append(args, strconv.FormatUint(uint64(config.Port), 10))
+		// only add the TLS mode when set, so plain TCP monitors keep their existing IDs. Like
+		// http and https targets, a TLS monitor is distinct from a plain one on the same port.
+		if config.TLSMode != monitor.TLSModeNone {
+			args = append(args, config.TLSMode)
+		}
 	}
 	// only use server for DNS monitors, so the same target queried via different servers gets distinct monitors
 	if config.Protocol == "dns" {
@@ -96,18 +101,22 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 			}
 		}
 		protocol := e.Record.GetString("protocol")
-		// only tcp uses port - set other protocols port to zero
+		// only tcp uses port and TLS mode - clear them for other protocols
 		if protocol != "tcp" {
 			e.Record.Set("port", 0)
+			e.Record.Set("tlsMode", "")
 		}
 		// only dns uses server - clear it for other protocols
 		if protocol != "dns" {
 			e.Record.Set("server", "")
 		}
-		// only http uses TLS verification and status codes - clear them for other protocols
+		// only http uses status codes - clear them for other protocols
 		if protocol != "http" {
-			e.Record.Set("skipTlsVerify", false)
 			e.Record.Set("statusCodes", "")
+		}
+		// only http and TLS-enabled tcp verify certificates - clear the option for the rest
+		if protocol != "http" && (protocol != "tcp" || e.Record.GetString("tlsMode") == monitor.TLSModeNone) {
+			e.Record.Set("skipTlsVerify", false)
 		}
 		ID := generateMonitorID(systemID, *monitorConfigFromRecord(e.Record))
 		if ID != e.Record.Id {
@@ -185,6 +194,7 @@ func monitorConfigFromRecord(record *core.Record) *monitor.Config {
 		SkipTLSVerify: record.GetBool("skipTlsVerify"),
 		IPVersion:     uint8(record.GetInt("ipVersion")),
 		StatusCodes:   record.GetString("statusCodes"),
+		TLSMode:       record.GetString("tlsMode"),
 	}
 }
 
@@ -209,7 +219,7 @@ func copyMonitorToNewRecord(oldRecord *core.Record, newID string) *core.Record {
 	collection := oldRecord.Collection()
 	newRecord := core.NewRecord(collection)
 	newRecord.Id = newID
-	fields := []string{"system", "target", "protocol", "port", "server", "interval", "enabled", "skipTlsVerify", "ipVersion", "statusCodes"}
+	fields := []string{"system", "target", "protocol", "port", "server", "interval", "enabled", "skipTlsVerify", "ipVersion", "statusCodes", "tlsMode"}
 	for _, field := range fields {
 		newRecord.Set(field, oldRecord.Get(field))
 	}
