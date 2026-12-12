@@ -1,10 +1,9 @@
-# Example infrarr-agent service. Replace <owner> with the GitHub account that
-# publishes the images. Image tags: latest (scratch), alpine (smartmontools),
+# Example infrarr-agent service, from the prebuilt image. Image tags: latest (scratch), alpine (smartmontools),
 # nvidia, intel. See the README for the settings and what each feature needs.
 
 services:
   infrarr-agent:
-    image: ghcr.io/<owner>/infrarr-agent:latest
+    image: ghcr.io/nathan71370/infrarr-agent:latest
     container_name: infrarr-agent
     restart: unless-stopped
     network_mode: host

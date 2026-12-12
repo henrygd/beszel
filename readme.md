@@ -13,9 +13,6 @@ It answers requests over SSH with system metrics (CPU, memory, disks, network, t
 
 </div>
 
-In the commands below, replace `<owner>` with the GitHub account that publishes
-the releases and images you install (`<owner>/infrarr-agent`).
-
 ## What it is
 
 infrarr-agent is derived from the agent of [Beszel](https://github.com/henrygd/beszel)
@@ -43,7 +40,7 @@ and changed.
 ```yaml
 services:
   infrarr-agent:
-    image: ghcr.io/<owner>/infrarr-agent:latest
+    image: ghcr.io/nathan71370/infrarr-agent:latest
     container_name: infrarr-agent
     restart: unless-stopped
     network_mode: host
@@ -125,8 +122,8 @@ installs:
   (`infrarr-agent-update.timer`, or root's crontab on OpenRC).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/<owner>/infrarr-agent/main/supplemental/scripts/install-agent.sh -o install-agent.sh
-sh install-agent.sh --repo <owner>/infrarr-agent -k "<public key of the caller>"
+curl -fsSL https://raw.githubusercontent.com/nathan71370/infrarr-agent/main/supplemental/scripts/install-agent.sh -o install-agent.sh
+sh install-agent.sh --repo nathan71370/infrarr-agent -k "<public key of the caller>"
 ```
 
 Options:
@@ -469,7 +466,7 @@ Go (version in `go.mod`) is required.
 ```sh
 go build -o infrarr-agent \
   -ldflags "-s -w \
-    -X github.com/henrygd/beszel/agent.UpdateOwner=<owner> \
+    -X github.com/henrygd/beszel/agent.UpdateOwner=nathan71370 \
     -X github.com/henrygd/beszel/agent.UpdateRepo=infrarr-agent" \
   ./internal/cmd/agent
 ```
@@ -490,7 +487,7 @@ Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. The workflow
 refuses a tag that is not on `main`, does not equal `v` + `Version` in
 `beszel.go`, or already has a release; it then runs the tests, and GoReleaser
 publishes the GitHub release (the archives above, `.deb` packages and
-`checksums.txt`). The images are pushed to `ghcr.io/<owner>/infrarr-agent` with
+`checksums.txt`). The images are pushed to `ghcr.io/nathan71370/infrarr-agent` with
 the version tags; `latest`, `alpine`, `nvidia` and `intel` move only for a
 release that is not a prerelease. The archives are built with the repository the
 workflow runs in as the update repository; the `.deb` packages and the images
