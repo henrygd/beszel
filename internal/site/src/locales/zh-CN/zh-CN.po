@@ -2608,3 +2608,28 @@ msgstr "是"
 #: src/components/routes/settings/layout.tsx
 msgid "Your user settings have been updated."
 msgstr "您的用户设置已更新。"
+
+#. placeholder {0}: rows.length
+#: src/components/routes/system/raid-arrays.tsx
+msgid "{0, plural, one {# array} other {# arrays}}"
+msgstr ""
+
+#: src/components/routes/system/raid-arrays.tsx
+msgid "Degraded"
+msgstr ""
+
+#: src/components/routes/system/raid-arrays.tsx
+msgid "Failed"
+msgstr ""
+
+#: src/components/routes/system/raid-arrays.tsx
+msgid "OK"
+msgstr ""
+
+#: src/components/routes/system/raid-arrays.tsx
+msgid "RAID Arrays"
+msgstr ""
+
+#: src/components/routes/system/raid-arrays.tsx
+msgid "Rebuilding"
+msgstr ""
