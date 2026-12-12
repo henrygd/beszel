@@ -222,6 +222,8 @@ type Info struct {
 	// Containers is [runningContainers, numWithIssues], computed by the hub. Issues are
 	// unhealthy running containers plus crashed stopped ones.
 	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
+	// RebootRequired is set when the host needs a reboot to finish applying updates.
+	RebootRequired bool `json:"rr,omitzero" cbor:"31,keyasint,omitempty"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

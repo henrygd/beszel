@@ -38,6 +38,8 @@ type packageUpdatesResult struct {
 	packages []system.PackageUpdate
 	// securityKnown is true if packages carry per-package security flags.
 	securityKnown bool
+	// rebootRequired is true if the host needs a reboot to finish applying updates.
+	rebootRequired bool
 }
 
 type packageUpdatesCheck func(ctx context.Context) (packageUpdatesResult, error)
@@ -48,6 +50,7 @@ type packageUpdatesManager struct {
 	sync.Mutex
 	name      string
 	check     packageUpdatesCheck
+	reboot    rebootCheck
 	interval  time.Duration
 	result    packageUpdatesResult
 	checkedAt time.Time
@@ -71,7 +74,7 @@ func newPackageUpdatesManager(dataDir string) *packageUpdatesManager {
 		return nil
 	}
 	slog.Debug("Package updates", "manager", name, "interval", interval)
-	return &packageUpdatesManager{name: name, check: check, interval: interval}
+	return &packageUpdatesManager{name: name, check: check, reboot: newRebootCheck(name, dnfEnv(dataDir)), interval: interval}
 }
 
 // packageUpdatesInterval reads PACKAGE_UPDATES_INTERVAL as a Go duration such as
@@ -106,6 +109,13 @@ func (pm *packageUpdatesManager) get(now time.Time) []uint16 {
 	return pm.result.counts
 }
 
+// rebootRequired returns the reboot state of the last check. Use get to start checks.
+func (pm *packageUpdatesManager) rebootRequired() bool {
+	pm.Lock()
+	defer pm.Unlock()
+	return pm.result.rebootRequired
+}
+
 // list returns the per-package details of the last check. It never starts a check.
 func (pm *packageUpdatesManager) list() system.PackageUpdates {
 	pm.Lock()
@@ -128,6 +138,9 @@ func (pm *packageUpdatesManager) refresh() {
 	if err != nil {
 		slog.Debug("Package updates check failed", "err", err)
 		result = packageUpdatesResult{}
+	}
+	if pm.reboot != nil {
+		result.rebootRequired = pm.reboot(ctx)
 	}
 	pm.Lock()
 	pm.result = result
@@ -247,22 +260,28 @@ func checkApt(ctx context.Context) (packageUpdatesResult, error) {
 	}, nil
 }
 
-// newDnfCheck points dnf5's per-user state (log) and cache dirs into dataDir.
+// dnfEnv points dnf5's per-user state (log) and cache dirs into dataDir.
 // They default to $HOME/.local/state and $HOME/.cache, and the agent user's home
-// is usually /nonexistent. As non-root, dnf5 reads metadata from its own cache
-// and copies the system cache there only when it has none, and with -C any copy
-// counts as usable however old it is. So the copy is removed before each check
+// is usually /nonexistent.
+func dnfEnv(dataDir string) []string {
+	if dataDir == "" {
+		return nil
+	}
+	return []string{
+		"XDG_STATE_HOME=" + filepath.Join(dataDir, "state"),
+		"XDG_CACHE_HOME=" + filepath.Join(dataDir, "cache"),
+	}
+}
+
+// newDnfCheck runs dnf5 with dnfEnv. As non-root, dnf5 reads metadata from its own
+// cache and copies the system cache there only when it has none, and with -C any
+// copy counts as usable however old it is. So the copy is removed before each check
 // to pick up the system metadata that dnf-makecache refreshes.
 func newDnfCheck(dataDir string) packageUpdatesCheck {
-	var env []string
+	env := dnfEnv(dataDir)
 	var userCacheDir string
 	if dataDir != "" {
-		cacheHome := filepath.Join(dataDir, "cache")
-		env = []string{
-			"XDG_STATE_HOME=" + filepath.Join(dataDir, "state"),
-			"XDG_CACHE_HOME=" + cacheHome,
-		}
-		userCacheDir = filepath.Join(cacheHome, "libdnf5")
+		userCacheDir = filepath.Join(dataDir, "cache", "libdnf5")
 	}
 	return func(ctx context.Context) (packageUpdatesResult, error) {
 		if userCacheDir != "" {
