@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
 import { Unit } from "@/lib/enums"
+import { $containerFilter } from "@/lib/stores"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
 import { ChartCard, FilterBar, SelectAvgMax } from "../chart-card"
@@ -99,26 +100,36 @@ export function ContainerMemoryChart({
 	dataEmpty,
 	isPodman,
 	memoryConfig,
+	customData = chartData.containerData,
+	filterStore = $containerFilter,
+	title,
+	description,
 }: {
 	chartData: ChartData
 	grid: boolean
 	dataEmpty: boolean
 	isPodman: boolean
 	memoryConfig: ChartConfig
+	/** series data, defaults to container data */
+	customData?: ChartData["containerData"]
+	/** filter store, defaults to the container filter */
+	filterStore?: typeof $containerFilter
+	title?: string
+	description?: string
 }) {
-	const { filter, dataPoints } = useContainerDataPoints(memoryConfig, (key, data) => data[key]?.m ?? null)
+	const { filter, dataPoints } = useContainerDataPoints(memoryConfig, (key, data) => data[key]?.m ?? null, filterStore)
 
 	return (
 		<ChartCard
 			empty={dataEmpty}
 			grid={grid}
-			title={dockerOrPodman(t`Docker Memory Usage`, isPodman)}
-			description={t`Memory usage of containers`}
-			cornerEl={<FilterBar />}
+			title={title ?? dockerOrPodman(t`Docker Memory Usage`, isPodman)}
+			description={description ?? t`Memory usage of containers`}
+			cornerEl={<FilterBar store={filterStore} />}
 		>
 			<AreaChartDefault
 				chartData={chartData}
-				customData={chartData.containerData}
+				customData={customData}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => {
 					const { value, unit } = formatBytes(val, false, Unit.Bytes, true)

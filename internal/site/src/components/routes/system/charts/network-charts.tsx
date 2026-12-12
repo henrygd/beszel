@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
-import { $userSettings } from "@/lib/stores"
+import { $containerFilter, $userSettings } from "@/lib/stores"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
@@ -93,38 +93,78 @@ export function ContainerNetworkChart({
 	dataEmpty,
 	isPodman,
 	networkConfig,
+	customData = chartData.containerData,
+	filterStore = $containerFilter,
+	title,
+	description,
+	io = "net",
 }: {
 	chartData: ChartData
 	grid: boolean
 	dataEmpty: boolean
 	isPodman: boolean
 	networkConfig: ChartConfig
+	/** series data, defaults to container data */
+	customData?: ChartData["containerData"]
+	/** filter store, defaults to the container filter */
+	filterStore?: typeof $containerFilter
+	title?: string
+	description?: string
+	/** "net" charts bandwidth (b: [sent, recv]), "disk" charts disk I/O (d: [read, write]) */
+	io?: "net" | "disk"
 }) {
 	const userSettings = $userSettings.get()
-	const { filter, dataPoints, filteredKeys } = useContainerDataPoints(networkConfig, (key, data) => {
-		const payload = data[key]
-		if (!payload) return null
-		const sent = payload?.b?.[0] ?? (payload?.ns ?? 0) * 1024 * 1024
-		const recv = payload?.b?.[1] ?? (payload?.nr ?? 0) * 1024 * 1024
-		return sent + recv
-	})
+	const unit = io === "disk" ? userSettings.unitDisk : userSettings.unitNet
 
-	const contentFormatter = useMemo(() => {
-		const getRxTxBytes = (record?: { b?: [number, number]; ns?: number; nr?: number }) => {
+	const getIoBytes = useMemo(() => {
+		if (io === "disk") {
+			return (record?: { d?: [number, number] }): [number, number] => [
+				Number(record?.d?.[0]) || 0,
+				Number(record?.d?.[1]) || 0,
+			]
+		}
+		// returns [sent, recv], falling back to deprecated MB fields
+		return (record?: { b?: [number, number]; ns?: number; nr?: number }): [number, number] => {
 			if (record?.b?.length && record.b.length >= 2) {
 				return [Number(record.b[0]) || 0, Number(record.b[1]) || 0]
 			}
 			return [(record?.ns ?? 0) * 1024 * 1024, (record?.nr ?? 0) * 1024 * 1024]
 		}
-		const formatRxTx = (recv: number, sent: number) => {
-			const { value: receivedValue, unit: receivedUnit } = formatBytes(recv, true, userSettings.unitNet, false)
-			const { value: sentValue, unit: sentUnit } = formatBytes(sent, true, userSettings.unitNet, false)
+	}, [io])
+
+	const { filter, dataPoints, filteredKeys } = useContainerDataPoints(
+		networkConfig,
+		(key, data) => {
+			const payload = data[key]
+			if (!payload) return null
+			const [a, b] = getIoBytes(payload)
+			return a + b
+		},
+		filterStore
+	)
+
+	const contentFormatter = useMemo(() => {
+		// net: first value is sent (tx), second is received (rx). disk: read, write.
+		const formatIo = ([first, second]: [number, number]) => {
+			const firstFmt = formatBytes(first, true, unit, false)
+			const secondFmt = formatBytes(second, true, unit, false)
+			if (io === "disk") {
+				return (
+					<span className="flex">
+						{decimalString(firstFmt.value)} {firstFmt.unit}
+						<span className="opacity-70 ms-0.5"> {t({ message: "read", comment: "Disk read" })} </span>
+						<Separator orientation="vertical" className="h-3 mx-1.5 bg-primary/40" />
+						{decimalString(secondFmt.value)} {secondFmt.unit}
+						<span className="opacity-70 ms-0.5"> {t({ message: "write", comment: "Disk write" })}</span>
+					</span>
+				)
+			}
 			return (
 				<span className="flex">
-					{decimalString(receivedValue)} {receivedUnit}
+					{decimalString(secondFmt.value)} {secondFmt.unit}
 					<span className="opacity-70 ms-0.5"> rx </span>
 					<Separator orientation="vertical" className="h-3 mx-1.5 bg-primary/40" />
-					{decimalString(sentValue)} {sentUnit}
+					{decimalString(firstFmt.value)} {firstFmt.unit}
 					<span className="opacity-70 ms-0.5"> tx</span>
 				</span>
 			)
@@ -133,41 +173,39 @@ export function ContainerNetworkChart({
 		return (item: any, key: string) => {
 			try {
 				if (key === "__total__") {
-					let totalSent = 0
-					let totalRecv = 0
+					const total: [number, number] = [0, 0]
 					const payloadData = item?.payload && typeof item.payload === "object" ? item.payload : {}
 					for (const [containerKey, value] of Object.entries(payloadData)) {
 						if (!value || typeof value !== "object") continue
 						if (filteredKeys.has(containerKey)) continue
-						const [sent, recv] = getRxTxBytes(value as { b?: [number, number]; ns?: number; nr?: number })
-						totalSent += sent
-						totalRecv += recv
+						const [a, b] = getIoBytes(value as { b?: [number, number]; d?: [number, number] })
+						total[0] += a
+						total[1] += b
 					}
-					return formatRxTx(totalRecv, totalSent)
+					return formatIo(total)
 				}
-				const [sent, recv] = getRxTxBytes(item?.payload?.[key])
-				return formatRxTx(recv, sent)
+				return formatIo(getIoBytes(item?.payload?.[key]))
 			} catch {
 				return null
 			}
 		}
-	}, [filteredKeys, userSettings.unitNet])
+	}, [filteredKeys, unit, io, getIoBytes])
 
 	return (
 		<ChartCard
 			empty={dataEmpty}
 			grid={grid}
-			title={dockerOrPodman(t`Docker Network I/O`, isPodman)}
-			description={t`Network traffic of containers`}
-			cornerEl={<FilterBar />}
+			title={title ?? dockerOrPodman(t`Docker Network I/O`, isPodman)}
+			description={description ?? t`Network traffic of containers`}
+			cornerEl={<FilterBar store={filterStore} />}
 		>
 			<AreaChartDefault
 				chartData={chartData}
-				customData={chartData.containerData}
+				customData={customData}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => {
-					const { value, unit } = formatBytes(val, true, userSettings.unitNet, false)
-					return `${toFixedFloat(value, value >= 10 ? 0 : 1)} ${unit}`
+					const { value, unit: tickUnit } = formatBytes(val, true, unit, false)
+					return `${toFixedFloat(value, value >= 10 ? 0 : 1)} ${tickUnit}`
 				}}
 				contentFormatter={contentFormatter}
 				showTotal={true}

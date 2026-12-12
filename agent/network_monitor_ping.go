@@ -232,8 +232,10 @@ func monitorICMPPacket(ctx context.Context, conn net.PacketConn, family *icmpFam
 			continue
 		}
 
+		// Some devices pad small replies to the Ethernet minimum frame size and
+		// count the padding as ICMP data, so only the sent token must match.
 		body, ok := reply.Body.(*icmp.Echo)
-		if ok && body.ID == echo.ID && body.Seq == echo.Seq && bytes.Equal(body.Data, echo.Data) {
+		if ok && body.ID == echo.ID && body.Seq == echo.Seq && bytes.HasPrefix(body.Data, echo.Data) {
 			return received.Sub(start).Microseconds(), nil
 		}
 		// Keep waiting for our reply without extending the original deadline.

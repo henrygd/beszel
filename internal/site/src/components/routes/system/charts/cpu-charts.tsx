@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
+import { $containerFilter } from "@/lib/stores"
 import { decimalString, toFixedFloat } from "@/lib/utils"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData } from "@/types"
@@ -62,26 +63,36 @@ export function ContainerCpuChart({
 	dataEmpty,
 	isPodman,
 	cpuConfig,
+	customData = chartData.containerData,
+	filterStore = $containerFilter,
+	title,
+	description,
 }: {
 	chartData: ChartData
 	grid: boolean
 	dataEmpty: boolean
 	isPodman: boolean
 	cpuConfig: ChartConfig
+	/** series data, defaults to container data */
+	customData?: ChartData["containerData"]
+	/** filter store, defaults to the container filter */
+	filterStore?: typeof $containerFilter
+	title?: string
+	description?: string
 }) {
-	const { filter, dataPoints } = useContainerDataPoints(cpuConfig, (key, data) => data[key]?.c ?? null)
+	const { filter, dataPoints } = useContainerDataPoints(cpuConfig, (key, data) => data[key]?.c ?? null, filterStore)
 
 	return (
 		<ChartCard
 			empty={dataEmpty}
 			grid={grid}
-			title={dockerOrPodman(t`Docker CPU Usage`, isPodman)}
-			description={t`Average CPU utilization of containers`}
-			cornerEl={<FilterBar />}
+			title={title ?? dockerOrPodman(t`Docker CPU Usage`, isPodman)}
+			description={description ?? t`Average CPU utilization of containers`}
+			cornerEl={<FilterBar store={filterStore} />}
 		>
 			<AreaChartDefault
 				chartData={chartData}
-				customData={chartData.containerData}
+				customData={customData}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 				contentFormatter={({ value }) => `${decimalString(value)}%`}

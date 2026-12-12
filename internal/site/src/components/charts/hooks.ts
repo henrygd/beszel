@@ -1,15 +1,18 @@
 import { useMemo, useState } from "react"
 import { useStore } from "@nanostores/react"
 import type { ChartConfig } from "@/components/ui/chart"
+import type { ReadableAtom } from "nanostores"
 import type { ChartData, SystemStats, SystemStatsRecord } from "@/types"
 import type { DataPoint } from "./area-chart"
 import { $containerFilter } from "@/lib/stores"
 
-/** Chart configurations for CPU, memory, and network usage charts */
+/** Chart configurations for CPU, memory, network, and disk I/O usage charts */
 export interface ContainerChartConfigs {
 	cpu: ChartConfig
 	memory: ChartConfig
 	network: ChartConfig
+	/** only populated for data with disk I/O (proxmox guests) */
+	diskio: ChartConfig
 }
 
 /**
@@ -23,6 +26,7 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 			cpu: {} as ChartConfig,
 			memory: {} as ChartConfig,
 			network: {} as ChartConfig,
+			diskio: {} as ChartConfig,
 		}
 
 		// Aggregate usage metrics for each container
@@ -30,6 +34,7 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 			cpu: new Map<string, number>(),
 			memory: new Map<string, number>(),
 			network: new Map<string, number>(),
+			diskio: new Map<string, number>(),
 		}
 
 		// Process each data point to calculate totals
@@ -59,22 +64,30 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 				totalUsage.cpu.set(containerName, currentCpu + (containerStats.c ?? 0))
 				totalUsage.memory.set(containerName, currentMemory + (containerStats.m ?? 0))
 				totalUsage.network.set(containerName, currentNetwork + sentBytes + recvBytes)
+				if (containerStats.d) {
+					const currentDiskIo = totalUsage.diskio.get(containerName) ?? 0
+					totalUsage.diskio.set(containerName, currentDiskIo + containerStats.d[0] + containerStats.d[1])
+				}
 			}
 		}
 
-		// Generate chart configurations for each metric type
+		// Assign colors once, ordered by name, so each container keeps the same color across charts
+		const sortedByName = Array.from(totalUsage.cpu.keys()).sort((a, b) => a.localeCompare(b))
+		const colors = new Map<string, string>()
+		for (let i = 0; i < sortedByName.length; i++) {
+			const hue = ((i * 360) / sortedByName.length) % 360
+			colors.set(sortedByName[i], `hsl(${hue}, var(--chart-saturation), var(--chart-lightness))`)
+		}
+
+		// Generate chart configurations for each metric type, ordered by that metric's usage
 		Object.entries(totalUsage).forEach(([chartType, usageMap]) => {
 			const sortedContainers = Array.from(usageMap.entries()).sort(([, a], [, b]) => b - a)
 			const chartConfig = {} as Record<string, { label: string; color: string }>
-			const count = sortedContainers.length
 
-			// Generate colors for each container
-			for (let i = 0; i < count; i++) {
-				const [containerName] = sortedContainers[i]
-				const hue = ((i * 360) / count) % 360
+			for (const [containerName] of sortedContainers) {
 				chartConfig[containerName] = {
 					label: containerName,
-					color: `hsl(${hue}, var(--chart-saturation), var(--chart-lightness))`,
+					color: colors.get(containerName) ?? "",
 				}
 			}
 
@@ -119,13 +132,14 @@ export function useYAxisWidth() {
 	return { yAxisWidth, updateYAxisWidth }
 }
 
-/** Subscribes to the container filter store and returns filtered DataPoints for container charts */
+/** Subscribes to a filter store (container filter by default) and returns filtered DataPoints for stacked container charts */
 export function useContainerDataPoints(
 	chartConfig: ChartConfig,
 	// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
-	dataFn: (key: string, data: Record<string, any>) => number | null
+	dataFn: (key: string, data: Record<string, any>) => number | null,
+	filterStore: ReadableAtom<string> = $containerFilter
 ) {
-	const filter = useStore($containerFilter)
+	const filter = useStore(filterStore)
 	const { dataPoints, filteredKeys } = useMemo(() => {
 		const filterTerms = filter
 			? filter
