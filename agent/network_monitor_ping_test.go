@@ -232,7 +232,7 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 				dst = &net.UDPAddr{IP: ip}
 				wrongPeer = &net.UDPAddr{IP: other}
 			}
-			for _, mismatch := range []string{"source", "id", "sequence", "payload", "type", "code", "malformed"} {
+			for _, mismatch := range []string{"source", "id", "sequence", "payload", "truncated", "type", "code", "malformed"} {
 				for _, eventuallyMatches := range []bool{false, true} {
 					ending := "timeout"
 					if eventuallyMatches {
@@ -270,6 +270,8 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 								echo.Seq ^= 1
 							case "payload":
 								echo.Data[0] ^= 1
+							case "truncated":
+								echo.Data = echo.Data[:len(echo.Data)-1]
 							case "type":
 								reply.Type = family.echoType
 							case "code":
@@ -299,6 +301,33 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Some devices pad small echo replies to the Ethernet minimum frame size and
+// count the padding as ICMP data (#3000).
+func TestMonitorICMPPaddedReply(t *testing.T) {
+	for _, family := range []*icmpFamily{&icmpV4, &icmpV6} {
+		t.Run(family.rawNetwork, func(t *testing.T) {
+			ip := net.ParseIP("192.0.2.1")
+			if family.isIPv6 {
+				ip = net.ParseIP("2001:db8::1")
+			}
+			dst := &net.IPAddr{IP: ip}
+			conn := &scriptedICMPConn{local: &net.IPAddr{IP: net.IPv4zero}}
+			conn.onWrite = func(data []byte, _ net.Addr) {
+				request, err := icmp.ParseMessage(family.proto, data)
+				require.NoError(t, err)
+				echo := request.Body.(*icmp.Echo)
+				echo.Data = append(echo.Data, 0, 0)
+				reply, err := (&icmp.Message{Type: family.replyType, Body: echo}).Marshal(nil)
+				require.NoError(t, err)
+				conn.replies = []icmpTestReply{{reply, dst}}
+			}
+			elapsed, err := monitorICMPPacket(context.Background(), conn, family, dst)
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, elapsed, int64(0))
+		})
 	}
 }
 

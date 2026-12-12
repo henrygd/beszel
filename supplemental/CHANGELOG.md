@@ -1,3 +1,37 @@
+## X.Y.Z
+
+- Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
+
+- Add a Containers column to the systems overview (#2125)
+
+- Add a selection toolbar with bulk actions to the monitors and alert history tables (#2706)
+
+- Add a Phased badge for apt packages held back by phased rollouts, and exclude them from update counts (#2679)
+
+- Show update counts for offline and paused systems (#2601)
+
+- Fix non-admin users being able to create systems shared with other users (#2938)
+
+- Fix container health alerts including container logs when `CONTAINER_DETAILS=false` (#3027)
+
+- Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
+
+- Fix GPU package power not being included when averaging records (#2924)
+
+- Fix stale system details and empty service snapshots not being cleared (#2922)
+
+- Fix the network monitors section showing for systems without monitors (#2607)
+
+- Fix isolated data points not showing in area charts (#3021)
+
+- Fix layout shift when the GPU and Containers tabs load (#2942)
+
+- Fix the container image update indicator being hidden for long container names (#2895)
+
+- Fix containers using different colors across Docker charts (#2423)
+
+- Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)

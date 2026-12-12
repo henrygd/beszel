@@ -44,14 +44,38 @@ function getStatusValue(status: string): number {
 	return 0
 }
 
+/**
+ * Dot color for a container's state. Matches the hub's crash rule: exit codes 0
+ * (clean exit) and 143 (SIGTERM from docker stop) are a normal stop, anything else
+ * (including 137, usually an OOM kill) or "Dead" is a crash.
+ */
+export function getStatusDotClass(status: string): string {
+	// Docker reports a paused container as "Up 2 days (Paused)", so check paused before "Up"
+	if (status.startsWith("Restarting")) return "bg-yellow-500"
+	if (status.includes("(Paused)") || status.startsWith("Created")) return "bg-primary/40"
+	if (status.startsWith("Up")) return "bg-green-500"
+	const exitCode = /^Exited \((\d+)\)/.exec(status)?.[1]
+	if (exitCode === "0" || exitCode === "143") return "bg-primary/40"
+	return "bg-red-500"
+}
+
 export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
 		id: "name",
 		sortingFn: (a, b) => a.original.name.localeCompare(b.original.name),
 		accessorFn: (record) => record.name,
 		header: ({ column }) => <HeaderButton column={column} name={t`Name`} Icon={ContainerIcon} />,
-		cell: ({ getValue }) => {
-			return <span className="ms-1.5 xl:w-48 block truncate">{getValue() as string}</span>
+		cell: ({ getValue, row }) => {
+			const val = getValue() as string
+			const dotClass = getStatusDotClass(row.original.status)
+			return (
+				<span className="ms-1 flex gap-2 items-center">
+					<span className={cn("shrink-0 size-2 rounded-full", dotClass)} />
+					<span className="block w-48 min-w-0 truncate" title={val}>
+						{val}
+					</span>
+				</span>
+			)
 		},
 	},
 	{
@@ -182,10 +206,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		cell: ({ getValue, row }) => {
 			const val = getValue() as string
 			return (
-				<div className="ms-1 xl:w-40 flex items-center gap-2">
-					<span className="truncate" title={val}>
-						{val}
-					</span>
+				<div className="ms-1 flex w-40 min-w-0 items-center gap-2">
 					{row.original.updatable && (
 						<Tooltip>
 							<TooltipTrigger
@@ -198,6 +219,9 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 							<TooltipContent>{t({ message: "Image update available", context: "Docker image" })}</TooltipContent>
 						</Tooltip>
 					)}
+					<span className="min-w-0 flex-1 truncate" title={val}>
+						{val}
+					</span>
 				</div>
 			)
 		},

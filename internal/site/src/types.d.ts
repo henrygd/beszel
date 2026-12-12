@@ -80,7 +80,7 @@ export interface SystemInfo {
 	jl?: boolean
 	/** system is using podman */
 	p?: boolean
-	/** highest gpu utilization */
+	/** highest gpu utilization (present, even if 0, when the system has GPU data) */
 	g?: number
 	/** dashboard display temperature */
 	dt?: number
@@ -95,11 +95,13 @@ export interface SystemInfo {
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
-	pu?: [number, number?]
+	pu?: [number, number?, number?]
 	/** proxmox guests [total, running], missing if the last poll failed (use pvc to check if configured) */
 	pve?: [number, number]
 	/** proxmox monitoring is configured on the agent */
 	pvc?: boolean
+	/** containers [running, withIssues] (issues: unhealthy running + crashed stopped) */
+	cn?: [number, number]
 }
 
 export interface SystemStats {
@@ -242,6 +244,8 @@ export interface PackageUpdate {
 	current?: string
 	available: string
 	security?: boolean
+	/** true if the package is held back by a phased update rollout */
+	phased?: boolean
 }
 
 export interface PackageUpdates {
