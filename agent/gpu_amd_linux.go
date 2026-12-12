@@ -181,11 +181,30 @@ func detectAmdMemoryKind(devicePath string) amdMemoryKind {
 // updateAmdGpuData reads GPU metrics from sysfs and updates the GPU data map.
 // Returns true if at least some data was successfully read.
 func (gm *GPUManager) updateAmdGpuData(cardPath string) bool {
+	return gm.updateAmdGpuDataWith(cardPath, nil)
+}
+
+// updateAmdGpuDataWith reads GPU metrics from sysfs like updateAmdGpuData, but can take the
+// utilization from another source instead of the gpu_busy_percent file.
+//
+// Inputs: cardPath, a DRM card directory; usageSource, a function returning the utilization in
+// percent and whether it is available (nil means read gpu_busy_percent). When the source
+// reports unavailable, the usage is left out of this sample while the other metrics are kept.
+// Returns true if at least some data was successfully read.
+func (gm *GPUManager) updateAmdGpuDataWith(cardPath string, usageSource func() (float64, bool)) bool {
 	devicePath := filepath.Join(cardPath, "device")
 	id := filepath.Base(cardPath)
 
 	// Read all sysfs values first (no lock needed - these can be slow)
-	usage, usageErr := readSysfsFloat(filepath.Join(devicePath, "gpu_busy_percent"))
+	var usage float64
+	var usageErr error
+	if usageSource == nil {
+		usage, usageErr = readSysfsFloat(filepath.Join(devicePath, "gpu_busy_percent"))
+	} else if v, ok := usageSource(); ok {
+		usage = v
+	} else {
+		usageErr = errNoValidData
+	}
 	memUsed, memUsedErr := readSysfsFloat(filepath.Join(devicePath, "mem_info_vram_used"))
 	memTotal, _ := readSysfsFloat(filepath.Join(devicePath, "mem_info_vram_total"))
 	// On a unified memory device (APU) the GPU mostly uses system memory through GTT, so add it to the
