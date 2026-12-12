@@ -139,6 +139,75 @@ Remv oldpkg [1.0]`
 	t.Run("no updates", func(t *testing.T) {
 		assert.Empty(t, parseAptSimulate("Reading package lists...\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n"))
 	})
+
+	t.Run("deferred due to phasing", func(t *testing.T) {
+		out := `Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade... Done
+The following upgrades have been deferred due to phasing:
+  snapd
+The following packages will be upgraded:
+  apparmor
+Inst apparmor [4.0.1really4.0.1-0ubuntu0.24.04.8] (4.0.1really4.0.1-0ubuntu0.24.04.9 Ubuntu:24.04/noble-updates [amd64])
+3 upgraded, 0 newly installed, 0 to remove and 1 not upgraded.
+`
+		assert.Equal(t, []system.PackageUpdate{
+			{Name: "apparmor", Current: "4.0.1really4.0.1-0ubuntu0.24.04.8", Available: "4.0.1really4.0.1-0ubuntu0.24.04.9"},
+			{Name: "snapd", Phased: true},
+		}, parseAptSimulate(out))
+	})
+
+	t.Run("deferred package also on an Inst line", func(t *testing.T) {
+		out := `The following upgrades have been deferred due to phasing:
+  snapd
+Inst snapd [71.0] (72.0 Ubuntu:22.04/jammy-updates [amd64])
+1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+`
+		assert.Equal(t, []system.PackageUpdate{
+			{Name: "snapd", Current: "71.0", Available: "72.0", Phased: true},
+		}, parseAptSimulate(out))
+	})
+
+	t.Run("deferred section ended by an Inst line", func(t *testing.T) {
+		out := `The following upgrades have been deferred due to phasing:
+Inst apparmor [4.0] (4.1 Ubuntu:24.04/noble-updates [amd64])
+1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+`
+		assert.Equal(t, []system.PackageUpdate{
+			{Name: "apparmor", Current: "4.0", Available: "4.1"},
+		}, parseAptSimulate(out))
+	})
+}
+
+func TestParseAptSimulateVerboseDeferred(t *testing.T) {
+	out := `The following upgrades have been deferred due to phasing:
+   apt (3.2.1ubuntu0.1 => 3.2.2ubuntu0.1)
+   tmux (3.5a-3 => 3.5a-3ubuntu0.1)
+The following packages will be upgraded:
+   libc6 (2.35-0ubuntu3.4 => 2.35-0ubuntu3.15)
+1 upgraded, 0 newly installed, 0 to remove and 2 not upgraded.
+Inst libc6 [2.35-0ubuntu3.4] (2.35-0ubuntu3.15 Ubuntu:22.04/jammy-security [amd64])
+`
+	packages := parseAptSimulate(out)
+	assert.Len(t, packages, 3)
+	assert.Equal(t, system.PackageUpdate{Name: "apt", Current: "3.2.1ubuntu0.1", Available: "3.2.2ubuntu0.1", Phased: true}, findPackage(t, packages, "apt"))
+	assert.Equal(t, system.PackageUpdate{Name: "tmux", Current: "3.5a-3", Available: "3.5a-3ubuntu0.1", Phased: true}, findPackage(t, packages, "tmux"))
+	assert.Equal(t, []uint16{1, 1, 2}, aptCounts(packages))
+}
+
+func TestPackageCounts(t *testing.T) {
+	packages := []system.PackageUpdate{
+		{Name: "a", Security: true},
+		{Name: "b"},
+		{Name: "c", Security: true, Phased: true},
+		{Name: "d", Phased: true},
+	}
+	assert.EqualValues(t, 2, countInstallable(packages))
+	assert.EqualValues(t, 1, countSecurity(packages))
+	assert.Equal(t, []uint16{2, 1, 2}, aptCounts(packages))
+	assert.Equal(t, []uint16{2, 1}, aptCounts(packages[:2]), "phased count is omitted when nothing is phased")
+	assert.Equal(t, []uint16{0, 0, 2}, aptCounts(packages[2:]), "phased-only systems still report the phased count")
 }
 
 func TestParseDnfCheckUpdate(t *testing.T) {

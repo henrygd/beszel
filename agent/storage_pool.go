@@ -471,6 +471,9 @@ func btrfsKernelStats(fs btrfs.Filesystem) zfs.PoolKernelStat {
 
 func btrfsPoolStatuses(fs btrfs.Filesystem) zfs.PoolStatus {
 	status := zfs.PoolStatus{Name: "b:" + fs.UUID, State: fs.Health, Scrub: zfs.ScrubStatus{State: "NONE"}}
+	if fs.Scrub.State != "" {
+		status.Scrub = zfs.ScrubStatus{State: fs.Scrub.State, Progress: fs.Scrub.Progress, Errors: fs.Scrub.Errors}
+	}
 	for _, dev := range fs.Devices {
 		status.Vdevs = append(status.Vdevs, zfs.VdevStatus{
 			Name: dev.Name, State: dev.State,
