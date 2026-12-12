@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,4 +52,17 @@ func TestParseApfsPhysicalDisk(t *testing.T) {
 		assert.Error(t, err)
 		assert.Empty(t, got)
 	})
+}
+
+func TestApfsContainerUsage(t *testing.T) {
+	// gopsutil reports only the sealed system volume's space for "/".
+	u := &disk.UsageStat{Fstype: "apfs", Total: 500e9, Free: 100e9, Used: 12e9, UsedPercent: 10.7}
+	apfsContainerUsage(u)
+	assert.Equal(t, uint64(400e9), u.Used)
+	assert.InDelta(t, 80.0, u.UsedPercent, 0.001)
+
+	empty := &disk.UsageStat{Fstype: "apfs", Free: 1}
+	apfsContainerUsage(empty)
+	assert.Zero(t, empty.Used)
+	assert.Zero(t, empty.UsedPercent)
 }
