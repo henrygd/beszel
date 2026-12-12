@@ -3,7 +3,7 @@ import { Plural, Trans } from "@lingui/react/macro"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { alertInfo } from "@/lib/alerts"
+import { alertInfo, formatAlertValue } from "@/lib/alerts"
 import { cn, formatDuration, formatShortDate, toFixedFloat } from "@/lib/utils"
 import type { AlertsHistoryRecord } from "@/types"
 
@@ -76,11 +76,11 @@ export const alertsHistoryColumns: ColumnDef<AlertsHistoryRecord>[] = [
 					</span>
 				)
 			}
-			const unit = info?.unit
+			const shown = formatAlertValue(name, value)
 			return (
 				<span className="tabular-nums ps-2.5">
-					{toFixedFloat(value, value < 10 ? 2 : 1)}
-					{unit}
+					{toFixedFloat(shown.value, shown.value < 10 ? 2 : 1)}
+					{shown.unit}
 				</span>
 			)
 		},
