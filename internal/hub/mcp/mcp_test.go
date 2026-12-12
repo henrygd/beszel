@@ -182,7 +182,13 @@ func callTool(t *testing.T, session *mcpsdk.ClientSession, name string, args map
 	require.NotNil(t, result)
 	require.False(t, result.IsError)
 	require.NotNil(t, result.StructuredContent)
-	return result.StructuredContent.(map[string]any)
+	// The SDK client decodes numbers as json.Number since v1.9; round-trip the
+	// content so numbers are float64, as a JSON client sees them.
+	raw, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	var content map[string]any
+	require.NoError(t, json.Unmarshal(raw, &content))
+	return content
 }
 
 // callToolError invokes a tool expecting a tool error result, returned as text.
