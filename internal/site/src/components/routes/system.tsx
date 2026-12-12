@@ -100,6 +100,9 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	// shared chart props
 	const coreProps = { chartData, grid, dataEmpty, showMax, isLongerChart, maxValues }
 
+	// details are not loaded for older agents, fall back to the deprecated info field like the info bar
+	const osType = details?.os ?? system.info?.os
+
 	function defaultLayout() {
 		return (
 			<>
@@ -185,7 +188,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 				{hasContainersTable && <LazyContainersTable systemId={system.id} />}
 
-				{hasSystemd && <LazySystemdTable systemId={system.id} />}
+				{hasSystemd && <LazySystemdTable systemId={system.id} os={osType} />}
 
 				{packageUpdates && (
 					<LazyPackageUpdatesTable
@@ -351,7 +354,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 				{hasSystemd && (
 					<TabsContent value="services" forceMount className={activeTab === "services" ? "contents" : "hidden"}>
-						{mountedTabs.has("services") && <SystemdTable systemId={system.id} />}
+						{mountedTabs.has("services") && <SystemdTable systemId={system.id} os={osType} />}
 					</TabsContent>
 				)}
 
