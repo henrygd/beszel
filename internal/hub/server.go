@@ -11,10 +11,11 @@ import (
 
 // PublicAppInfo defines the structure of the public app information that will be injected into the HTML
 type PublicAppInfo struct {
-	BASE_PATH           string
-	HUB_VERSION         string
-	HUB_URL             string
-	OAUTH_DISABLE_POPUP bool `json:",omitzero"`
+	BASE_PATH             string
+	HUB_VERSION           string
+	HUB_URL               string
+	OAUTH_DISABLE_POPUP   bool `json:",omitzero"`
+	OIDC_DISABLE_REDIRECT bool `json:",omitzero"`
 	// AUTO_LOGIN is true when AUTO_LOGIN or TRUSTED_AUTH_HEADER is configured, so the
 	// login page knows to try an anonymous auth refresh before showing the form.
 	AUTO_LOGIN bool `json:",omitzero"`
@@ -66,6 +67,9 @@ func getPublicAppInfo(hub *Hub) PublicAppInfo {
 	}
 	if val, _ := utils.GetEnv("OAUTH_DISABLE_POPUP"); val == "true" {
 		info.OAUTH_DISABLE_POPUP = true
+	}
+	if val, _ := utils.GetEnv("OIDC_DISABLE_REDIRECT"); val == "true" {
+		info.OIDC_DISABLE_REDIRECT = true
 	}
 	autoLogin, _ := utils.GetEnv("AUTO_LOGIN")
 	trustedHeader, _ := utils.GetEnv("TRUSTED_AUTH_HEADER")
