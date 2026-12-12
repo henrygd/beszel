@@ -410,29 +410,16 @@ func getContainerCounts(stats []*container.Stats) []uint16 {
 	return []uint16{running, issues}
 }
 
-// isCrashedContainer reports whether a stopped container failed: it is restarting
-// (crash loop), dead, or exited with a code other than 0 (clean exit) or 143
-// (SIGTERM, a normal docker stop). 137 counts as crashed: it is usually an OOM kill.
+// isCrashedContainer reports whether a stopped container failed (see
+// container.IsCrashedStatus).
 func isCrashedContainer(c *container.Stats) bool {
-	switch {
-	case strings.HasPrefix(c.Status, "Restarting"), strings.HasPrefix(c.Status, "Dead"):
-		return true
-	case strings.HasPrefix(c.Status, "Exited ("):
-		code, _, ok := strings.Cut(strings.TrimPrefix(c.Status, "Exited ("), ")")
-		return ok && code != "0" && code != "143"
-	}
-	return false
+	return container.IsCrashedStatus(c.Status)
 }
 
 // isStoppedContainer reports whether the agent sent a container that is not
-// running (exited, created, restarting or paused), which has no stats. Older
-// agents only send running containers, some without a status, so an empty
-// status counts as running.
+// running (see container.IsStoppedStatus).
 func isStoppedContainer(c *container.Stats) bool {
-	if c.Status == "" {
-		return false
-	}
-	return !strings.HasPrefix(c.Status, "Up") || strings.HasSuffix(c.Status, "(Paused)")
+	return container.IsStoppedStatus(c.Status)
 }
 
 // sanitizeNilEntries removes null elements from agent-supplied slices and maps

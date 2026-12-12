@@ -61,7 +61,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.getContainerStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_containers",
-		Description: "List docker/podman containers with current status, health, CPU, memory and network usage. " +
+		Description: "List docker/podman containers with current state, status, health, CPU, memory and network usage. " +
+			"Stopped and crashed containers are included (with no usage); use state=crashed to find failed containers. " +
 			"Omit system to search all visible systems at once; results are sorted by memory (highest first) by default, " +
 			"so e.g. sort=memory with limit=5 answers 'which containers use the most memory'.",
 	}, h.listContainers)
@@ -118,6 +119,7 @@ type systemSummary struct {
 type updatesInfo struct {
 	Total    int  `json:"total"`
 	Security *int `json:"security,omitempty"`
+	Phased   int  `json:"phased,omitzero"` // apt updates held back by a phased rollout, not included in total
 }
 
 type systemDetail struct {
@@ -269,6 +271,9 @@ func newSystemSummary(record *core.Record) systemSummary {
 			if len(info.PackageUpdates) > 1 {
 				security := int(info.PackageUpdates[1])
 				updates.Security = &security
+			}
+			if len(info.PackageUpdates) > 2 {
+				updates.Phased = int(info.PackageUpdates[2])
 			}
 			s.Updates = updates
 		}
@@ -719,6 +724,7 @@ type containerSummary struct {
 	Name            string  `json:"name"`
 	System          string  `json:"system,omitempty"` // system name (only when listing across systems)
 	Image           string  `json:"image,omitempty"`
+	State           string  `json:"state"`            // running, stopped or crashed
 	Status          string  `json:"status,omitempty"` // docker status text, e.g. "Up 3 hours"
 	Health          string  `json:"health,omitempty"` // starting, healthy or unhealthy (omitted without a health check)
 	Cpu             float64 `json:"cpu_pct,omitzero"`
@@ -740,6 +746,7 @@ type listContainersParams struct {
 	Sort   string `json:"sort,omitzero" jsonschema:"one of memory, cpu, net or name (default memory, highest first)"`
 	Name   string `json:"name,omitzero" jsonschema:"only containers whose name contains this text"`
 	Health string `json:"health,omitzero" jsonschema:"only containers with this health check state: none, starting, healthy or unhealthy"`
+	State  string `json:"state,omitzero" jsonschema:"only containers in this state: running, stopped (cleanly stopped, paused or created) or crashed (exited with an error code, restarting or dead)"`
 }
 
 var containerSorts = sortOptions{
@@ -747,6 +754,31 @@ var containerSorts = sortOptions{
 	{"cpu", "-cpu,name"},
 	{"net", "-net,name"},
 	{"name", "name"},
+}
+
+// containerStateFilters are the record filters of the list_containers state
+// param. They match containerState, which applies the hub's rules in
+// container.IsStoppedStatus and container.IsCrashedStatus to the docker status
+// text, so a filter can be applied in the query (before the limit).
+var containerStateFilters = map[string]string{
+	"running": `(status = "" || (status ~ "Up%" && status !~ "%(Paused)"))`,
+	// not running and not crashed (filters have no negation operator)
+	"stopped": `(status != "" && (status !~ "Up%" || status ~ "%(Paused)") && ` +
+		`status !~ "Restarting%" && status !~ "Dead%" && ` +
+		`(status !~ "Exited (%" || status ~ "Exited (0)%" || status ~ "Exited (143)%"))`,
+	"crashed": `(status ~ "Restarting%" || status ~ "Dead%" || ` +
+		`(status ~ "Exited (%" && status !~ "Exited (0)%" && status !~ "Exited (143)%"))`,
+}
+
+// containerState returns the state name of a container from its docker status text.
+func containerState(status string) string {
+	switch {
+	case !container.IsStoppedStatus(status):
+		return "running"
+	case container.IsCrashedStatus(status):
+		return "crashed"
+	}
+	return "stopped"
 }
 
 // containerHealthNames maps the stored container.DockerHealth values to names
@@ -785,6 +817,13 @@ func (h *mcphub) listContainers(ctx context.Context, req *mcpsdk.CallToolRequest
 		conditions = append(conditions, "health = {:health}")
 		scope.params["health"] = health
 	}
+	if params.State != "" {
+		filter, ok := containerStateFilters[params.State]
+		if !ok {
+			return nil, containerList{}, fmt.Errorf("invalid state %q: must be one of running, stopped, crashed", params.State)
+		}
+		conditions = append(conditions, filter)
+	}
 	records, hasMore, err := h.findLimited("containers", scope.and(conditions...), sort, params.limit(), scope.params)
 	if err != nil {
 		return nil, containerList{}, err
@@ -793,11 +832,13 @@ func (h *mcphub) listContainers(ctx context.Context, req *mcpsdk.CallToolRequest
 	result := containerList{System: scope.system, Count: len(records), Truncated: hasMore,
 		Containers: make([]containerSummary, 0, len(records))}
 	for _, record := range records {
+		status := record.GetString("status")
 		result.Containers = append(result.Containers, containerSummary{
 			Name:            record.GetString("name"),
 			System:          names[record.GetString("system")],
 			Image:           record.GetString("image"),
-			Status:          record.GetString("status"),
+			State:           containerState(status),
+			Status:          status,
 			Health:          containerHealthNames[uint8(record.GetInt("health"))],
 			Cpu:             record.GetFloat("cpu"),
 			Mem:             record.GetFloat("memory"),
