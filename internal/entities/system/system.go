@@ -211,7 +211,7 @@ type Info struct {
 	Services       []uint16           `json:"sv,omitempty" cbor:"22,keyasint,omitempty"`  // [totalServices, numFailedServices]
 	Battery        Battery            `json:"bat,omitzero" cbor:"23,keyasint,omitzero"`   // [percent, charge state]
 	RootDiskName   string             `json:"rdn,omitempty" cbor:"24,keyasint,omitempty"` // custom name for root disk (set via FILESYSTEM=device__name)
-	PackageUpdates []uint16           `json:"pu,omitempty" cbor:"25,keyasint,omitempty"`  // [totalUpdates, securityUpdates] (security omitted if unknown)
+	PackageUpdates []uint16           `json:"pu,omitempty" cbor:"25,keyasint,omitempty"`  // [totalUpdates, securityUpdates, phasedUpdates] (security omitted if unknown, phased only for apt when > 0)
 	WiFi           map[string]WiFi    `json:"wf,omitempty" cbor:"26,keyasint,omitempty"`  // connected Wi-Fi interfaces
 	SystemdLogs    bool               `json:"jl,omitzero" cbor:"27,keyasint,omitempty"`   // agent can read the system journal
 	// Proxmox is [totalGuests, runningGuests], set whenever the agent polled Proxmox VE
@@ -219,6 +219,9 @@ type Info struct {
 	Proxmox []uint16 `json:"pve,omitempty" cbor:"28,keyasint,omitempty"`
 	// ProxmoxConfigured is set even if the last poll failed, so the UI can keep showing Proxmox data.
 	ProxmoxConfigured bool `json:"pvc,omitzero" cbor:"29,keyasint,omitempty"`
+	// Containers is [runningContainers, numWithIssues], computed by the hub. Issues are
+	// unhealthy running containers plus crashed stopped ones.
+	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

@@ -144,6 +144,7 @@ export function useSystemData(id: string) {
 		if (!system.id || system.info?.m) {
 			return
 		}
+		let cancelled = false
 		pb.collection<SystemDetailsRecord>("system_details")
 			.getOne(system.id, {
 				fields: "hostname,kernel,cores,threads,sockets,cpu,os,os_name,arch,memory,podman",
@@ -151,7 +152,15 @@ export function useSystemData(id: string) {
 					"Cache-Control": "public, max-age=60",
 				},
 			})
-			.then(setDetails)
+			.then((details) => {
+				if (!cancelled) setDetails(details)
+			})
+			.catch((error) => {
+				if (!cancelled) console.error("Failed to fetch system details", error)
+			})
+		return () => {
+			cancelled = true
+		}
 	}, [system.id])
 
 	// subscribe to realtime metrics if chart time is 1m
@@ -197,9 +206,11 @@ export function useSystemData(id: string) {
 					if (containerPoint) {
 						setContainerData((prev) => appendData(prev, [containerPoint], expectedInterval, 60))
 					}
-					if (pvePoint) {
-						setPveData((prev) => appendData(prev, [pvePoint], expectedInterval, 60))
-					}
+					setPveData((prev) => {
+						if (!pvePoint && !prev.length) return prev
+						// Keep the window moving even when no guests are running.
+						return appendData(prev, [pvePoint ?? makePvePoint(now, [])], expectedInterval, 60)
+					})
 				},
 				{ query: { system: system.id } }
 			)
