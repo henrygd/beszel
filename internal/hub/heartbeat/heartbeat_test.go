@@ -89,6 +89,37 @@ func TestSendReturnsErrorOnHTTPFailureStatus(t *testing.T) {
 	assert.ErrorContains(t, err, "heartbeat endpoint returned status 500")
 }
 
+func TestSendErrorOmitsURLSecrets(t *testing.T) {
+	// Close the server so requests to its address are refused.
+	closedServer := httptest.NewServer(http.NotFoundHandler())
+	closedHost := closedServer.Listener.Addr().String()
+	closedServer.Close()
+
+	tests := []struct {
+		name          string
+		url           string
+		expectErrPart string
+	}{
+		{name: "connection error", url: "http://" + closedHost + "/secret-token?key=secret-token", expectErrPart: closedHost},
+		{name: "invalid port", url: "https://user:secret-token/x@example.com", expectErrPart: "invalid heartbeat URL"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := newTestHub(t)
+			hb := heartbeat.New(app.App, envGetter(map[string]string{
+				"HEARTBEAT_URL":    tt.url,
+				"HEARTBEAT_METHOD": "HEAD",
+			}))
+			require.NotNil(t, hb)
+
+			err := hb.Send()
+			require.ErrorContains(t, err, tt.expectErrPart)
+			assert.NotContains(t, err.Error(), "secret-token")
+		})
+	}
+}
+
 func TestSendPOSTBuildsExpectedStatuses(t *testing.T) {
 	tests := []struct {
 		name           string
