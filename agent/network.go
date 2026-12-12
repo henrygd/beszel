@@ -224,6 +224,12 @@ func (a *Agent) applyNetworkTotals(
 		delete(a.netIoStats, cacheTimeMs)
 		delete(a.netInterfaceDeltaTrackers, cacheTimeMs)
 		systemStats.Bandwidth[0], systemStats.Bandwidth[1] = 0, 0
+		// per-NIC rates were recorded before validation and are just as invalid;
+		// keep the cumulative counters
+		for name, ni := range systemStats.NetworkInterfaces {
+			ni[0], ni[1] = 0, 0
+			systemStats.NetworkInterfaces[name] = ni
+		}
 		return
 	}
 
