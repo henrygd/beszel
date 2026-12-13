@@ -32,6 +32,8 @@
 
 - Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
 
+- Fix failed ZFS fetch cooldown not being cleared when an agent reconnects over WebSocket (#3036)
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)
