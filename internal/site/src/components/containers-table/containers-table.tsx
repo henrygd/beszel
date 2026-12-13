@@ -17,6 +17,7 @@ import { DataTablePagination, usePagination } from "@/components/ui/data-table-p
 import { TableFilterInput, TableSettingsMenu, useTableSettings } from "@/components/ui/data-table-settings"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { pb } from "@/lib/api"
+import { mergeContainerRecords } from "@/lib/containers"
 import type { ContainerRecord } from "@/types"
 import { containerChartCols } from "@/components/containers-table/containers-table-columns"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -80,23 +81,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 						})
 						return
 					}
-					setData((curItems) => {
-						const lastUpdated = Math.max(items[0].updated, items.at(-1)?.updated ?? 0)
-						const containerIds = new Set()
-						const newItems: ContainerRecord[] = []
-						for (const item of items) {
-							if (Math.abs(lastUpdated - item.updated) < 70_000) {
-								containerIds.add(item.id)
-								newItems.push(item)
-							}
-						}
-						for (const item of curItems ?? []) {
-							if (!containerIds.has(item.id) && lastUpdated - item.updated < 70_000) {
-								newItems.push(item)
-							}
-						}
-						return newItems
-					})
+					setData((curItems) => mergeContainerRecords(items, curItems))
 				})
 				.catch((e) => {
 					if (!e?.isAbort) console.error(e)
