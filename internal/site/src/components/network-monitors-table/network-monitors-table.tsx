@@ -15,10 +15,8 @@ import {
 	getSortedRowModel,
 	type Row,
 	type RowSelectionState,
-	type SortingState,
 	type Table as TableType,
 	useReactTable,
-	type VisibilityState,
 } from "@tanstack/react-table"
 import {
 	AlertDialog,
@@ -31,46 +29,34 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { subscribeKeys } from "nanostores"
+import { memo, useCallback, useMemo, useState } from "react"
 import { getMonitorColumns } from "@/components/network-monitors-table/network-monitors-columns"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
-import { Input } from "@/components/ui/input"
+import { SelectionToolbar, selectionDeleteClassName } from "@/components/ui/data-table-selection"
+import { TableFilterInput, TableSettingsMenu, useTableSettings } from "@/components/ui/data-table-settings"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/use-toast"
-import { isReadOnlyUser, queueUserSettings } from "@/lib/api"
+import { isReadOnlyUser } from "@/lib/api"
 import { pb } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
-import { $allSystemsById, $direction, $userSettings, getUserChartTime } from "@/lib/stores"
-import { cn, formatShortDate, matchesFilterGroups, parseFilterGroups, parseSemVer } from "@/lib/utils"
+import { $allSystemsById, $direction, getUserChartTime } from "@/lib/stores"
+import { cn, formatShortDate, matchesTableFilter, parseSemVer } from "@/lib/utils"
 import type { ChartOptions, MonitorCertInfo, NetworkMonitorRecord } from "@/types"
 import { AddMonitorDialog, EditMonitorDialog, MonitorMultiSelect, SystemMultiSelect } from "./monitor-dialog"
 import {
-	ArrowDownIcon,
 	ArrowLeftRightIcon,
-	ArrowUpDownIcon,
-	ArrowUpIcon,
 	EthernetPortIcon,
-	EyeIcon,
 	GlobeIcon,
 	LandmarkIcon,
 	Layers2Icon,
 	LoaderCircleIcon,
+	PauseCircleIcon,
+	PlayCircleIcon,
 	ServerIcon,
-	Settings2Icon,
 	ShieldCheckIcon,
-	XIcon,
+	Trash2Icon,
 } from "lucide-react"
-import {
-	DropdownMenu,
-	DropdownMenuCheckboxItem,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import ChartTimeSelect from "@/components/charts/chart-time-select"
 import { LossChart, AvgMinMaxResponseChart, ResponseChart } from "@/components/routes/system/charts/monitors-charts"
@@ -82,14 +68,69 @@ import { Separator } from "../ui/separator"
 import { $router, Link } from "../router"
 import { getPagePath } from "@nanostores/router"
 
-// Read preferences saved when Name and Target were separate columns.
-function readMonitorSorting(sorting: SortingState): SortingState {
-	return sorting.map((sort) => (sort.id === "name" ? { ...sort, id: "target" } : sort))
-}
-
-function readMonitorVisibility({ name, ...columns }: VisibilityState): VisibilityState {
-	if (name) columns.target = true
-	return columns
+function MonitorSelectionToolbar({
+	monitors,
+	onSetEnabled,
+	onDelete,
+	onClear,
+}: {
+	monitors: NetworkMonitorRecord[]
+	onSetEnabled: (monitors: NetworkMonitorRecord[], enabled: boolean) => Promise<void>
+	onDelete: (monitors: NetworkMonitorRecord[]) => void
+	onClear: () => void
+}) {
+	// Resuming probes each monitor before the hub responds, so block repeat clicks until it finishes.
+	const [updating, setUpdating] = useState<"pause" | "resume" | null>(null)
+	// A mixed selection shows both buttons, each acting only on the monitors it applies to.
+	const active = monitors.filter((monitor) => monitor.enabled)
+	const paused = monitors.filter((monitor) => !monitor.enabled)
+	const setEnabled = async (action: "pause" | "resume") => {
+		setUpdating(action)
+		try {
+			await onSetEnabled(action === "pause" ? active : paused, action === "resume")
+		} finally {
+			setUpdating(null)
+		}
+	}
+	return (
+		<SelectionToolbar count={monitors.length} onClear={onClear}>
+			{active.length > 0 && (
+				<Button variant="outline" disabled={!!updating} onClick={() => setEnabled("pause")}>
+					{updating === "pause" ? (
+						<LoaderCircleIcon className="size-4 animate-spin" />
+					) : (
+						<PauseCircleIcon className="size-4" />
+					)}
+					<span className="ms-1.5">
+						<Trans>Pause</Trans>
+					</span>
+				</Button>
+			)}
+			{paused.length > 0 && (
+				<Button variant="outline" disabled={!!updating} onClick={() => setEnabled("resume")}>
+					{updating === "resume" ? (
+						<LoaderCircleIcon className="size-4 animate-spin" />
+					) : (
+						<PlayCircleIcon className="size-4" />
+					)}
+					<span className="ms-1.5">
+						<Trans>Resume</Trans>
+					</span>
+				</Button>
+			)}
+			<Button
+				variant="outline"
+				className={selectionDeleteClassName}
+				disabled={!!updating}
+				onClick={() => onDelete(monitors)}
+			>
+				<Trash2Icon className="size-4" />
+				<span className="ms-1.5">
+					<Trans>Delete</Trans>
+				</span>
+			</Button>
+		</SelectionToolbar>
+	)
 }
 
 export default function NetworkMonitorsTableNew({
@@ -101,25 +142,16 @@ export default function NetworkMonitorsTableNew({
 	monitors: NetworkMonitorRecord[]
 	isLoading: boolean
 }) {
-	const sortSettingsKey = systemId ? "monitorSortModeSystem" : "monitorSortMode"
-	const sortStorageKey = `besz-sort-np-target-${systemId ? 1 : 0}`
-	const [sorting, setSorting] = useState<SortingState>(() =>
-		readMonitorSorting(
-			$userSettings.get()[sortSettingsKey] ??
-				JSON.parse(sessionStorage.getItem(sortStorageKey) || "null") ?? [
-					{ id: systemId ? "target" : "system", desc: false },
-				]
-		)
-	)
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() =>
-		readMonitorVisibility(
-			$userSettings.get().monitorCols ?? JSON.parse(localStorage.getItem("besz-monitor-cols") || "{}")
-		)
-	)
 	const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
+	const tableSettings = useTableSettings({
+		colsKey: "monitorCols",
+		sortKey: systemId ? "monitorSortModeSystem" : "monitorSortMode",
+		defaultSort: [{ id: systemId ? "target" : "system", desc: false }],
+		onSortingChange: resetPageIndex,
+	})
 	const [deleteOpen, setDeleteOpen] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<NetworkMonitorRecord[]>([])
 	const [editingMonitor, setEditingMonitor] = useState<NetworkMonitorRecord>()
@@ -127,62 +159,21 @@ export default function NetworkMonitorsTableNew({
 	const { toast } = useToast()
 	const canManageMonitors = !isReadOnlyUser()
 
-	// Apply settings from server once they load (handles incognito / new devices)
-	const appliedSettings = useRef(new Set<string>())
-	useEffect(() => {
-		return subscribeKeys($userSettings, ["monitorCols", sortSettingsKey], (vals) => {
-			if (!appliedSettings.current.has("monitorCols") && vals.monitorCols !== undefined) {
-				appliedSettings.current.add("monitorCols")
-				setColumnVisibility(readMonitorVisibility(vals.monitorCols))
-			}
-			if (!appliedSettings.current.has(sortSettingsKey) && vals[sortSettingsKey] !== undefined) {
-				appliedSettings.current.add(sortSettingsKey)
-				setSorting(readMonitorSorting(vals[sortSettingsKey]))
-			}
-		})
-	}, [sortSettingsKey])
-
-	const handleColumnVisibilityChange = useCallback(
-		(updater: VisibilityState | ((prev: VisibilityState) => VisibilityState)) => {
-			setColumnVisibility((prev) => {
-				const next = typeof updater === "function" ? updater(prev) : updater
-				localStorage.setItem("besz-monitor-cols", JSON.stringify(next))
-				$userSettings.setKey("monitorCols", next)
-				queueUserSettings({ monitorCols: next })
-				return next
-			})
-		},
-		[]
-	)
-
-	const handleSortingChange = useCallback(
-		(updater: SortingState | ((prev: SortingState) => SortingState)) => {
-			setSorting((prev) => {
-				const next = typeof updater === "function" ? updater(prev) : updater
-				sessionStorage.setItem(sortStorageKey, JSON.stringify(next))
-				$userSettings.setKey(sortSettingsKey, next)
-				queueUserSettings({ [sortSettingsKey]: next })
-				return next
-			})
-			resetPageIndex()
-		},
-		[sortSettingsKey, sortStorageKey, resetPageIndex]
-	)
-
 	const runMonitorBatch = useCallback(
 		async (ids: string[], enqueue: (batch: ReturnType<typeof pb.createBatch>, id: string) => void) => {
+			// All batches share one SDK request key, so disable auto-cancel or overlapping batches abort each other.
 			let batch = pb.createBatch()
 			let inBatch = 0
 			for (const id of ids) {
 				enqueue(batch, id)
 				if (++inBatch >= 20) {
-					await batch.send()
+					await batch.send({ requestKey: null })
 					batch = pb.createBatch()
 					inBatch = 0
 				}
 			}
 			if (inBatch) {
-				await batch.send()
+				await batch.send({ requestKey: null })
 			}
 		},
 		[]
@@ -231,6 +222,7 @@ export default function NetworkMonitorsTableNew({
 				return
 			}
 
+			// Selection is kept so the toolbar can toggle back or chain another action.
 			try {
 				if (pendingUpdates.length === 1) {
 					await pb.collection("network_monitors").update(pendingUpdates[0].id, { enabled })
@@ -240,9 +232,6 @@ export default function NetworkMonitorsTableNew({
 					pendingUpdates.map((monitor) => monitor.id),
 					(batch, id) => batch.collection("network_monitors").update(id, { enabled })
 				)
-				if (monitorsToUpdate.length > 1) {
-					setRowSelection({})
-				}
 			} catch (err: unknown) {
 				toast({
 					variant: "destructive",
@@ -261,7 +250,7 @@ export default function NetworkMonitorsTableNew({
 			onSetEnabled: handleSetEnabled,
 		})
 		columns = systemId ? columns.filter((col) => col.id !== "system") : columns
-		columns = canManageMonitors ? columns : columns.filter((col) => col.id !== "actions")
+		columns = canManageMonitors ? columns : columns.filter((col) => col.id !== "actions" && col.id !== "select")
 		return columns
 	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, systemId])
 
@@ -275,9 +264,9 @@ export default function NetworkMonitorsTableNew({
 		getPaginationRowModel: getPaginationRowModel(),
 		autoResetPageIndex: false,
 		onPaginationChange,
-		onSortingChange: handleSortingChange,
+		onSortingChange: tableSettings.onSortingChange,
 		onColumnFiltersChange: setColumnFilters,
-		onColumnVisibilityChange: handleColumnVisibilityChange,
+		onColumnVisibilityChange: tableSettings.onColumnVisibilityChange,
 		onRowSelectionChange: setRowSelection,
 		defaultColumn: {
 			sortUndefined: "last",
@@ -285,9 +274,9 @@ export default function NetworkMonitorsTableNew({
 			minSize: 0,
 		},
 		state: {
-			sorting,
+			sorting: tableSettings.sorting,
 			columnFilters,
-			columnVisibility,
+			columnVisibility: tableSettings.columnVisibility,
 			rowSelection,
 			globalFilter,
 			pagination,
@@ -297,18 +286,22 @@ export default function NetworkMonitorsTableNew({
 			resetPageIndex()
 		},
 		globalFilterFn: (row, _columnId, filterValue) => {
-			const value = (filterValue as string).trim()
-			if (!value) return true
 			const monitor = row.original
-			const systemName = $allSystemsById.get()[monitor.system]?.name ?? ""
+			const systemName = $allSystemsById.get()[monitor.system]?.name
 			// Include the raw target so searches for the hidden URL scheme still match.
-			const searchString =
-				`${monitor.name} ${getMonitorTarget(monitor)} ${monitor.target} ${monitor.protocol} ${systemName}`.toLocaleLowerCase()
-			return matchesFilterGroups(searchString, parseFilterGroups(value))
+			return matchesTableFilter(
+				filterValue,
+				monitor.name,
+				getMonitorTarget(monitor),
+				monitor.target,
+				monitor.protocol,
+				systemName
+			)
 		},
 	})
 
 	const rows = table.getRowModel().rows
+	const selectedMonitors = table.getFilteredSelectedRowModel().rows.map((row) => row.original)
 	const visibleColumns = table.getVisibleLeafColumns()
 	const visibleColumnsKey = visibleColumns.map((column) => column.id).join(",")
 
@@ -325,95 +318,22 @@ export default function NetworkMonitorsTableNew({
 						</div>
 					</div>
 					<div className="md-lg:ms-auto flex items-center gap-2">
-						{monitors.length > 0 && (
-							<div className="relative grow">
-								<Input
-									placeholder={t`Filter...`}
-									value={globalFilter}
-									onChange={(e) => table.setGlobalFilter(e.target.value)}
-									className="ms-auto px-4 w-full max-w-full md-lg:w-50"
-								/>
-								{globalFilter && (
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										aria-label={t`Clear`}
-										className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground"
-										onClick={() => table.setGlobalFilter("")}
-									>
-										<XIcon className="h-4 w-4" />
-									</Button>
-								)}
-							</div>
+						{canManageMonitors && selectedMonitors.length > 0 && (
+							<MonitorSelectionToolbar
+								monitors={selectedMonitors}
+								onSetEnabled={handleSetEnabled}
+								onDelete={handleDeleteRequest}
+								onClear={() => setRowSelection({})}
+							/>
 						)}
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button aria-label={t`View`} variant="outline" size="icon">
-									<Settings2Icon className="size-4 opacity-80" />
-								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent className="h-72 md:h-auto min-w-48 md:min-w-auto overflow-y-auto">
-								<div className="grid grid-cols-2 divide-y md:divide-s md:divide-y-0">
-									<div className="border-r">
-										<DropdownMenuLabel className="pt-2 px-3.5 flex items-center gap-2">
-											<ArrowUpDownIcon className="size-4" />
-											<Trans>Sort By</Trans>
-										</DropdownMenuLabel>
-										<DropdownMenuSeparator />
-										<div className="px-1 pb-1">
-											{table.getAllColumns().map((column) => {
-												if (!column.getCanSort()) return null
-												let Icon = <span className="w-6"></span>
-												if (sorting[0]?.id === column.id) {
-													Icon = sorting[0]?.desc ? (
-														<ArrowUpIcon className="me-2 size-4" />
-													) : (
-														<ArrowDownIcon className="me-2 size-4" />
-													)
-												}
-												return (
-													<DropdownMenuItem
-														onSelect={(e) => {
-															e.preventDefault()
-															handleSortingChange([
-																{ id: column.id, desc: sorting[0]?.id === column.id && !sorting[0]?.desc },
-															])
-														}}
-														key={column.id}
-													>
-														{Icon}
-														{column.columnDef.meta?.label ?? column.id}
-													</DropdownMenuItem>
-												)
-											})}
-										</div>
-									</div>
-									<div>
-										<DropdownMenuLabel className="pt-2 px-3.5 flex items-center gap-2">
-											<EyeIcon className="size-4" />
-											<Trans>Visible Fields</Trans>
-										</DropdownMenuLabel>
-										<DropdownMenuSeparator />
-										<div className="px-1.5 pb-1">
-											{table
-												.getAllColumns()
-												.filter((column) => column.getCanHide())
-												.map((column) => (
-													<DropdownMenuCheckboxItem
-														key={column.id}
-														onSelect={(e) => e.preventDefault()}
-														checked={column.getIsVisible()}
-														onCheckedChange={(value) => column.toggleVisibility(!!value)}
-													>
-														{column.columnDef.meta?.label ?? column.id}
-													</DropdownMenuCheckboxItem>
-												))}
-										</div>
-									</div>
-								</div>
-							</DropdownMenuContent>
-						</DropdownMenu>
+						{monitors.length > 0 && (
+							<TableFilterInput
+								value={globalFilter}
+								onChange={table.setGlobalFilter}
+								className="md-lg:flex-none md-lg:w-64"
+							/>
+						)}
+						<TableSettingsMenu table={table} />
 						{canManageMonitors ? <AddMonitorDialog systemId={systemId} monitors={monitors} /> : null}
 						{canManageMonitors ? (
 							<EditMonitorDialog

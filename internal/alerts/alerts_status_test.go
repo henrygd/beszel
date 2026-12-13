@@ -98,7 +98,7 @@ func TestStatusAlerts(t *testing.T) {
 		assert.NoError(t, err)
 		assert.EqualValues(t, 2, triggeredCount, "should have 2 alert triggered")
 		assert.EqualValues(t, 2, hub.TestMailer.TotalSend(), "should have 2 messages sent")
-		// now we will bring the remaning systems back up
+		// now we will bring the remaining systems back up
 		for _, system := range systems {
 			system.Set("status", "up")
 			err = hub.SaveNoValidate(system)

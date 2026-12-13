@@ -21,6 +21,10 @@ export const $downSystems = map<Record<string, SystemRecord>>({})
 export const $pausedSystems = map<Record<string, SystemRecord>>({})
 /** List of all system records */
 export const $systems: ReadableAtom<SystemRecord[]> = computed($allSystemsById, Object.values)
+/** Whether any system has Proxmox VE monitoring configured (shows the Proxmox page link) */
+export const $hasProxmox: ReadableAtom<boolean> = computed($systems, (systems) =>
+	systems.some((system) => !!system.info?.pvc)
+)
 /** Whether the initial systems list has been fetched */
 export const $systemsLoaded = atom(false)
 
@@ -88,6 +92,15 @@ export function hydrateUserSettings(settings: UserSettings) {
 
 /** Container chart filter */
 export const $containerFilter = atom("")
+
+/** Proxmox guest chart filter */
+export const $proxmoxFilter = atom("")
+
+/** Container chart stack filter; empty means all stacks */
+export const $containerStackFilter = atom<Set<string>>(new Set())
+
+/** Stack of each container on the current system, keyed by container name */
+export const $containerStacks = atom<Record<string, string>>({})
 
 /** Temperature chart filter */
 export const $temperatureFilter = atom("")
