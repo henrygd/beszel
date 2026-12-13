@@ -32,6 +32,8 @@
 
 - Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
 
+- Fix containers from the same agent added as two systems overwriting each other (#2973)
+
 - Fix failed ZFS fetch cooldown not being cleared when an agent reconnects over WebSocket (#3036)
 
 ## 0.21.2

@@ -91,7 +91,8 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 							}
 						}
 						for (const item of curItems ?? []) {
-							if (!containerIds.has(item.id) && lastUpdated - item.updated < 70_000) {
+							// Rows loaded before the hub upgrade have no containerId and an outdated record ID.
+							if (item.containerId && !containerIds.has(item.id) && lastUpdated - item.updated < 70_000) {
 								newItems.push(item)
 							}
 						}

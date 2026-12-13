@@ -140,7 +140,7 @@ func TestApiRoutesAuthentication(t *testing.T) {
 		{otherSystem.Id, "fedcba987654"},
 	} {
 		_, err := hub.DB().Insert("containers", dbx.Params{
-			"id":          systems.ContainerRecordId(c.system, c.containerId),
+			"id":          systems.MakeStableHashId(c.system, c.containerId),
 			"containerId": c.containerId,
 			"system":      c.system,
 			"updated":     1,
@@ -560,6 +560,17 @@ func TestApiRoutesAuthentication(t *testing.T) {
 			Name:   "GET /containers/logs - good user should pass validation",
 			Method: http.MethodGet,
 			URL:    "/api/beszel/containers/logs?system=" + system.Id + "&container=0123456789ab",
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  500,
+			ExpectedContent: []string{"Something went wrong while processing your request."},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "GET /containers/logs - full uppercase container ID matches the stored short ID",
+			Method: http.MethodGet,
+			URL:    "/api/beszel/containers/logs?system=" + system.Id + "&container=0123456789AB" + strings.Repeat("c", 52),
 			Headers: map[string]string{
 				"Authorization": userToken,
 			},

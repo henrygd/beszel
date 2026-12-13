@@ -55,7 +55,7 @@ func TestCreateContainerRecordsDoesNotTakeOverOtherSystemsRecord(t *testing.T) {
 	other := newOtherSystem(t, app)
 
 	// Plant a record owned by another system at the ID this system would compute.
-	id := ContainerRecordId(sys.Id, "abcdef123456")
+	id := MakeStableHashId(sys.Id, "abcdef123456")
 	_, err := app.DB().Insert("containers", dbx.Params{
 		"id": id, "containerId": "0123456789ab", "system": other, "name": "victim", "updated": 1,
 	}).Execute()
@@ -73,13 +73,6 @@ func TestCreateContainerRecordsDoesNotTakeOverOtherSystemsRecord(t *testing.T) {
 	assert.Equal(t, other, rec.System)
 	assert.Equal(t, "0123456789ab", rec.ContainerId)
 	assert.Equal(t, "victim", rec.Name)
-}
-
-func TestContainerRecordIdFitsCollectionIdField(t *testing.T) {
-	id := ContainerRecordId("abcdefghijklmno", "abcdef123456")
-	assert.Regexp(t, `^[a-f0-9]{12}$`, id)
-	assert.Equal(t, id, ContainerRecordId("abcdefghijklmno", "abcdef123456"))
-	assert.NotEqual(t, id, ContainerRecordId("abcdefghijklmnp", "abcdef123456"))
 }
 
 func TestCreateSystemdStatsRecordsDoesNotTakeOverOtherSystemsRecord(t *testing.T) {

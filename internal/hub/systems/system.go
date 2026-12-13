@@ -646,18 +646,6 @@ func (sys *System) updateNetworkMonitorsRecords(app core.App, monitorResults map
 	return nil
 }
 
-// ContainerRecordId returns the containers record ID for a container on a system.
-// Docker IDs are scoped to a host, and the same agent can be added as more than
-// one system, so the record ID must include the system to keep rows separate.
-// The result is 12 hex characters to fit the collection's ID field.
-func ContainerRecordId(systemId, containerId string) string {
-	hash := fnv.New64a()
-	hash.Write([]byte(systemId))
-	hash.Write([]byte{0})
-	hash.Write([]byte(containerId))
-	return fmt.Sprintf("%016x", hash.Sum64())[:12]
-}
-
 // createContainerRecords creates container records. Record IDs are derived from
 // the system and container IDs, so systems never share a row. On a hash collision
 // a row owned by another system is left untouched rather than taken over.
@@ -674,7 +662,7 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 	for i, container := range data {
 		suffix := fmt.Sprintf("%d", i)
 		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:containerId%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
-		params["id"+suffix] = ContainerRecordId(systemId, container.Id)
+		params["id"+suffix] = MakeStableHashId(systemId, container.Id)
 		params["containerId"+suffix] = container.Id
 		params["name"+suffix] = container.Name
 		params["image"+suffix] = container.Image
