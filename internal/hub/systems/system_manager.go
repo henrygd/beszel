@@ -351,6 +351,7 @@ func (sm *SystemManager) AddWebSocketSystem(systemId string, agentVersion semver
 		return err
 	}
 	sm.resetFailedSmartFetchState(systemId)
+	sm.resetFailedZfsFetchState(systemId)
 
 	system := sm.NewSystem(systemId)
 	system.WsConn = wsConn

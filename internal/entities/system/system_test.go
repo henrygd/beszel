@@ -84,6 +84,7 @@ func TestInfoSwapTransport(t *testing.T) {
 		SystemdLogs:       true,
 		Proxmox:           []uint16{3, 2},
 		ProxmoxConfigured: true,
+		Containers:        []uint16{5, 1},
 	}
 
 	data, err := cbor.Marshal(info)
@@ -93,8 +94,11 @@ func TestInfoSwapTransport(t *testing.T) {
 	var updates []uint16
 	require.NoError(t, cbor.Unmarshal(payload[25], &updates))
 	assert.Equal(t, info.PackageUpdates, updates)
+	var containers []uint16
+	require.NoError(t, cbor.Unmarshal(payload[30], &containers))
+	assert.Equal(t, info.Containers, containers)
 	var swap float64
-	require.NoError(t, cbor.Unmarshal(payload[30], &swap))
+	require.NoError(t, cbor.Unmarshal(payload[31], &swap))
 	assert.Equal(t, info.SwapPct, swap)
 	var wifi map[string]WiFi
 	require.NoError(t, cbor.Unmarshal(payload[26], &wifi))
@@ -111,10 +115,11 @@ func TestInfoSwapTransport(t *testing.T) {
 	assert.True(t, decoded.SystemdLogs)
 	assert.Equal(t, info.Proxmox, decoded.Proxmox)
 	assert.True(t, decoded.ProxmoxConfigured)
+	assert.Equal(t, info.Containers, decoded.Containers)
 
 	legacyData, err := cbor.Marshal(map[uint64]any{
 		25: info.PackageUpdates, 26: info.WiFi, 27: true,
-		28: info.Proxmox, 29: true,
+		28: info.Proxmox, 29: true, 30: info.Containers,
 	})
 	require.NoError(t, err)
 	var legacy Info
@@ -124,6 +129,7 @@ func TestInfoSwapTransport(t *testing.T) {
 	assert.True(t, legacy.SystemdLogs)
 	assert.Equal(t, info.Proxmox, legacy.Proxmox)
 	assert.True(t, legacy.ProxmoxConfigured)
+	assert.Equal(t, info.Containers, legacy.Containers)
 	assert.Zero(t, legacy.SwapPct)
 }
 

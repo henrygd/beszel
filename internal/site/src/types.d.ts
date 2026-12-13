@@ -82,7 +82,7 @@ export interface SystemInfo {
 	jl?: boolean
 	/** system is using podman */
 	p?: boolean
-	/** highest gpu utilization */
+	/** highest gpu utilization (present, even if 0, when the system has GPU data) */
 	g?: number
 	/** dashboard display temperature */
 	dt?: number
@@ -97,11 +97,13 @@ export interface SystemInfo {
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
-	pu?: [number, number?]
+	pu?: [number, number?, number?]
 	/** proxmox guests [total, running], missing if the last poll failed (use pvc to check if configured) */
 	pve?: [number, number]
 	/** proxmox monitoring is configured on the agent */
 	pvc?: boolean
+	/** containers [running, withIssues] (issues: unhealthy running + crashed stopped) */
+	cn?: [number, number]
 }
 
 export interface SystemStats {
@@ -246,6 +248,8 @@ export interface PackageUpdate {
 	current?: string
 	available: string
 	security?: boolean
+	/** true if the package is held back by a phased update rollout */
+	phased?: boolean
 }
 
 export interface PackageUpdates {
@@ -431,6 +435,7 @@ export interface ContainerRecord extends RecordModel {
 	image: string
 	updatable?: boolean
 	ports: string
+	stack?: string
 	cpu: number
 	memory: number
 	net: number
@@ -473,6 +478,24 @@ export interface UserSettings {
 	monitorCols?: Record<string, boolean>
 	monitorSortMode?: Array<{ id: string; desc: boolean }>
 	monitorSortModeSystem?: Array<{ id: string; desc: boolean }>
+	containerCols?: Record<string, boolean>
+	containerSortMode?: Array<{ id: string; desc: boolean }>
+	containerSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the containers table is grouped by stack */
+	containerGroupByStack?: boolean
+	/** whether the all-systems network monitors table is grouped by name */
+	monitorGroupByName?: boolean
+	systemdCols?: Record<string, boolean>
+	systemdSortMode?: Array<{ id: string; desc: boolean }>
+	smartCols?: Record<string, boolean>
+	smartSortMode?: Array<{ id: string; desc: boolean }>
+	smartSortModeSystem?: Array<{ id: string; desc: boolean }>
+	zfsCols?: Record<string, boolean>
+	zfsSortMode?: Array<{ id: string; desc: boolean }>
+	packageUpdateCols?: Record<string, boolean>
+	packageUpdateSortMode?: Array<{ id: string; desc: boolean }>
+	alertsHistoryCols?: Record<string, boolean>
+	alertsHistorySortMode?: Array<{ id: string; desc: boolean }>
 	grid?: boolean
 	displayMode?: "default" | "tabs"
 }
@@ -753,6 +776,8 @@ export interface UpdateInfo {
 export interface NetworkMonitorRecord {
 	id: string
 	system: string
+	/** Optional display name; the target is shown when empty. */
+	name: string
 	target: string
 	protocol: "icmp" | "tcp" | "http" | "dns"
 	port: number

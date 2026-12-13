@@ -72,16 +72,21 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 		return null
 	}
 
-	const hasContainers = containerData.length > 0
+	// system info hints let tabs and charts render before stats load, avoiding layout shift
+	// cn[1] also counts crashed containers, which can be the only ones left
+	const hasContainers = !!system.info.cn?.[0] || !!system.info.cn?.[1] || containerData.length > 0
 	const maybeHasSmartData = compareSemVer(chartData.agentVersion, SEMVER_0_15_0) >= 0
 	const hasContainersTable = hasContainers && compareSemVer(chartData.agentVersion, SEMVER_0_14_0) >= 0
 	const hasSystemd = system.info.sv
-	const hasGpu = hasGpuData || hasGpuPowerData
+	const hasGpu = system.info.g !== undefined || hasGpuData || hasGpuPowerData
 	const hasProxmox = pveData.length > 0 || !!system.info?.pvc
 	const hasZfs = Object.keys(systemStats.at(-1)?.stats?.z ?? {}).length > 0
 	const hasNetworkMonitors = supportsNetworkMonitors(system)
-	// counts key the table so it refetches the list only after a new check
-	const packageUpdates = system.status === SystemStatus.Up && system.info.pu?.[0] ? system.info.pu.join(",") : ""
+	// Counts key the table so it refetches the list only after a new check. The last
+	// known counts stay visible while the system is offline. pu[2] counts apt packages
+	// held back by phasing, which are not in the total.
+	const pu = system.info.pu
+	const packageUpdates = pu && (pu[0] || pu[2]) ? pu.join(",") : ""
 
 	// keep tabsRef in sync for keyboard navigation
 	const tabs = ["core", "network", "disk"]
@@ -182,7 +187,13 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 				{hasSystemd && <LazySystemdTable systemId={system.id} />}
 
-				{packageUpdates && <LazyPackageUpdatesTable systemId={system.id} counts={packageUpdates} />}
+				{packageUpdates && (
+					<LazyPackageUpdatesTable
+						systemId={system.id}
+						counts={packageUpdates}
+						isOnline={system.status === SystemStatus.Up}
+					/>
+				)}
 
 				{hasNetworkMonitors && <LazyNetworkMonitorsTable systemId={system.id} />}
 			</>
@@ -346,7 +357,13 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 				{packageUpdates && (
 					<TabsContent value="updates" forceMount className={activeTab === "updates" ? "contents" : "hidden"}>
-						{mountedTabs.has("updates") && <LazyPackageUpdatesTable systemId={system.id} counts={packageUpdates} />}
+						{mountedTabs.has("updates") && (
+							<LazyPackageUpdatesTable
+								systemId={system.id}
+								counts={packageUpdates}
+								isOnline={system.status === SystemStatus.Up}
+							/>
+						)}
 					</TabsContent>
 				)}
 			</Tabs>
