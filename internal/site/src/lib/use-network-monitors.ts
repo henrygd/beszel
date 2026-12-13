@@ -40,7 +40,7 @@ function appendCacheValue(
 	return updatedStats
 }
 
-/** Build a `(monitor={:m0} || monitor={:m1} ...)` filter expression and its params. */
+/** Build a `(monitor='a' || monitor='b' ...)` filter. */
 function monitorIdsFilter(monitorIds: string[]) {
 	const params: Record<string, string> = {}
 	const expr = monitorIds
@@ -49,7 +49,7 @@ function monitorIdsFilter(monitorIds: string[]) {
 			return `monitor={:m${i}}`
 		})
 		.join(" || ")
-	return { expr: `(${expr})`, params }
+	return pb.filter(`(${expr})`, params)
 }
 
 /** Raw 1m records are timestamped by each system, so align them when comparing monitors across systems. */
@@ -59,11 +59,11 @@ function getBucketMs(monitorIds: string[], chartTime: ChartTimes) {
 }
 
 /**
- * Fetch stats matching a monitor filter expression and a time range, returning merged chart records.
+ * Fetch stats matching a monitor filter and a time range, returning merged chart records.
  * `bucketMs` aligns records from different systems (see getBucketMs).
  */
 async function fetchMonitorStats(
-	{ expr, params }: { expr: string; params: Record<string, string> },
+	filter: string,
 	bucketMs: number,
 	chartTime: ChartTimes,
 	cached?: NetworkMonitorStatsRecord[],
@@ -74,11 +74,10 @@ async function fetchMonitorStats(
 	// Bucketed timestamps are floored, so refetch the whole last bucket; mergeSameTimestamps folds in the overlap.
 	const from = lastCached ? new Date(bucketMs ? lastCached - 1 : lastCached + 1000) : undefined
 	const rawRecords = await pb.collection<RawMonitorStatsRecord>("network_monitor_stats").getFullList({
-		filter: pb.filter(`${expr} && created>{:created} && type={:type}`, {
-			...params,
+		filter: `${filter} && ${pb.filter("created>{:created} && type={:type}", {
 			created: getPbTimestamp(chartTime, from, true),
 			type: chartTimeData[chartTime].type,
-		}),
+		})}`,
 		fields: "monitor,res_min,res_max,total_count,success_count,res_sum,created",
 		sort: "created",
 		// PocketBase's page limit; each page re-scans the range up to its offset, so fewer pages is faster.
@@ -184,13 +183,20 @@ interface UseNetworkMonitorStatsProps {
 }
 
 /**
- * Returns stats for the given monitors. A single monitor's stats get empty records inserted where
- * data is missing (see withMonitorGaps).
+ * Stats for `cacheKey` over a time range, kept up to date: fetches the missing history, then
+ * subscribes to new records and merges them in batches. `filter` is a ready-made PocketBase filter
+ * for the monitors; `bucketMs` aligns records from different systems (see getBucketMs).
+ * Realtime (1m) is left to the caller.
  */
-export function useNetworkMonitorStats(props: UseNetworkMonitorStatsProps) {
-	const { systemId, interval, chartTime, enabled = true } = props
-	// Stable key so effects don't re-run when callers pass a new array with the same IDs.
-	const cacheKey = [...props.monitorIds].sort().join(",")
+function useMonitorStatsHistory(
+	cacheKey: string,
+	filter: string,
+	bucketMs: number,
+	chartTime: ChartTimes,
+	enabled: boolean,
+	/** The SDK cancels a pending request with the same key; by default that's any request to this collection. */
+	requestKey?: string
+) {
 	const [monitorStats, setMonitorStats] = useState<NetworkMonitorStatsRecord[]>([])
 	// pending raw events to be merged (keyed by monitor+created)
 	const pendingRaw = useRef(new Map<string, RawMonitorStatsRecord>())
@@ -200,82 +206,53 @@ export function useNetworkMonitorStats(props: UseNetworkMonitorStatsProps) {
 		setMonitorStats(getCacheValue(cacheKey, chartTime === "1m" ? "rt" : chartTime))
 	}, [cacheKey, chartTime])
 
-	// Fetch only the selected monitors' missing history.
 	useEffect(() => {
 		if (!enabled || chartTime === "1m") {
 			return
 		}
-
 		let cancelled = false
-		const { expectedInterval } = chartTimeData[chartTime]
+		const { expectedInterval, type } = chartTimeData[chartTime]
+
+		// Fetch only the missing history.
 		const cachedMonitorStats = getCacheValue(cacheKey, chartTime)
-
-		if (cachedMonitorStats.length) {
-			setMonitorStats(cachedMonitorStats)
-			const lastCreated = cachedMonitorStats.at(-1)?.created
-			if (lastCreated && Date.now() - lastCreated < expectedInterval * 0.9) {
-				return
-			}
+		const lastCreated = cachedMonitorStats.at(-1)?.created
+		if (!lastCreated || Date.now() - lastCreated >= expectedInterval * 0.9) {
+			fetchMonitorStats(filter, bucketMs, chartTime, cachedMonitorStats, requestKey)
+				.then((newMonitorStats) => {
+					if (!cancelled) setMonitorStats(appendCacheValue(cacheKey, chartTime, newMonitorStats))
+				})
+				.catch((error) => {
+					if (!cancelled && !error?.isAbort) console.error("Failed to fetch monitor stats:", error)
+				})
 		}
 
-		const monitorIds = cacheKey.split(",")
-		fetchMonitorStats(monitorIdsFilter(monitorIds), getBucketMs(monitorIds, chartTime), chartTime, cachedMonitorStats)
-			.then((newMonitorStats) => {
-				if (cancelled) return
-				setMonitorStats(appendCacheValue(cacheKey, chartTime, newMonitorStats))
-			})
-			.catch((error) => {
-				if (!cancelled) console.error("Failed to fetch monitor stats:", error)
-			})
-		return () => {
-			cancelled = true
-		}
-	}, [cacheKey, chartTime, enabled])
-
-	// subscribe to new per-monitor stats records; batch them into merged chart records
-	useEffect(() => {
-		if (!enabled || chartTime === "1m") {
-			return
-		}
-		let cancelled = false
+		// Subscribe to new per-monitor stats records and batch them into merged chart records.
 		let unsubscribe: (() => void) | undefined
-		const monitorIds = cacheKey.split(",")
-		const bucketMs = getBucketMs(monitorIds, chartTime)
-		const { expr, params } = monitorIdsFilter(monitorIds)
-		const pbOptions = {
-			fields: "monitor,res_min,res_max,total_count,success_count,res_sum,created,type",
-			filter: pb.filter(`${expr} && type={:type}`, {
-				...params,
-				type: chartTimeData[chartTime].type,
-			}),
-		}
-
 		function flushPending() {
 			mergeBatchTimeout.current = null
 			const pending = pendingRaw.current
 			pendingRaw.current = new Map()
 			const merged = mergeMonitorStats(Array.from(pending.values()), bucketMs)
 			if (merged.length > 0) {
-				const newStats = appendCacheValue(cacheKey, chartTime, merged)
-				setMonitorStats(newStats)
+				setMonitorStats(appendCacheValue(cacheKey, chartTime, merged))
 			}
 		}
-
 		;(async () => {
 			try {
 				unsubscribe = await pb.collection<RawMonitorStatsRecord>("network_monitor_stats").subscribe(
 					"*",
 					(event) => {
-						if (cancelled || event.action !== "create") {
-							return
-						}
+						if (cancelled || event.action !== "create") return
 						const rec = event.record
 						pendingRaw.current.set(`${rec.monitor}:${rec.created}`, rec)
 						if (!mergeBatchTimeout.current) {
 							mergeBatchTimeout.current = setTimeout(flushPending, 200)
 						}
 					},
-					pbOptions
+					{
+						fields: "monitor,res_min,res_max,total_count,success_count,res_sum,created,type",
+						filter: `${filter} && ${pb.filter("type={:type}", { type })}`,
+					}
 				)
 				if (cancelled) unsubscribe()
 			} catch (error) {
@@ -292,7 +269,22 @@ export function useNetworkMonitorStats(props: UseNetworkMonitorStatsProps) {
 			pendingRaw.current.clear()
 			unsubscribe?.()
 		}
-	}, [cacheKey, chartTime, enabled])
+	}, [cacheKey, filter, bucketMs, chartTime, enabled, requestKey])
+
+	return [monitorStats, setMonitorStats] as const
+}
+
+/**
+ * Returns stats for the given monitors. A single monitor's stats get empty records inserted where
+ * data is missing (see withMonitorGaps).
+ */
+export function useNetworkMonitorStats(props: UseNetworkMonitorStatsProps) {
+	const { systemId, interval, chartTime, enabled = true } = props
+	// Stable key so effects don't re-run when callers pass a new array with the same IDs.
+	const cacheKey = [...props.monitorIds].sort().join(",")
+	const filter = useMemo(() => monitorIdsFilter(cacheKey.split(",")), [cacheKey])
+	const bucketMs = getBucketMs(cacheKey.split(","), chartTime)
+	const [monitorStats, setMonitorStats] = useMonitorStatsHistory(cacheKey, filter, bucketMs, chartTime, enabled)
 
 	// subscribe to realtime metrics if chart time is 1m
 	useEffect(() => {
@@ -340,85 +332,21 @@ export function useNetworkMonitorStats(props: UseNetworkMonitorStatsProps) {
  * Filters on the monitor relation so the request stays short however many monitors there are, and
  * has no realtime (1m) range, since realtime metrics would need a subscription per system.
  */
-export function useProtocolMonitorStats(
-	protocol: NetworkMonitorRecord["protocol"],
-	chartTime: ChartTimes,
-	enabled = true
-) {
+export function useProtocolMonitorStats(protocol: NetworkMonitorRecord["protocol"], chartTime: ChartTimes) {
 	const cacheKey = `protocol:${protocol}`
-	const [monitorStats, setMonitorStats] = useState<NetworkMonitorStatsRecord[]>([])
-	const pendingRaw = useRef(new Map<string, RawMonitorStatsRecord>())
-	const mergeBatchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-	useEffect(() => {
-		setMonitorStats(getCacheValue(cacheKey, chartTime))
-	}, [cacheKey, chartTime])
-
-	useEffect(() => {
-		if (!enabled) return
-		let cancelled = false
-		const { expectedInterval, type } = chartTimeData[chartTime]
-		// Raw 1m records come from many systems, so always align them.
-		const bucketMs = type === "1m" ? expectedInterval : 0
-		const filter = { expr: "monitor.protocol={:protocol}", params: { protocol } }
-		const cachedMonitorStats = getCacheValue(cacheKey, chartTime)
-		const lastCreated = cachedMonitorStats.at(-1)?.created
-		if (!lastCreated || Date.now() - lastCreated >= expectedInterval * 0.9) {
-			// Sections fetch at the same time, so each protocol needs its own request key. A newer request
-			// for the same protocol (e.g. after changing the time range) still cancels a stale one.
-			fetchMonitorStats(filter, bucketMs, chartTime, cachedMonitorStats, cacheKey)
-				.then((newMonitorStats) => {
-					if (!cancelled) setMonitorStats(appendCacheValue(cacheKey, chartTime, newMonitorStats))
-				})
-				.catch((error) => {
-					if (!cancelled && !error?.isAbort) console.error("Failed to fetch monitor stats:", error)
-				})
-		}
-
-		let unsubscribe: (() => void) | undefined
-		function flushPending() {
-			mergeBatchTimeout.current = null
-			const pending = pendingRaw.current
-			pendingRaw.current = new Map()
-			const merged = mergeMonitorStats(Array.from(pending.values()), bucketMs)
-			if (merged.length > 0) {
-				setMonitorStats(appendCacheValue(cacheKey, chartTime, merged))
-			}
-		}
-		;(async () => {
-			try {
-				unsubscribe = await pb.collection<RawMonitorStatsRecord>("network_monitor_stats").subscribe(
-					"*",
-					(event) => {
-						if (cancelled || event.action !== "create") return
-						const rec = event.record
-						pendingRaw.current.set(`${rec.monitor}:${rec.created}`, rec)
-						if (!mergeBatchTimeout.current) {
-							mergeBatchTimeout.current = setTimeout(flushPending, 200)
-						}
-					},
-					{
-						fields: "monitor,res_min,res_max,total_count,success_count,res_sum,created,type",
-						filter: pb.filter(`${filter.expr} && type={:type}`, { ...filter.params, type }),
-					}
-				)
-				if (cancelled) unsubscribe()
-			} catch (error) {
-				console.error("Failed to subscribe to monitor stats:", error)
-			}
-		})()
-
-		return () => {
-			cancelled = true
-			if (mergeBatchTimeout.current) {
-				clearTimeout(mergeBatchTimeout.current)
-				mergeBatchTimeout.current = null
-			}
-			pendingRaw.current.clear()
-			unsubscribe?.()
-		}
-	}, [cacheKey, protocol, chartTime, enabled])
-
+	const { type, expectedInterval } = chartTimeData[chartTime]
+	// Raw 1m records come from many systems, so always align them.
+	const bucketMs = type === "1m" ? expectedInterval : 0
+	// Protocols fetch at the same time, so each needs its own request key. A newer request for the
+	// same protocol (e.g. after changing the time range) still cancels a stale one.
+	const [monitorStats] = useMonitorStatsHistory(
+		cacheKey,
+		pb.filter("monitor.protocol={:protocol}", { protocol }),
+		bucketMs,
+		chartTime,
+		true,
+		cacheKey
+	)
 	return monitorStats
 }
 

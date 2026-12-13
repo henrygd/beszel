@@ -4,10 +4,7 @@ import {
 	getMonitorProtocolLabel,
 	getMonitorStatus,
 	getMonitorTarget,
-	type MonitorProtocol as Protocol,
 	type MonitorStatus,
-	PROTOCOL_LABELS,
-	PROTOCOLS,
 } from "@/lib/network-monitor-utils"
 import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
@@ -177,19 +174,6 @@ export default function NetworkMonitorsTableNew({
 		onSortingChange: resetPageIndex,
 	})
 	const [statusFilter, setStatusFilter] = useState<MonitorStatus | "all">("all")
-	const [hiddenProtocols, setHiddenProtocols] = useState<Set<Protocol>>(() => new Set())
-	const toggleProtocol = useCallback(
-		(protocol: Protocol, visible: boolean) => {
-			setHiddenProtocols((prev) => {
-				const next = new Set(prev)
-				if (visible) next.delete(protocol)
-				else next.add(protocol)
-				return next
-			})
-			resetPageIndex()
-		},
-		[resetPageIndex]
-	)
 	// The charts dashboard is only offered for all systems' monitors.
 	const [view, setView] = useState<MonitorView>(
 		() =>
@@ -321,13 +305,9 @@ export default function NetworkMonitorsTableNew({
 
 	const systems = useStore($allSystemsById)
 	const filteredMonitors = useMemo(() => {
-		if (statusFilter === "all" && !hiddenProtocols.size) return monitors
-		return monitors.filter(
-			(monitor) =>
-				!hiddenProtocols.has(monitor.protocol) &&
-				(statusFilter === "all" || getMonitorStatus(monitor, systems[monitor.system]?.status) === statusFilter)
-		)
-	}, [monitors, statusFilter, hiddenProtocols, systems])
+		if (statusFilter === "all") return monitors
+		return monitors.filter((m) => getMonitorStatus(m, systems[m.system]?.status) === statusFilter)
+	}, [monitors, statusFilter, systems])
 
 	// Names are unique per system, so grouping by name only applies to the all-systems table.
 	const canGroupByName = !systemId && monitors.some((monitor) => monitor.name)
@@ -400,8 +380,9 @@ export default function NetworkMonitorsTableNew({
 
 	const rows = table.getRowModel().rows
 	const selectedMonitors = table.getFilteredSelectedRowModel().rows.map((row) => row.original)
-	// Same rows as the table, so the text and status filters apply to the charts too (but not pagination).
-	const filteredRows = table.getPrePaginationRowModel().rows
+	// The table's filters apply to the charts too. The filtered model comes before grouping, so it holds
+	// every monitor rather than one row per name group.
+	const filteredRows = table.getFilteredRowModel().rows
 	const chartMonitors = useMemo(() => filteredRows.map((row) => row.original), [filteredRows])
 	const visibleColumns = table.getVisibleLeafColumns()
 	const visibleColumnsKey = visibleColumns.map((column) => column.id).join(",")
@@ -474,18 +455,6 @@ export default function NetworkMonitorsTableNew({
 											<Trans>Paused</Trans>
 										</DropdownMenuRadioItem>
 									</DropdownMenuRadioGroup>
-								</TableSettingsSection>,
-								<TableSettingsSection key="protocol" Icon={ArrowLeftRightIcon} title={<Trans>Protocol</Trans>}>
-									{PROTOCOLS.map((protocol) => (
-										<DropdownMenuCheckboxItem
-											key={protocol}
-											onSelect={(e) => e.preventDefault()}
-											checked={!hiddenProtocols.has(protocol)}
-											onCheckedChange={(checked) => toggleProtocol(protocol, !!checked)}
-										>
-											{PROTOCOL_LABELS[protocol]}
-										</DropdownMenuCheckboxItem>
-									))}
 								</TableSettingsSection>,
 								canGroupByName && !showCharts && (
 									<TableSettingsSection key="group" Icon={GroupIcon} title={<Trans>Group By</Trans>}>

@@ -248,15 +248,7 @@ export function TableSettingsSection({
 	)
 }
 
-const sectionGridCols = [
-	"",
-	"",
-	"md:grid-cols-2",
-	"md:grid-cols-3",
-	"md:grid-cols-4",
-	"md:grid-cols-5",
-	"md:grid-cols-6",
-]
+const sectionGridCols = ["", "", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4", "md:grid-cols-5"]
 
 /**
  * Settings button for a data table with "Sort By" and "Visible Fields" sections.

@@ -13,23 +13,12 @@ import {
 	type MonitorProtocol as Protocol,
 	PROTOCOL_LABELS,
 	PROTOCOLS,
-	withMonitorsGaps,
 } from "@/lib/network-monitor-utils"
 import { $allSystemsById, $direction, getUserChartTime } from "@/lib/stores"
 import { useProtocolMonitorStats } from "@/lib/use-network-monitors"
-import { chartTimeData, parseSemVer } from "@/lib/utils"
+import { parseSemVer } from "@/lib/utils"
 import type { ChartOptions, ChartTimes, NetworkMonitorRecord, NetworkMonitorStatsRecord } from "@/types"
 import { SystemMultiSelect } from "./monitor-dialog"
-
-const TAB_STORAGE_KEY = "besz-monitor-charts-tab"
-
-function loadTab(): Protocol | null {
-	try {
-		return localStorage.getItem(TAB_STORAGE_KEY) as Protocol | null
-	} catch {
-		return null
-	}
-}
 
 /** Groups monitors by what they probe, so each target gets a chart with a line per system. */
 function groupTargets(monitors: NetworkMonitorRecord[]) {
@@ -69,7 +58,7 @@ export default function NetworkMonitorsCharts({ monitors }: { monitors: NetworkM
 	const chartTime = useStore(chartTimeStore)
 	const direction = useStore($direction)
 	const [selectedSystemIds, setSelectedSystemIds] = useState<Set<string>>(() => new Set())
-	const [storedTab, setStoredTab] = useState(loadTab)
+	const [selectedTab, setSelectedTab] = useState<Protocol>()
 
 	const chartData = useMemo<ChartOptions>(
 		() => ({ agentVersion: parseSemVer(), orientation: direction === "rtl" ? "right" : "left", chartTime }),
@@ -90,20 +79,11 @@ export default function NetworkMonitorsCharts({ monitors }: { monitors: NetworkM
 	}, [monitors, selectedSystemIds])
 
 	const protocols = PROTOCOLS.filter((protocol) => targetsByProtocol.has(protocol))
-	// Fall back to the first tab when the remembered protocol has no monitors (e.g. filtered out).
-	const activeTab = storedTab && protocols.includes(storedTab) ? storedTab : protocols[0]
-
-	const handleTabChange = useCallback((value: string) => {
-		setStoredTab(value as Protocol)
-		try {
-			localStorage.setItem(TAB_STORAGE_KEY, value)
-		} catch {
-			// the tab just isn't remembered
-		}
-	}, [])
+	// Fall back to the first tab when the selected protocol has no monitors (e.g. filtered out).
+	const activeTab = selectedTab && protocols.includes(selectedTab) ? selectedTab : protocols[0]
 
 	return (
-		<Tabs value={activeTab} onValueChange={handleTabChange} className="contents">
+		<Tabs value={activeTab} onValueChange={(value) => setSelectedTab(value as Protocol)} className="contents">
 			<div className="flex flex-wrap items-center gap-2">
 				<TabsList className="h-11 p-1.5 shadow-xs overflow-auto justify-start flex-1 basis-full md:basis-0 min-w-0">
 					{protocols.map((protocol) => (
@@ -190,10 +170,10 @@ const TargetChart = memo(function TargetChart({
 	const systems = useStore($allSystemsById)
 	const getLabel = useCallback((m: NetworkMonitorRecord) => systems[m.system]?.name ?? m.system, [systems])
 
-	// Only this target's records, with breaks at failed probes and missing data (see withMonitorsGaps).
+	// Only this target's records, so the chart doesn't plot empty points from other targets.
 	const stats = useMemo(
-		() => withMonitorsGaps(monitorStats, monitors, chartTimeData[chartData.chartTime].expectedInterval),
-		[monitorStats, monitors, chartData.chartTime]
+		() => monitorStats.filter((record) => monitors.some((m) => record.stats?.[m.id])),
+		[monitorStats, monitors]
 	)
 	return (
 		<ResponseLossChart
