@@ -46,6 +46,7 @@ import type { ChartOptions, MonitorCertInfo, NetworkMonitorRecord } from "@/type
 import { AddMonitorDialog, EditMonitorDialog, MonitorMultiSelect, SystemMultiSelect } from "./monitor-dialog"
 import {
 	ArrowLeftRightIcon,
+	CrosshairIcon,
 	EthernetPortIcon,
 	GlobeIcon,
 	LandmarkIcon,
@@ -654,20 +655,26 @@ function NetworkMonitorSheetContent({
 	const hasMonitorStats = comparing
 		? monitorStats.some((record) => record.stats != null)
 		: monitorStats.some((record) => record.stats?.[monitor.id] != null)
-	// The IP version is shown in the description row, so leave it out of the title.
-	const monitorTarget = getMonitorTarget({ ...monitor, ipVersion: 0 })
+	// The IP version is shown in the description row, and so is a tcp monitor's port.
+	const monitorLabel = monitor.protocol === "tcp" ? monitor.target : getMonitorTarget({ ...monitor, ipVersion: 0 })
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent className="w-full sm:max-w-220 overflow-auto p-4 sm:p-6">
 				<SheetHeader className="mb-0 border-b p-0 pb-4">
-					<SheetTitle className="break-words">{monitor.name || monitorTarget}</SheetTitle>
+					<SheetTitle>{monitor.name || monitorLabel}</SheetTitle>
 					<SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-						{monitor.name && <span className="w-full break-all">{monitorTarget}</span>}
 						<ServerIcon className="size-3.5 text-muted-foreground" />
 						<Link className="hover:underline" href={getPagePath($router, "system", { id: system?.id ?? "" })}>
 							{system?.name ?? ""}
 						</Link>
+						{monitor.name && (
+							<>
+								<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
+								<CrosshairIcon className="size-3.5 text-muted-foreground" />
+								<span className="break-all">{monitor.target}</span>
+							</>
+						)}
 						<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
 						<ArrowLeftRightIcon className="size-3.5 text-muted-foreground -me-0.5" />
 						{getMonitorProtocolLabel(monitor).toUpperCase()}
