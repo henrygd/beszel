@@ -50,7 +50,7 @@
 
 - Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
 
-- Fix non-default ports being appended to the path or query of bare HTTP monitor targets
+- Fix non-default ports being appended to the path or query of bare HTTP monitor targets (#3043)
 
 - Fix GPU package power not being included when averaging records (#2924)
 
