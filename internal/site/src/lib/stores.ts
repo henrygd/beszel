@@ -96,6 +96,12 @@ export const $containerFilter = atom("")
 /** Proxmox guest chart filter */
 export const $proxmoxFilter = atom("")
 
+/** Container chart stack filter; empty means all stacks */
+export const $containerStackFilter = atom<Set<string>>(new Set())
+
+/** Stack of each container on the current system, keyed by container name */
+export const $containerStacks = atom<Record<string, string>>({})
+
 /** Temperature chart filter */
 export const $temperatureFilter = atom("")
 

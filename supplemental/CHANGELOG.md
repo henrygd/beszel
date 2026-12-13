@@ -10,6 +10,8 @@
 
 - Show update counts for offline and paused systems (#2601)
 
+- Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
+
 - Fix non-admin users being able to create systems shared with other users (#2938)
 
 - Fix container health alerts including container logs when `CONTAINER_DETAILS=false` (#3027)
@@ -33,6 +35,10 @@
 - Fix containers using different colors across Docker charts (#2423)
 
 - Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
+
+- Fix failed ZFS fetch cooldown not being cleared when an agent reconnects over WebSocket (#3036)
+
+- Fix All Containers hiding current containers after a page refresh (#3010)
 
 ## 0.21.2
 

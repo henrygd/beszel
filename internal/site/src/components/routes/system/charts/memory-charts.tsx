@@ -5,7 +5,7 @@ import { Unit } from "@/lib/enums"
 import { $containerFilter } from "@/lib/stores"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
-import { ChartCard, FilterBar, SelectAvgMax } from "../chart-card"
+import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
 
@@ -117,7 +117,11 @@ export function ContainerMemoryChart({
 	title?: string
 	description?: string
 }) {
-	const { filter, dataPoints } = useContainerDataPoints(memoryConfig, (key, data) => data[key]?.m ?? null, filterStore)
+	const { dataPoints, filteredKeys } = useContainerDataPoints(
+		memoryConfig,
+		(key, data) => data[key]?.m ?? null,
+		filterStore
+	)
 
 	return (
 		<ChartCard
@@ -125,7 +129,7 @@ export function ContainerMemoryChart({
 			grid={grid}
 			title={title ?? dockerOrPodman(t`Docker Memory Usage`, isPodman)}
 			description={description ?? t`Memory usage of containers`}
-			cornerEl={<FilterBar store={filterStore} />}
+			cornerEl={<ContainerFilterBar chartConfig={memoryConfig} store={filterStore} />}
 		>
 			<AreaChartDefault
 				chartData={chartData}
@@ -141,7 +145,7 @@ export function ContainerMemoryChart({
 				}}
 				showTotal={true}
 				reverseStackOrder={true}
-				filter={filter}
+				hiddenKeys={filteredKeys}
 				truncate={true}
 				itemSorter={(a, b) => b.value - a.value}
 			/>
