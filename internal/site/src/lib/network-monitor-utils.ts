@@ -162,6 +162,7 @@ export function mergeMonitorStats(rawRecords: RawMonitorStatsRecord[], bucketMs 
 }
 
 export {
+	getMonitorLabel,
 	getMonitorLabels,
 	getMonitorProtocolLabel,
 	getMonitorStatus,

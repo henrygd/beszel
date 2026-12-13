@@ -9,7 +9,12 @@ export type MonitorProtocol = NetworkMonitorRecord["protocol"]
 
 /** Protocols in display order. */
 export const PROTOCOLS: MonitorProtocol[] = ["icmp", "tcp", "http", "dns"]
-export const PROTOCOL_LABELS: Record<MonitorProtocol, string> = { icmp: "ICMP", tcp: "TCP", http: "HTTP(S)", dns: "DNS" }
+export const PROTOCOL_LABELS: Record<MonitorProtocol, string> = {
+	icmp: "ICMP",
+	tcp: "TCP",
+	http: "HTTP(S)",
+	dns: "DNS",
+}
 
 type MonitorTarget = Pick<NetworkMonitorRecord, "target" | "protocol" | "port"> &
 	Partial<Pick<NetworkMonitorRecord, "ipVersion">>
@@ -22,6 +27,11 @@ export function getMonitorTarget(monitor: MonitorTarget) {
 	if (monitor.protocol !== "tcp") return monitor.target + family
 	const host = monitor.target.includes(":") && !monitor.target.startsWith("[") ? `[${monitor.target}]` : monitor.target
 	return `${host}:${monitor.port}${family}`
+}
+
+/** The monitor's name, or its target when it has none. */
+export function getMonitorLabel(monitor: MonitorTarget & Partial<Pick<NetworkMonitorRecord, "name">>) {
+	return monitor.name || getMonitorTarget(monitor)
 }
 
 export function isHttpsTarget(target: string) {
@@ -48,17 +58,18 @@ export function getMonitorIdentityKey({
 type LabeledMonitor = Pick<NetworkMonitorRecord, "id" | "target" | "protocol" | "port" | "server">
 
 /**
- * Chart series labels by monitor ID. `getSeriesLabel` gets the display target (see getMonitorTarget)
- * and builds the label; monitors that would share one are told apart by DNS server or URL scheme.
+ * Chart series labels by monitor ID. `getSeriesLabel` gets the display target (from `getTarget`,
+ * getMonitorTarget by default) and builds the label; monitors that would share one are told apart by DNS server or URL scheme.
  */
 export function getMonitorLabels<T extends LabeledMonitor>(
 	monitors: T[],
-	getSeriesLabel: (monitor: T, target: string) => string
+	getSeriesLabel: (monitor: T, target: string) => string,
+	getTarget: (monitor: T) => string = getMonitorTarget
 ) {
 	const labels = new Map<string, string>()
 	const counts = new Map<string, number>()
 	for (const m of monitors) {
-		const label = getSeriesLabel(m, getMonitorTarget(m))
+		const label = getSeriesLabel(m, getTarget(m))
 		labels.set(m.id, label)
 		counts.set(label, (counts.get(label) ?? 0) + 1)
 	}
@@ -162,10 +173,14 @@ export function getMonitorCompareState({
 	// Label series by whatever differs between them: system, target, or both.
 	const multiSystem = systemIds.length > 0
 	const multiTarget = targetIds.size > 0
-	const labels = getMonitorLabels(compareMonitors, (m, target) => {
-		const systemName = getSystemName(m.system)
-		return multiSystem && multiTarget ? `${systemName} · ${target}` : multiTarget ? target : systemName
-	})
+	const labels = getMonitorLabels(
+		compareMonitors,
+		(m, target) => {
+			const systemName = getSystemName(m.system)
+			return multiSystem && multiTarget ? `${systemName} · ${target}` : multiTarget ? target : systemName
+		},
+		getMonitorLabel
+	)
 
 	return {
 		/** Systems that can be selected to compare against. */
@@ -179,6 +194,6 @@ export function getMonitorCompareState({
 		canAddSystem: targetMonitors.length * (systemIds.length + 2) <= MAX_COMPARE_MONITORS,
 		/** Monitors to chart, starting with the opened one. */
 		compareMonitors,
-		getLabel: (m: NetworkMonitorRecord) => labels.get(m.id) ?? getMonitorTarget(m),
+		getLabel: (m: NetworkMonitorRecord) => labels.get(m.id) ?? getMonitorLabel(m),
 	}
 }
