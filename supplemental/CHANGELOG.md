@@ -38,6 +38,8 @@
 
 - Fix All Containers hiding current containers after a page refresh (#3010)
 
+- Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)
