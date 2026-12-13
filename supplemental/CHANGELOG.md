@@ -58,7 +58,7 @@
 
 - Fix isolated data points not showing in area charts (#3021)
 
-- Fix chart data exceeding its point limit after appending records or gap markers
+- Fix chart data exceeding its point limit after appending records or gap markers (#3042)
 
 - Fix layout shift when the GPU and Containers tabs load (#2942)
 
