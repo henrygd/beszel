@@ -72,7 +72,7 @@
 
 - Fix temperature alerts checking only one sensor, and name the sensor or disk in one-minute alert notifications (#2977)
 
-- Allow 1m, 5m, and 15m load average alert thresholds above 100
+- Allow 1m, 5m, and 15m load average alert thresholds above 100 (#3044)
 
 - Fix Disk alerts triggering for extra filesystems with a total size of zero (#2982)
 
