@@ -1,4 +1,4 @@
-## X.Y.Z
+## Unreleased
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
@@ -101,6 +101,8 @@
 - Fix the Homebrew agent to install from homebrew-core, and migrate existing tap installs (#2874)
 
 - Fix the login form not showing when initial requests stall or auth methods fail (#2915, #2885)
+
+- Fix editing one-time quiet hours whose start date is in the past
 
 - Fix password managers autofilling a hidden field on the login form (#2913)
 
