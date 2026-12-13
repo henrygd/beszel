@@ -37,7 +37,8 @@ export function mapGroupedRows<T>(
 			return renderRow(row)
 		}
 		if (isSoloGroup(row)) {
-			return renderRow(row.subRows[0])
+			// the single row may sit under a further grouping level, so take the leaf
+			return renderRow(row.getLeafRows()[0])
 		}
 		return renderGroup(row)
 	})
@@ -67,7 +68,11 @@ export function GroupRow<T>({
 				const { aggregatedCell, aggregationFn, cell: leafCell } = cell.column.columnDef
 				const content = aggregatedCell ?? (aggregationFn ? leafCell : null)
 				return (
-					<TableCell key={cell.id} className={cellClassName} style={{ height, width: cell.column.getSize() }}>
+					<TableCell
+						key={cell.id}
+						className={cn(cellClassName, row.depth > 0 && "ps-9")}
+						style={{ height, width: cell.column.getSize() }}
+					>
 						{content ? flexRender(content, cell.getContext()) : null}
 					</TableCell>
 				)

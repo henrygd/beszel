@@ -17,11 +17,20 @@ mock.module("@lingui/core/macro", () => ({
 const { containerChartCols } = await import("../src/components/containers-table/containers-table-columns")
 const { ContainerHealth } = await import("../src/lib/enums")
 
-const ctr = (id: string, name: string, stack: string, cpu: number, health: number, updated = 1): ContainerRecord =>
+const ctr = (
+	id: string,
+	name: string,
+	stack: string,
+	cpu: number,
+	health: number,
+	updated = 1,
+	service = ""
+): ContainerRecord =>
 	({
 		id,
 		name,
 		stack,
+		service,
 		cpu,
 		health,
 		updated,
@@ -33,7 +42,11 @@ const ctr = (id: string, name: string, stack: string, cpu: number, health: numbe
 		status: "",
 	}) as ContainerRecord
 
-function groupedRows(data: ContainerRecord[], sorting: SortingState = [{ id: "name", desc: false }]) {
+function groupedRows(
+	data: ContainerRecord[],
+	sorting: SortingState = [{ id: "name", desc: false }],
+	grouping: string[] = ["stack"]
+) {
 	const table = createTable<ContainerRecord>({
 		data,
 		columns: containerChartCols,
@@ -43,7 +56,7 @@ function groupedRows(data: ContainerRecord[], sorting: SortingState = [{ id: "na
 		getExpandedRowModel: getExpandedRowModel(),
 		onStateChange: () => {},
 		renderFallbackValue: null,
-		state: { grouping: ["stack"], sorting, expanded: {}, columnPinning: {}, columnVisibility: {} },
+		state: { grouping, sorting, expanded: {}, columnPinning: {}, columnVisibility: {} },
 	})
 	return table.getRowModel().rows
 }
@@ -77,5 +90,23 @@ describe("containers grouped by stack", () => {
 		// cpu inverts sorting, so ascending puts the highest first
 		const rows = groupedRows(data, [{ id: "cpu", desc: false }])
 		expect(rows.map((row) => row.original.stack || row.original.name)).toEqual(["immich", "zz-solo", "aa-solo"])
+	})
+})
+
+describe("containers grouped by stack and service", () => {
+	const data = [
+		ctr("a1", "shop_web.1.aaa", "shop", 1, ContainerHealth.Healthy, 1, "web"),
+		ctr("a2", "shop_web.2.bbb", "shop", 2, ContainerHealth.Healthy, 1, "web"),
+		ctr("a3", "shop_api.1.ccc", "shop", 4, ContainerHealth.Healthy, 1, "api"),
+	]
+
+	test("replicas sit under their service, which sits under the stack", () => {
+		const [stack] = groupedRows(data, [{ id: "name", desc: false }], ["stack", "service"])
+		expect(stack.original.stack).toBe("shop")
+		expect(stack.getValue("cpu")).toBe(7)
+		expect(stack.subRows.map((row) => [row.original.service, row.subRows.length, row.getValue("cpu")])).toEqual([
+			["api", 1, 4],
+			["web", 2, 3],
+		])
 	})
 })

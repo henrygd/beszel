@@ -64,15 +64,17 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 	// Leave out the ports and stack columns if no container has them
 	const hasPorts = !!data?.some((container) => container.ports)
 	const hasStack = !!data?.some((container) => container.stack)
+	const hasService = !!data?.some((container) => container.service)
 	const columns = useMemo(
 		() =>
 			containerChartCols.filter((col) => {
 				if (systemId && col.id === "system") return false
 				if (!hasPorts && col.id === "ports") return false
 				if (!hasStack && col.id === "stack") return false
+				if (!hasService && col.id === "service") return false
 				return true
 			}),
-		[systemId, hasPorts, hasStack]
+		[systemId, hasPorts, hasStack, hasService]
 	)
 
 	const { containerGroupByStack } = useStore($userSettings, { keys: ["containerGroupByStack"] })
@@ -89,7 +91,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			return pb
 				.collection<ContainerRecord>("containers")
 				.getList(0, 2000, {
-					fields: "id,name,image,updatable,ports,stack,cpu,memory,net,health,status,system,updated",
+					fields: "id,name,image,updatable,ports,stack,service,cpu,memory,net,health,status,system,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 					requestKey: `containers-${systemId ?? "all"}`,
 				})
@@ -164,7 +166,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			columnVisibility: tableSettings.columnVisibility,
 			rowSelection,
 			globalFilter,
-			grouping: groupByStack ? ["stack"] : [],
+			grouping: groupByStack ? (hasService ? ["stack", "service"] : ["stack"]) : [],
 			expanded,
 			pagination,
 		},
@@ -180,6 +182,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 				container.id,
 				container.name,
 				container.stack,
+				container.service,
 				ContainerHealthLabels[container.health as ContainerHealth],
 				container.status,
 				container.image,
