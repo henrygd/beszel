@@ -1,4 +1,4 @@
-## X.Y.Z
+## Unreleased
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
@@ -71,6 +71,8 @@
 - Fix All Containers hiding current containers after a page refresh (#3010)
 
 - Fix temperature alerts checking only one sensor, and name the sensor or disk in one-minute alert notifications (#2977)
+
+- Allow 1m, 5m, and 15m load average alert thresholds above 100
 
 - Fix Disk alerts triggering for extra filesystems with a total size of zero (#2982)
 
