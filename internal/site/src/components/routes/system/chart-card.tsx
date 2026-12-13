@@ -153,7 +153,7 @@ export function ChartCard({
 	legend,
 	className,
 }: {
-	title: string
+	title: React.ReactNode
 	description: React.ReactNode
 	children: React.ReactNode
 	grid?: boolean

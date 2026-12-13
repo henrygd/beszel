@@ -6,7 +6,7 @@ import { $monitorFilter } from "@/lib/stores"
 import { useLingui } from "@lingui/react/macro"
 import { ChartCard, FilterBar } from "../chart-card"
 import type { ChartOptions, MonitorStats, NetworkMonitorRecord, NetworkMonitorStatsRecord } from "@/types"
-import { useMemo } from "react"
+import { type ReactNode, useMemo } from "react"
 import { useStore } from "@nanostores/react"
 
 type MonitorChartProps = {
@@ -136,7 +136,7 @@ interface ResponseLossChartProps {
 	monitors: NetworkMonitorRecord[]
 	chartData: ChartOptions
 	empty: boolean
-	title: string
+	title: ReactNode
 	/** Line label for each monitor, e.g. its system name. */
 	getLabel: (monitor: NetworkMonitorRecord) => string
 }

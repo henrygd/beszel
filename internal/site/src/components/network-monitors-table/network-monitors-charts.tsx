@@ -1,10 +1,12 @@
 import { Trans } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
+import { InfoIcon } from "lucide-react"
 import { atom } from "nanostores"
 import { memo, useCallback, useMemo, useState } from "react"
 import ChartTimeSelect from "@/components/charts/chart-time-select"
 import { ResponseLossChart } from "@/components/routes/system/charts/monitors-charts"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { getMonitorIdentityKey } from "@/lib/monitor-compare"
 import {
 	getMonitorLabels,
@@ -39,13 +41,18 @@ function groupTargets(monitors: NetworkMonitorRecord[]) {
 		byTarget.set(key, group)
 	}
 	const groups = [...byTarget.entries()].map(([key, group]) => ({ key, monitors: group }))
-	// Titles tell apart targets that differ only by DNS server or URL scheme.
-	const titles = getMonitorLabels(
+	// Targets tell apart ones that differ only by DNS server or URL scheme.
+	const targets = getMonitorLabels(
 		groups.map(({ monitors }) => monitors[0]),
 		(_, target) => target
 	)
 	return groups
-		.map((group) => ({ ...group, title: titles.get(group.monitors[0].id) ?? group.monitors[0].target }))
+		.map((group) => {
+			const target = targets.get(group.monitors[0].id) ?? group.monitors[0].target
+			// Names can differ by system, so use the first one found.
+			const name = group.monitors.find((m) => m.name)?.name
+			return { ...group, target, name, title: name || target }
+		})
 		.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
 }
 
@@ -151,8 +158,15 @@ const ProtocolCharts = memo(function ProtocolCharts({
 
 	return (
 		<div className="grid xl:grid-cols-2 gap-4">
-			{targets.map(({ key, title, monitors }) => (
-				<TargetChart key={key} title={title} monitors={monitors} monitorStats={monitorStats} chartData={chartData} />
+			{targets.map(({ key, name, target, monitors }) => (
+				<TargetChart
+					key={key}
+					name={name}
+					target={target}
+					monitors={monitors}
+					monitorStats={monitorStats}
+					chartData={chartData}
+				/>
 			))}
 		</div>
 	)
@@ -160,12 +174,15 @@ const ProtocolCharts = memo(function ProtocolCharts({
 
 /** Response and loss for one target, with lines for each system that probes it. */
 const TargetChart = memo(function TargetChart({
-	title,
+	name,
+	target,
 	monitors,
 	monitorStats,
 	chartData,
 }: {
-	title: string
+	/** Monitor name, shown as the title with the target in a tooltip. */
+	name?: string
+	target: string
 	monitors: NetworkMonitorRecord[]
 	monitorStats: NetworkMonitorStatsRecord[]
 	chartData: ChartOptions
@@ -184,7 +201,21 @@ const TargetChart = memo(function TargetChart({
 			monitors={monitors}
 			chartData={chartData}
 			empty={stats.length === 0}
-			title={title}
+			title={
+				name ? (
+					<span className="flex items-center gap-2">
+						{name}
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<InfoIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label={target} />
+							</TooltipTrigger>
+							<TooltipContent>{target}</TooltipContent>
+						</Tooltip>
+					</span>
+				) : (
+					target
+				)
+			}
 			getLabel={getLabel}
 		/>
 	)
