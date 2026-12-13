@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -194,11 +195,14 @@ func TestMonitorICMPExecStderr(t *testing.T) {
 	assert.Equal(t, "ping failed: exit status 1: ping: permission denied (are you root?)", err.Error())
 }
 
-func TestIsPingPermissionError(t *testing.T) {
-	assert.True(t, isPingPermissionError("ping: permission denied (are you root?)"))
-	assert.True(t, isPingPermissionError("ping: socket: Operation not permitted"))
-	assert.False(t, isPingPermissionError("ping: sendto: Network is unreachable"))
-	assert.False(t, isPingPermissionError("ping: unknown host example.invalid"))
+func TestICMPSocketsDenied(t *testing.T) {
+	sockErr := func(errno syscall.Errno) error {
+		return &net.OpError{Op: "listen", Net: "ip4:icmp", Err: os.NewSyscallError("socket", errno)}
+	}
+	// Linux: raw socket without CAP_NET_RAW, datagram socket outside ping_group_range.
+	assert.True(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EACCES)))
+	assert.False(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EPROTONOSUPPORT)))
+	assert.False(t, icmpSocketsDenied(errors.New("not supported"), sockErr(syscall.EACCES)))
 }
 
 type icmpTestReply struct {

@@ -142,21 +142,31 @@ func detectICMPMode(family *icmpFamily, listen func(network, listenAddr string) 
 		label = "IPv6"
 	}
 
-	conn, err := listen(family.rawNetwork, family.listenAddr)
-	slog.Debug("ICMP raw socket test", "family", label, "err", err)
-	if err == nil {
+	conn, rawErr := listen(family.rawNetwork, family.listenAddr)
+	slog.Debug("ICMP raw socket test", "family", label, "err", rawErr)
+	if rawErr == nil {
 		conn.Close()
 		return icmpRaw
 	}
 
-	conn, err = listen(family.dgramNetwork, family.listenAddr)
-	slog.Debug("ICMP datagram socket test", "family", label, "err", err)
-	if err == nil {
+	conn, dgramErr := listen(family.dgramNetwork, family.listenAddr)
+	slog.Debug("ICMP datagram socket test", "family", label, "err", dgramErr)
+	if dgramErr == nil {
 		conn.Close()
 		return icmpDatagram
 	}
 
+	if icmpSocketsDenied(rawErr, dgramErr) {
+		slog.Warn("ICMP sockets not permitted, using ping command", "family", label, "gid", os.Getgid(),
+			"help", "https://beszel.dev/guide/network-monitors#icmp")
+	}
 	return icmpExecFallback
+}
+
+// icmpSocketsDenied reports whether both ICMP sockets were refused for lack of
+// privileges (EPERM/EACCES), as opposed to being unsupported by the system.
+func icmpSocketsDenied(rawErr, dgramErr error) bool {
+	return errors.Is(rawErr, os.ErrPermission) && errors.Is(dgramErr, os.ErrPermission)
 }
 
 // monitorICMPNative sends an ICMP echo request using Go's x/net/icmp package.
@@ -296,30 +306,12 @@ func monitorICMPExec(ctx context.Context, target string, isIPv6 bool) (int64, er
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			if msg, _, _ := strings.Cut(strings.TrimSpace(string(exitErr.Stderr)), "\n"); msg != "" {
-				if isPingPermissionError(msg) {
-					icmpPermissionHint.Do(logICMPPermissionHint)
-				}
 				return -1, fmt.Errorf("%s failed: %w: %s", name, err, msg)
 			}
 		}
 		return -1, fmt.Errorf("%s failed: %w", name, err)
 	}
 	return parsePingResponse(output)
-}
-
-// icmpPermissionHint ensures the setup hint is logged once instead of on every probe.
-var icmpPermissionHint sync.Once
-
-// isPingPermissionError reports whether ping's stderr indicates missing privileges
-// rather than an unreachable target. Output is in the C locale.
-func isPingPermissionError(msg string) bool {
-	msg = strings.ToLower(msg)
-	return strings.Contains(msg, "permission denied") || strings.Contains(msg, "operation not permitted")
-}
-
-func logICMPPermissionHint() {
-	slog.Warn("ICMP monitors lack permission to send pings. Grant the agent CAP_NET_RAW or include its group in net.ipv4.ping_group_range, then restart the agent. See https://beszel.dev/guide/network-monitors",
-		"gid", os.Getgid())
 }
 
 // parsePingResponse returns the reported RTT, never subprocess execution time.
