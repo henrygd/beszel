@@ -374,38 +374,20 @@ ChartLegendContent.displayName = "ChartLegend"
 
 type LegendPayloadItem = NonNullable<RechartsPrimitive.LegendProps["payload"]>[number]
 
-/** "+N" that shows the hidden legend items in a tooltip on hover, and keeps it open when clicked */
+/** "+N" that shows the hidden legend items in a tooltip on hover */
 function ChartLegendOverflow({ items }: { items: LegendPayloadItem[] }) {
-	const [hovered, setHovered] = React.useState(false)
-	const [pinned, setPinned] = React.useState(false)
-	const triggerRef = React.useRef<HTMLButtonElement>(null)
-
 	// React events bubble through the tooltip portal to the recharts wrapper, which would
 	// otherwise treat moving over the (plot-overlapping) tooltip as hovering the chart
 	const stopPropagation = (e: React.MouseEvent) => e.stopPropagation()
 
 	return (
-		<Tooltip open={hovered || pinned} onOpenChange={setHovered}>
+		<Tooltip>
 			<TooltipTrigger asChild>
-				<button
-					ref={triggerRef}
-					type="button"
-					className="text-muted-foreground hover:text-foreground"
-					onClick={() => setPinned((p) => !p)}
-					onMouseMove={stopPropagation}
-				>
+				<button type="button" className="text-muted-foreground hover:text-foreground" onMouseMove={stopPropagation}>
 					+{items.length}
 				</button>
 			</TooltipTrigger>
-			<TooltipContent
-				className="rounded-lg px-2.5 py-1.5 text-xs shadow-xl"
-				onMouseMove={stopPropagation}
-				onEscapeKeyDown={() => setPinned(false)}
-				onPointerDownOutside={(e) => {
-					// the trigger's own click toggles the pin
-					if (!triggerRef.current?.contains(e.target as Node)) setPinned(false)
-				}}
-			>
+			<TooltipContent className="rounded-lg px-2.5 py-1.5 text-xs shadow-xl" onMouseMove={stopPropagation}>
 				<div className="grid gap-1.5 max-h-72 overflow-y-auto">
 					{items.map((item) => (
 						<ChartLegendItem key={item.value} item={item} />
