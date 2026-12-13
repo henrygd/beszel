@@ -431,6 +431,7 @@ export interface ContainerRecord extends RecordModel {
 	image: string
 	updatable?: boolean
 	ports: string
+	stack?: string
 	cpu: number
 	memory: number
 	net: number
@@ -476,6 +477,8 @@ export interface UserSettings {
 	containerCols?: Record<string, boolean>
 	containerSortMode?: Array<{ id: string; desc: boolean }>
 	containerSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the containers table is grouped by stack */
+	containerGroupByStack?: boolean
 	systemdCols?: Record<string, boolean>
 	systemdSortMode?: Array<{ id: string; desc: boolean }>
 	smartCols?: Record<string, boolean>

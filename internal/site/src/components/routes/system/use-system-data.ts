@@ -10,6 +10,8 @@ import {
 	$allSystemsByName,
 	$chartTime,
 	$containerFilter,
+	$containerStackFilter,
+	$containerStacks,
 	$direction,
 	$maxValues,
 	$proxmoxFilter,
@@ -20,6 +22,7 @@ import {
 import { chartTimeData, listen, parseSemVer } from "@/lib/utils"
 import type {
 	ChartData,
+	ContainerRecord,
 	ContainerStatsRecord,
 	PveGuestStats,
 	PveStatsRecord,
@@ -112,6 +115,8 @@ export function useSystemData(id: string) {
 			setDetails({} as SystemDetailsRecord)
 			$containerFilter.set("")
 			$proxmoxFilter.set("")
+			$containerStackFilter.set(new Set())
+			$containerStacks.set({})
 		}
 	}, [id])
 
@@ -162,6 +167,35 @@ export function useSystemData(id: string) {
 			cancelled = true
 		}
 	}, [system.id])
+
+	// fetch container stacks for the chart stack filter (stacks are not kept in the stats history)
+	useEffect(() => {
+		if (!system.id) {
+			return
+		}
+		let cancelled = false
+		pb.collection<ContainerRecord>("containers")
+			.getFullList({
+				fields: "name,stack",
+				filter: pb.filter("system={:system} && stack!=''", { system: system.id }),
+			})
+			.then((items) => {
+				if (cancelled) {
+					return
+				}
+				const stacks: Record<string, string> = {}
+				for (const { name, stack } of items) {
+					if (stack) {
+						stacks[name] = stack
+					}
+				}
+				$containerStacks.set(stacks)
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [system])
 
 	// subscribe to realtime metrics if chart time is 1m
 	useEffect(() => {

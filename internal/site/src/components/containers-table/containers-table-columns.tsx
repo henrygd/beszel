@@ -1,9 +1,10 @@
-import type { ColumnDef } from "@tanstack/react-table"
+import type { AggregationFn, ColumnDef, Row } from "@tanstack/react-table"
 import { sortableHeader } from "@/components/ui/data-table-settings"
 import { cn, decimalString, formatBytes, hourWithSeconds } from "@/lib/utils"
 import type { ContainerRecord } from "@/types"
 import { ContainerHealth, ContainerHealthLabels } from "@/lib/enums"
 import {
+	BoxesIcon,
 	CircleArrowUpIcon,
 	ClockIcon,
 	ContainerIcon,
@@ -15,7 +16,8 @@ import {
 } from "lucide-react"
 import { EthernetIcon, HourglassIcon, SquareArrowRightEnterIcon } from "../ui/icons"
 import { Badge } from "../ui/badge"
-import { t } from "@lingui/core/macro"
+import { GroupNameCell, soloGroupingValue } from "../ui/table-grouping"
+import { plural, t } from "@lingui/core/macro"
 import { $allSystemsById } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
@@ -59,12 +61,34 @@ export function getStatusDotClass(status: string): string {
 	return "bg-red-500"
 }
 
+// Health ordered from least to most severe, so a stack shows its worst container
+const healthSeverity = [
+	ContainerHealth.None,
+	ContainerHealth.Healthy,
+	ContainerHealth.Starting,
+	ContainerHealth.Unhealthy,
+]
+
+const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
+	let worst = ContainerHealth.None
+	for (const row of leafRows) {
+		if (healthSeverity.indexOf(row.original.health) > healthSeverity.indexOf(worst)) {
+			worst = row.original.health
+		}
+	}
+	return worst
+}
+
+// Stack rows sort by stack name, containers by their own name
+const rowName = (row: Row<ContainerRecord>) =>
+	row.getIsGrouped() && row.original.stack ? row.original.stack : row.original.name
+
 export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
 		id: "name",
 		meta: { label: () => t`Name`, Icon: ContainerIcon },
 		enableHiding: false,
-		sortingFn: (a, b) => a.original.name.localeCompare(b.original.name),
+		sortingFn: (a, b) => rowName(a).localeCompare(rowName(b)),
 		accessorFn: (record) => record.name,
 		header: sortableHeader,
 		cell: ({ getValue, row }) => {
@@ -79,6 +103,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 				</span>
 			)
 		},
+		aggregatedCell: ({ row }) => <GroupNameCell row={row} label={row.original.stack} className="ms-1 w-52" />,
 	},
 	{
 		id: "system",
@@ -99,6 +124,45 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 			const allSystems = useStore($allSystemsById)
 			return <div className="ms-1 max-w-40 truncate">{allSystems[getValue() as string]?.name ?? ""}</div>
 		},
+		aggregatedCell: ({ row }) => {
+			const allSystems = useStore($allSystemsById)
+			const systemIds = new Set(row.getLeafRows().map((leaf) => leaf.original.system))
+			if (systemIds.size === 1) {
+				const [systemId] = systemIds
+				return <div className="ms-1 max-w-40 truncate">{allSystems[systemId]?.name ?? ""}</div>
+			}
+			return (
+				<div className="ms-1 text-muted-foreground">
+					{plural(systemIds.size, { one: "# system", other: "# systems" })}
+				</div>
+			)
+		},
+	},
+	{
+		id: "stack",
+		meta: { label: () => t({ message: "Stack", context: "Docker stack" }), Icon: BoxesIcon },
+		accessorFn: (record) => record.stack || undefined,
+		// Containers without a stack get a group of their own, which the table draws as a plain row
+		getGroupingValue: (record) => soloGroupingValue(record.stack, record.id),
+		sortingFn: (a, b) => {
+			const primary = (a.original.stack ?? "").localeCompare(b.original.stack ?? "")
+			if (primary !== 0) {
+				return primary
+			}
+			return a.original.name.localeCompare(b.original.name)
+		},
+		header: sortableHeader,
+		cell: ({ getValue }) => {
+			const val = getValue() as string | undefined
+			if (!val) {
+				return <div className="ms-1.5 text-muted-foreground">-</div>
+			}
+			return (
+				<span className="ms-1.5 max-w-40 block truncate" title={val}>
+					{val}
+				</span>
+			)
+		},
 	},
 	// {
 	// 	id: "id",
@@ -113,6 +177,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "cpu",
 		meta: { label: () => t`CPU`, Icon: CpuIcon },
 		accessorFn: (record) => record.cpu,
+		aggregationFn: "sum",
 		invertSorting: true,
 		header: sortableHeader,
 		cell: ({ getValue }) => {
@@ -124,6 +189,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "memory",
 		meta: { label: () => t`Memory`, Icon: MemoryStickIcon },
 		accessorFn: (record) => record.memory,
+		aggregationFn: "sum",
 		invertSorting: true,
 		header: sortableHeader,
 		cell: ({ getValue }) => {
@@ -138,6 +204,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "net",
 		meta: { label: () => t`Net`, Icon: EthernetIcon },
 		accessorFn: (record) => record.net,
+		aggregationFn: "sum",
 		invertSorting: true,
 		header: sortableHeader,
 		minSize: 112,
@@ -154,6 +221,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		meta: { label: () => t`Health`, Icon: ShieldCheckIcon },
 		invertSorting: true,
 		accessorFn: (record) => record.health,
+		aggregationFn: worstHealth,
 		header: sortableHeader,
 		minSize: 121,
 		cell: ({ getValue }) => {
@@ -243,6 +311,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		meta: { label: () => t`Updated`, Icon: ClockIcon },
 		invertSorting: true,
 		accessorFn: (record) => record.updated,
+		aggregationFn: "max",
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const timestamp = getValue() as number
