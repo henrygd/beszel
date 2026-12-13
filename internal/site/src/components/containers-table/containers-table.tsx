@@ -38,7 +38,7 @@ import { Button } from "@/components/ui/button"
 import { $allSystemsById, $userSettings } from "@/lib/stores"
 import { GroupIcon, LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
 import { Separator } from "../ui/separator"
-import { isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
+import { isInGroup, mapGroupedRows, soloGroupingValue } from "@/components/ui/table-grouping"
 import { $router, Link } from "../router"
 import { listenKeys } from "nanostores"
 import { useStore } from "@nanostores/react"
@@ -47,6 +47,8 @@ import { LogsDisplay, LogsFullscreenDialog, LogsIconButton, LogsTimestampToggle 
 import { getLogTimestampDecorations } from "@/lib/logs"
 
 const syntaxTheme = "github-dark-dimmed"
+
+const serviceKey = (container: ContainerRecord) => `${container.stack}\u0000${container.service}`
 
 export default function ContainersTable({ systemId }: { systemId?: string }) {
 	const [data, setData] = useState<ContainerRecord[] | undefined>(undefined)
@@ -65,16 +67,42 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 	const hasPorts = !!data?.some((container) => container.ports)
 	const hasStack = !!data?.some((container) => container.stack)
 	const hasService = !!data?.some((container) => container.service)
+
+	// Services that run more than once, as Swarm replicas do. A service with a single container,
+	// the usual Compose case, is left as a plain row under its stack instead of a group of one.
+	const replicatedServices = useMemo(() => {
+		const counts = new Map<string, number>()
+		for (const container of data ?? []) {
+			if (container.service) {
+				const key = serviceKey(container)
+				counts.set(key, (counts.get(key) ?? 0) + 1)
+			}
+		}
+		return new Set([...counts].filter(([, count]) => count > 1).map(([key]) => key))
+	}, [data])
+
 	const columns = useMemo(
 		() =>
-			containerChartCols.filter((col) => {
-				if (systemId && col.id === "system") return false
-				if (!hasPorts && col.id === "ports") return false
-				if (!hasStack && col.id === "stack") return false
-				if (!hasService && col.id === "service") return false
-				return true
-			}),
-		[systemId, hasPorts, hasStack, hasService]
+			containerChartCols
+				.filter((col) => {
+					if (systemId && col.id === "system") return false
+					if (!hasPorts && col.id === "ports") return false
+					if (!hasStack && col.id === "stack") return false
+					if (!hasService && col.id === "service") return false
+					return true
+				})
+				.map((col) =>
+					col.id === "service"
+						? {
+								...col,
+								getGroupingValue: (record: ContainerRecord) =>
+									replicatedServices.has(serviceKey(record))
+										? (record.service as string)
+										: soloGroupingValue("", record.id),
+							}
+						: col
+				),
+		[systemId, hasPorts, hasStack, hasService, replicatedServices]
 	)
 
 	const { containerGroupByStack } = useStore($userSettings, { keys: ["containerGroupByStack"] })

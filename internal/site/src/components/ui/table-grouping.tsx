@@ -26,6 +26,15 @@ export function isInGroup<T>(row: Row<T>) {
 	return row.depth > 0 && !row.parentId?.includes(`:${SOLO}`)
 }
 
+/** The single container under a solo group, which further grouping levels can nest deeper */
+function onlyRow<T>(row: Row<T>): Row<T> {
+	let current = row
+	while (current.getIsGrouped() && current.subRows.length > 0) {
+		current = current.subRows[0]
+	}
+	return current
+}
+
 /** Draws grouped rows: plain rows as they are, solo groups as their single row, groups as `GroupRow` */
 export function mapGroupedRows<T>(
 	rows: Row<T>[],
@@ -37,8 +46,7 @@ export function mapGroupedRows<T>(
 			return renderRow(row)
 		}
 		if (isSoloGroup(row)) {
-			// the single row may sit under a further grouping level, so take the leaf
-			return renderRow(row.getLeafRows()[0])
+			return renderRow(onlyRow(row))
 		}
 		return renderGroup(row)
 	})
@@ -90,7 +98,10 @@ export function GroupNameCell<T>({ row, label, className }: { row: Row<T>; label
 				aria-hidden="true"
 			/>
 			<span className="truncate font-medium">{label}</span>
-			<span className="text-muted-foreground tabular-nums">({row.getLeafRows().length})</span>
+			{/* leaf rows include the rows of nested groups, so only the containers are counted */}
+			<span className="text-muted-foreground tabular-nums">
+				({row.getLeafRows().filter((leaf) => !leaf.getIsGrouped()).length})
+			</span>
 		</div>
 	)
 }
