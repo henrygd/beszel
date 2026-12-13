@@ -34,6 +34,8 @@
 
 - Fix failed ZFS fetch cooldown not being cleared when an agent reconnects over WebSocket (#3036)
 
+- Fix All Containers hiding current containers after a page refresh (#3010)
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)
