@@ -50,6 +50,7 @@ export function QuietHours() {
 	const { toast } = useToast()
 	const systems = useStore($systems)
 	useEffect(() => {
+		let disposed = false
 		let unsubscribe: (() => void) | undefined
 		const pbOptions = {
 			expand: "system",
@@ -80,9 +81,14 @@ export function QuietHours() {
 				},
 				pbOptions
 			)
+			// the component may unmount before subscribe() resolves
+			if (disposed) unsubscribe()
 		})()
 		// Unsubscribe on unmount
-		return () => unsubscribe?.()
+		return () => {
+			disposed = true
+			unsubscribe?.()
+		}
 	}, [])
 
 	const handleDelete = async (id: string) => {
