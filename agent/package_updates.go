@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -31,7 +32,8 @@ const (
 
 // packageUpdatesResult is the outcome of one package manager check.
 type packageUpdatesResult struct {
-	// counts is [total] or [total, security] pending package updates.
+	// counts is [total], [total, security] or, for apt with packages held back
+	// by a phased rollout, [total, security, phased] pending package updates.
 	counts   []uint16
 	packages []system.PackageUpdate
 	// securityKnown is true if packages carry per-package security flags.
@@ -54,7 +56,8 @@ type packageUpdatesManager struct {
 
 // newPackageUpdatesManager returns nil if disabled or no supported package manager
 // is found. Agents running in a container are skipped because the container's
-// package database is not the host's. dataDir holds pacman's private sync databases.
+// package database is not the host's. dataDir holds the package managers' per-user
+// caches and state, which they cannot write to their usual locations as the agent user.
 func newPackageUpdatesManager(dataDir string) *packageUpdatesManager {
 	if runtime.GOOS != "linux" || runningInContainer() {
 		return nil
@@ -150,9 +153,9 @@ func detectPackageManager(dataDir string) (string, packageUpdatesCheck) {
 	case commandExists("apt-get") && exec.Command("dpkg-query", "-W", "apt").Run() == nil:
 		return "apt", checkApt
 	case commandExists("dnf"):
-		return "dnf", checkDnf
+		return "dnf", newDnfCheck(dataDir)
 	case commandExists("zypper"):
-		return "zypper", checkZypper
+		return "zypper", newZypperCheck(dataDir)
 	case commandExists("checkupdates"):
 		return "pacman", newPacmanCheck(dataDir)
 	case commandExists("apk"):
@@ -183,41 +186,98 @@ func runPackageCommandEnv(ctx context.Context, env []string, okCodes []int, name
 	// children can keep stdout open. WaitDelay stops Output from waiting on them.
 	cmd.WaitDelay = 10 * time.Second
 	out, err := cmd.Output()
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && slices.Contains(okCodes, exitErr.ExitCode()) {
-		return string(out), nil
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		if slices.Contains(okCodes, exitErr.ExitCode()) {
+			return string(out), nil
+		}
+		// include stderr so a failure says why, not just "exit status 1"
+		if stderr := strings.TrimSpace(string(exitErr.Stderr)); stderr != "" {
+			err = fmt.Errorf("%s: %w: %s", name, err, stderr)
+		}
 	}
 	return string(out), err
 }
 
-// countSecurity returns the number of packages flagged as security updates.
+// countSecurity returns the number of non-phased packages flagged as security
+// updates. A package both flagged and held back by phasing is not installable.
 func countSecurity(packages []system.PackageUpdate) (count uint16) {
 	for _, pkg := range packages {
-		if pkg.Security {
+		if pkg.Security && !pkg.Phased {
 			count++
 		}
 	}
 	return count
 }
 
+// countInstallable returns the number of packages the package manager would
+// install, excluding ones held back by a phased rollout.
+func countInstallable(packages []system.PackageUpdate) (count uint16) {
+	for _, pkg := range packages {
+		if !pkg.Phased {
+			count++
+		}
+	}
+	return count
+}
+
+// aptCounts returns [installable, security], with the number of phased
+// packages appended when there are any. The phased count lets the UI show the
+// package list even when every pending update is held back by phasing.
+func aptCounts(packages []system.PackageUpdate) []uint16 {
+	counts := []uint16{countInstallable(packages), countSecurity(packages)}
+	if phased := uint16(len(packages)) - counts[0]; phased > 0 {
+		counts = append(counts, phased)
+	}
+	return counts
+}
+
 // checkApt simulates a full upgrade against the current package lists.
-// It never refreshes the lists; apt-daily or the user does that.
+// It never refreshes the lists; apt-daily or the user does that. -V adds
+// versions to the package lists, including the phasing deferral list.
 func checkApt(ctx context.Context) (packageUpdatesResult, error) {
-	out, err := runPackageCommand(ctx, nil, "apt-get", "-s", "dist-upgrade")
+	out, err := runPackageCommand(ctx, nil, "apt-get", "-s", "-V", "dist-upgrade")
 	if err != nil {
 		return packageUpdatesResult{}, err
 	}
 	packages := parseAptSimulate(out)
 	return packageUpdatesResult{
-		counts:        []uint16{uint16(len(packages)), countSecurity(packages)},
+		counts:        aptCounts(packages),
 		packages:      packages,
 		securityKnown: true,
 	}, nil
 }
 
+// newDnfCheck points dnf5's per-user state (log) and cache dirs into dataDir.
+// They default to $HOME/.local/state and $HOME/.cache, and the agent user's home
+// is usually /nonexistent. As non-root, dnf5 reads metadata from its own cache
+// and copies the system cache there only when it has none, and with -C any copy
+// counts as usable however old it is. So the copy is removed before each check
+// to pick up the system metadata that dnf-makecache refreshes.
+func newDnfCheck(dataDir string) packageUpdatesCheck {
+	var env []string
+	var userCacheDir string
+	if dataDir != "" {
+		cacheHome := filepath.Join(dataDir, "cache")
+		env = []string{
+			"XDG_STATE_HOME=" + filepath.Join(dataDir, "state"),
+			"XDG_CACHE_HOME=" + cacheHome,
+		}
+		userCacheDir = filepath.Join(cacheHome, "libdnf5")
+	}
+	return func(ctx context.Context) (packageUpdatesResult, error) {
+		if userCacheDir != "" {
+			if err := os.RemoveAll(userCacheDir); err != nil {
+				slog.Debug("Package updates: remove dnf5 cache", "err", err)
+			}
+		}
+		return checkDnf(ctx, env)
+	}
+}
+
 // checkDnf uses the system metadata cache only (-C), so it never downloads metadata.
 // check-update lists only available versions, so installed versions come from rpm.
-func checkDnf(ctx context.Context) (packageUpdatesResult, error) {
-	out, err := runPackageCommand(ctx, []int{100}, "dnf", "-q", "-C", "check-update")
+func checkDnf(ctx context.Context, env []string) (packageUpdatesResult, error) {
+	out, err := runPackageCommandEnv(ctx, env, []int{100}, "dnf", "-q", "-C", "check-update")
 	if err != nil {
 		return packageUpdatesResult{}, err
 	}
@@ -237,7 +297,7 @@ func checkDnf(ctx context.Context) (packageUpdatesResult, error) {
 		}
 	}
 
-	out, err = runPackageCommand(ctx, []int{100}, "dnf", "-q", "-C", "check-update", "--security")
+	out, err = runPackageCommandEnv(ctx, env, []int{100}, "dnf", "-q", "-C", "check-update", "--security")
 	if err == nil {
 		// --security lists the lowest version that fixes an advisory, which may be
 		// older than the version check-update offers, so match on name.arch only
@@ -261,20 +321,28 @@ func checkDnf(ctx context.Context) (packageUpdatesResult, error) {
 	return result, nil
 }
 
-// checkZypper lists package updates. Security updates come from patches, which
+// newZypperCheck lists package updates. Security updates come from patches, which
 // zypper does not map to packages here, so only the security count is known.
-func checkZypper(ctx context.Context) (packageUpdatesResult, error) {
-	out, err := runPackageCommand(ctx, nil, "zypper", "--no-refresh", "-q", "list-updates")
-	if err != nil {
-		return packageUpdatesResult{}, err
+// zypper rebuilds the solv cache from the raw metadata when it is missing or stale,
+// which the agent user cannot do in /var/cache/zypp, so it keeps its own in dataDir.
+func newZypperCheck(dataDir string) packageUpdatesCheck {
+	args := []string{"--no-refresh", "-q"}
+	if dataDir != "" {
+		args = append(args, "--solv-cache-dir", filepath.Join(dataDir, "zypp-solv"))
 	}
-	packages := parseZypperListUpdates(out)
-	result := packageUpdatesResult{packages: packages, counts: []uint16{uint16(len(packages))}}
-	out, err = runPackageCommand(ctx, nil, "zypper", "--no-refresh", "-q", "list-patches", "--category", "security")
-	if err == nil {
-		result.counts = append(result.counts, parseZypperTable(out))
+	return func(ctx context.Context) (packageUpdatesResult, error) {
+		out, err := runPackageCommand(ctx, nil, "zypper", slices.Concat(args, []string{"list-updates"})...)
+		if err != nil {
+			return packageUpdatesResult{}, err
+		}
+		packages := parseZypperListUpdates(out)
+		result := packageUpdatesResult{packages: packages, counts: []uint16{uint16(len(packages))}}
+		out, err = runPackageCommand(ctx, nil, "zypper", slices.Concat(args, []string{"list-patches", "--category", "security"})...)
+		if err == nil {
+			result.counts = append(result.counts, parseZypperTable(out))
+		}
+		return result, nil
 	}
-	return result, nil
 }
 
 // newPacmanCheck uses checkupdates (pacman-contrib), which syncs a private copy of
@@ -330,10 +398,30 @@ func checkApk(ctx context.Context) (packageUpdatesResult, error) {
 // parseAptSimulate parses upgrades in `apt-get -s` output. Upgrade lines look like
 // "Inst libc6 [2.35-0ubuntu3.4] (2.35-0ubuntu3.15 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [arm64])".
 // New dependencies have no "[old version]" and are skipped.
+// Packages listed in the "deferred due to phasing" section are kept back by a
+// phased rollout: they are marked Phased and, if apt nevertheless prints an
+// Inst line for them, stay the single entry so the count can exclude them.
+// With -V the section lists "name (current => available)" per line; without it,
+// only names.
 func parseAptSimulate(out string) (packages []system.PackageUpdate) {
+	var deferred []system.PackageUpdate
+	inDeferred := false
 	scanner := bufio.NewScanner(strings.NewReader(out))
 	for scanner.Scan() {
 		line := scanner.Text()
+		if inDeferred {
+			// the list is indented; any non-indented non-blank line ends the section
+			if !strings.HasPrefix(line, " ") {
+				inDeferred = false
+			} else {
+				deferred = append(deferred, parseAptDeferredLine(line)...)
+				continue
+			}
+		}
+		if strings.HasPrefix(line, "The following upgrades have been deferred due to phasing:") {
+			inDeferred = true
+			continue
+		}
 		fields := strings.Fields(line)
 		if len(fields) < 4 || fields[0] != "Inst" || !strings.HasPrefix(fields[2], "[") || !strings.HasPrefix(fields[3], "(") {
 			continue
@@ -348,7 +436,33 @@ func parseAptSimulate(out string) (packages []system.PackageUpdate) {
 		pkg.Security = start >= 0 && end > start && strings.Contains(line[start:end], "-security")
 		packages = append(packages, pkg)
 	}
+	// each deferred package is either merged into its own Inst line or appended
+	for _, d := range deferred {
+		if i := slices.IndexFunc(packages, func(pkg system.PackageUpdate) bool { return pkg.Name == d.Name }); i >= 0 {
+			packages[i].Phased = true
+			continue
+		}
+		packages = append(packages, d)
+	}
 	return packages
+}
+
+// parseAptDeferredLine parses one line of apt's phasing deferral list: either
+// "name (current => available)", as printed with -V, or a list of names.
+func parseAptDeferredLine(line string) []system.PackageUpdate {
+	trimmed := strings.TrimSpace(line)
+	if name, versions, ok := strings.Cut(trimmed, " ("); ok {
+		current, available, ok := strings.Cut(strings.TrimSuffix(versions, ")"), " => ")
+		if ok {
+			return []system.PackageUpdate{{Name: name, Current: current, Available: available, Phased: true}}
+		}
+	}
+	names := strings.Fields(trimmed)
+	pkgs := make([]system.PackageUpdate, 0, len(names))
+	for _, name := range names {
+		pkgs = append(pkgs, system.PackageUpdate{Name: name, Phased: true})
+	}
+	return pkgs
 }
 
 // parseDnfCheckUpdate parses "name.arch version repo" lines, stopping at the

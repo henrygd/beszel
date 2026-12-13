@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/system"
+	"github.com/henrygd/beszel/internal/hub/utils"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 const (
@@ -53,6 +55,10 @@ type containerAlertTarget struct {
 // fetchLogs is used when an alert actually fires so the notification can include
 // a log excerpt (prioritizing lines containing "error"/"fatal") for context.
 func (am *AlertManager) HandleContainerAlerts(systemRecord *core.Record, data *system.CombinedData, fetchLogs FetchContainerLogsFunc) error {
+	// CONTAINER_DETAILS=false disables container log access, so keep logs out of notifications too.
+	if enabled, _ := utils.GetEnv("CONTAINER_DETAILS"); enabled == "false" {
+		fetchLogs = nil
+	}
 	alerts := am.alertsCache.GetAlertsByName(systemRecord.Id, containerAlertName)
 	if len(alerts) == 0 {
 		return nil
@@ -232,7 +238,12 @@ func (am *AlertManager) sendContainerHealthAlert(unhealthy bool, systemName stri
 
 	message := body.String()
 	if len(message) > containerAlertMessageMaxChars {
-		message = message[:containerAlertMessageMaxChars] + "\n…(truncated)"
+		// back up to a rune boundary so the cut never splits a multi-byte character
+		cut := containerAlertMessageMaxChars
+		for i := 0; i < utf8.UTFMax-1 && !utf8.RuneStart(message[cut]); i++ {
+			cut--
+		}
+		message = message[:cut] + "\n…(truncated)"
 	}
 
 	claimed, err := am.claimPendingContainerAlert(alertData)
@@ -312,7 +323,12 @@ func buildContainerLogExcerpt(raw string) string {
 
 	excerpt := strings.TrimSpace(strings.Join(selected, "\n"))
 	if len(excerpt) > containerLogExcerptMaxChars {
-		excerpt = "…" + excerpt[len(excerpt)-containerLogExcerptMaxChars:]
+		// move forward to a rune boundary so the cut never splits a multi-byte character
+		start := len(excerpt) - containerLogExcerptMaxChars
+		for i := 0; i < utf8.UTFMax-1 && !utf8.RuneStart(excerpt[start]); i++ {
+			start++
+		}
+		excerpt = "…" + excerpt[start:]
 	}
 	return excerpt
 }

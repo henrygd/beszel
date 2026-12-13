@@ -954,8 +954,14 @@ cd "$TEMP_DIR" || exit 1
 curl -fsSL --connect-timeout 10 --max-time 60 "$GITHUB_URL/henrygd/beszel/releases/download/v${INSTALL_VERSION}/beszel_${INSTALL_VERSION}_checksums.txt" -o checksums.txt || fail "Could not download checksums. Try --mirror if GitHub is unreachable."
 CHECKSUM=$(awk -v name="$FILE_NAME" '$2 == name { print $1 }' checksums.txt)
 if [ -z "$CHECKSUM" ] || ! echo "$CHECKSUM" | grep -qE "^[a-fA-F0-9]{64}$"; then
-  echo "Failed to get checksum or invalid checksum format"
-  echo "Try again with --mirror (or --mirror <url>) if GitHub is not reachable."
+  # A checksums file that lists other agent builds means the download worked
+  if [ -z "$CHECKSUM" ] && grep -qE "^[a-fA-F0-9]{64}  beszel-agent_" checksums.txt; then
+    echo "No beszel-agent binary is published for ${OS}/${ARCH} (uname -m: $(uname -m)) in v${INSTALL_VERSION}."
+    echo "This architecture is not supported."
+  else
+    echo "Failed to get checksum or invalid checksum format"
+    echo "Try again with --mirror (or --mirror <url>) if GitHub is not reachable."
+  fi
   rm -rf "$TEMP_DIR"
   exit 1
 fi
@@ -1369,8 +1375,13 @@ ProtectHome=read-only
 ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectSystem=strict
+PrivateTmp=yes
 RemoveIPC=yes
 RestrictSUIDSGID=true
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+UMask=0077
 
 $(if [ -n "$NVIDIA_DEVICES" ]; then printf "%b" "# NVIDIA device permissions\n${NVIDIA_DEVICES}"; fi)
 
@@ -1394,6 +1405,13 @@ EOF
   if getent group systemd-journal >/dev/null 2>&1 && ! grep -q '^SupplementaryGroups=' /etc/systemd/system/beszel-agent.service; then
     echo "Granting the agent service read access to the systemd journal"
     sed -i '/^User=beszel$/a SupplementaryGroups=systemd-journal' /etc/systemd/system/beszel-agent.service
+  fi
+
+  # ProtectSystem=strict makes /var/tmp read-only, but dnf4 and zypper run as a non-root
+  # user keep temporary files in /var/tmp, so package update checks fail without this.
+  if grep -q '^ProtectSystem=strict$' /etc/systemd/system/beszel-agent.service && ! grep -q '^PrivateTmp=' /etc/systemd/system/beszel-agent.service; then
+    echo "Giving the agent service a private writable /tmp and /var/tmp"
+    sed -i '/^ProtectSystem=strict$/a PrivateTmp=yes' /etc/systemd/system/beszel-agent.service
   fi
 
   # Load and start the service

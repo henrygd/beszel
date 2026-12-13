@@ -92,10 +92,31 @@ export default memo(function CpuCoresSheet({
 			stackId: "a",
 		},
 		{
+			label: "IRQ",
+			dataKey: ({ stats }: SystemStatsRecord) => stats?.cpub?.[5],
+			color: "hsl(195, 70%, 50%)",
+			opacity: 0.35,
+			stackId: "a",
+		},
+		{
+			label: "SoftIRQ",
+			dataKey: ({ stats }: SystemStatsRecord) => stats?.cpub?.[6],
+			color: "hsl(50, 80%, 52%)",
+			opacity: 0.35,
+			stackId: "a",
+		},
+		{
+			label: "Nice",
+			dataKey: ({ stats }: SystemStatsRecord) => stats?.cpub?.[7],
+			color: "hsl(300, 60%, 55%)",
+			opacity: 0.35,
+			stackId: "a",
+		},
+		{
 			label: t`Other`,
 			dataKey: ({ stats }: SystemStatsRecord) => {
 				const total = stats?.cpub?.reduce((acc, curr) => acc + curr, 0) ?? 0
-				return total > 0 ? 100 - total : null
+				return total > 0 ? Math.max(0, 100 - total) : null
 			},
 			color: `hsl(80, 65%, 52%)`,
 			opacity: 0.35,
@@ -149,26 +170,24 @@ export default memo(function CpuCoresSheet({
 							empty={dataEmpty}
 							grid={grid}
 							title={t`CPU Cores`}
-							legend={numCores < 10}
+							legend={true}
 							description={t`Per-core average utilization`}
 							className="min-h-auto"
 						>
 							<AreaChartDefault
-								hideYAxis={true}
 								chartData={chartData}
 								maxToggled={maxValues}
-								legend={numCores < 10}
+								legend={true}
 								dataPoints={Array.from({ length: numCores }).map((_, i) => ({
 									label: `CPU ${i}`,
-									dataKey: ({ stats }: SystemStatsRecord) => stats?.cpus?.[i] ?? 1 / (stats?.cpus?.length ?? 1),
+									dataKey: ({ stats }: SystemStatsRecord) => stats?.cpus?.[i],
 									color: `hsl(${226 + (((i * 360) / Math.max(1, numCores)) % 360)}, var(--chart-saturation), var(--chart-lightness))`,
-									opacity: 0.35,
-									stackId: "a",
+									opacity: 0.1,
 								}))}
-								tickFormatter={(val) => `${val}%`}
+								domain={[0, highestCpuCorePct]}
+								tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 								contentFormatter={({ value }) => `${value}%`}
-								reverseStackOrder={true}
-								itemSorter={() => 1}
+								itemSorter={(a, b) => b.value - a.value}
 							/>
 						</ChartCard>
 					)}
