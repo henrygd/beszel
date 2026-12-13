@@ -3,7 +3,7 @@ import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import { BoxesIcon, ContainerIcon, XIcon } from "lucide-react"
 import React, { type JSX, memo, useCallback, useEffect, useId, useMemo, useState } from "react"
-import { MultiSelect } from "@/components/ui/multi-select"
+import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select"
 import {
 	$containerSelection,
 	$containerStackFilter,
@@ -103,6 +103,30 @@ export function ContainerSelect({ names, className }: { names: string[]; classNa
 	)
 }
 
+/** Docker stack multiselect shared by all container charts */
+function StackSelect({ options }: { options: MultiSelectOption[] }) {
+	const stackFilter = useStore($containerStackFilter)
+	const { t } = useLingui()
+	const id = useId()
+
+	return (
+		<MultiSelect
+			id={id}
+			options={options}
+			selectedIds={stackFilter}
+			onChange={(ids) => $containerStackFilter.set(ids)}
+			className="sm:w-44"
+			contentClassName="min-w-64"
+			align="end"
+			icon={BoxesIcon}
+			selectedLabel={(count) => t`${count} of ${options.length}`}
+			placeholder={t({ message: "All stacks", context: "Docker stack" })}
+			searchPlaceholder={t({ message: "Search stacks", context: "Docker stack" })}
+			emptyText={<Trans context="Docker stack">No stacks found.</Trans>}
+		/>
+	)
+}
+
 /**
  * Container select for container charts, with a stack select when the chart has containers in stacks.
  * Only stacks with a series in the chart are offered, so removed containers don't add empty stacks.
@@ -147,17 +171,7 @@ export function ContainerFilterBar({
 
 	return (
 		<div className="flex flex-col sm:flex-row gap-2">
-			<MultiSelect
-				id="container-chart-stacks"
-				className="sm:w-44"
-				options={options}
-				selectedIds={stackFilter}
-				onChange={(ids) => $containerStackFilter.set(ids)}
-				icon={BoxesIcon}
-				placeholder={t({ message: "All stacks", context: "Docker stack" })}
-				searchPlaceholder={t({ message: "Search stacks", context: "Docker stack" })}
-				emptyText={<Trans context="Docker stack">No stacks found.</Trans>}
-			/>
+			<StackSelect options={options} />
 			<ContainerSelect names={names} />
 		</div>
 	)
