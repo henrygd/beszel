@@ -27,6 +27,66 @@ func processFixture(t testing.TB, n int) {
 	}
 }
 
+func TestLinuxHostPidNamespace(t *testing.T) {
+	tests := []struct {
+		name string
+		comm string // empty: no PID 2
+		want bool
+	}{
+		{"host namespace", "kthreadd\n", true},
+		{"container namespace without PID 2", "", false},
+		{"container namespace with another PID 2", "sh\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tt.comm != "" {
+				require.NoError(t, os.Mkdir(filepath.Join(root, "2"), 0755))
+				require.NoError(t, os.WriteFile(filepath.Join(root, "2", "comm"), []byte(tt.comm), 0644))
+			}
+			require.Equal(t, tt.want, linuxHostPidNamespace(root))
+		})
+	}
+}
+
+func TestProcessCountsSupportedUsesHostProc(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "2"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "2", "comm"), []byte("kthreadd\n"), 0644))
+	t.Setenv("HOST_PROC", root)
+	require.True(t, processCountsSupported())
+}
+
+func TestLxcContainer(t *testing.T) {
+	tests := []struct {
+		name             string
+		systemdContainer string // empty: file absent
+		initEnviron      string // empty: file absent
+		want             bool
+	}{
+		{"systemd reports lxc", "lxc\n", "", true},
+		{"systemd reports lxc-libvirt", "lxc-libvirt\n", "", true},
+		{"systemd reports docker", "docker\n", "container=lxc\x00", false},
+		{"init environ has container=lxc", "", "PATH=/bin\x00container=lxc\x00", true},
+		{"init environ has other container", "", "container=podman\x00", false},
+		{"no signals", "", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			containerPath := filepath.Join(dir, "container")
+			environPath := filepath.Join(dir, "environ")
+			if tt.systemdContainer != "" {
+				require.NoError(t, os.WriteFile(containerPath, []byte(tt.systemdContainer), 0644))
+			}
+			if tt.initEnviron != "" {
+				require.NoError(t, os.WriteFile(environPath, []byte(tt.initEnviron), 0644))
+			}
+			require.Equal(t, tt.want, lxcContainer(containerPath, environPath))
+		})
+	}
+}
+
 func TestGetProcessCounts(t *testing.T) {
 	processFixture(t, 7)
 	counts, err := getProcessCounts()
