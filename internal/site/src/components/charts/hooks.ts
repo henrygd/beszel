@@ -167,14 +167,15 @@ export function useContainerDataPoints(
 		// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
 		const points: DataPoint<Record<string, any>>[] = []
 		for (const key of Object.keys(chartConfig)) {
-			// unselected containers are removed entirely so the y axis rescales to the selection
-			if (selected.size > 0 && !selected.has(key)) {
+			// containers outside the selection or selected stacks are removed entirely so the y axis rescales
+			if (
+				(selected.size > 0 && !selected.has(key)) ||
+				(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
+			) {
 				filtered.add(key)
 				continue
 			}
-			const isFiltered =
-				(filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))) ||
-				(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
+			const isFiltered = filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))
 			if (isFiltered) filtered.add(key)
 			points.push({
 				label: key,
