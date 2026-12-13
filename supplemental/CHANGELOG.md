@@ -52,7 +52,7 @@
 
 - Fix GPU package power not being included when averaging records (#2924)
 
-- Fix alert history CSV exports for fields containing commas, quotes, or line breaks
+- Fix alert history CSV exports for fields containing commas, quotes, or line breaks (#3046)
 
 - Fix stale system details and empty service snapshots not being cleared (#2922)
 
