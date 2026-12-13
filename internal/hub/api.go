@@ -442,10 +442,21 @@ func (h *Hub) containerRequestHandler(e *core.RequestEvent, fetchFunc func(*syst
 	if systemID == "" || containerID == "" || !containerIDPattern.MatchString(containerID) {
 		return e.BadRequestError("Invalid system or container parameter", nil)
 	}
+	// Records store the agent's lowercase 12-character short ID, so match full IDs to it.
+	containerID = strings.ToLower(containerID[:12])
 
 	system, err := h.sm.GetSystem(systemID)
 	if err != nil || !system.HasUser(e.App, e.Auth) {
 		return e.NotFoundError("", nil)
+	}
+	// Only serve containers this system has reported, so access to one system
+	// can't be used to read containers that belong to another.
+	_, err = e.App.FindFirstRecordByFilter("containers", "system = {:system} && containerId = {:container}", dbx.Params{
+		"system":    systemID,
+		"container": containerID,
+	})
+	if err != nil {
+		return e.NotFoundError("", err)
 	}
 
 	data, err := fetchFunc(system, containerID)

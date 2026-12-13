@@ -426,6 +426,8 @@ export interface QuietHoursRecord extends RecordModel {
 
 export interface ContainerRecord extends RecordModel {
 	id: string
+	/** Docker container ID. `id` is the record ID, scoped to the system. */
+	containerId: string
 	system: string
 	name: string
 	image: string

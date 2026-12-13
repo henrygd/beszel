@@ -66,7 +66,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			return pb
 				.collection<ContainerRecord>("containers")
 				.getList(0, 2000, {
-					fields: "id,name,image,updatable,ports,cpu,memory,net,health,status,system,updated",
+					fields: "id,containerId,name,image,updatable,ports,cpu,memory,net,health,status,system,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 					requestKey: `containers-${systemId ?? "all"}`,
 				})
@@ -91,7 +91,8 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 							}
 						}
 						for (const item of curItems ?? []) {
-							if (!containerIds.has(item.id) && lastUpdated - item.updated < 70_000) {
+							// Rows loaded before the hub upgrade have no containerId and an outdated record ID.
+							if (item.containerId && !containerIds.has(item.id) && lastUpdated - item.updated < 70_000) {
 								newItems.push(item)
 							}
 						}
@@ -158,7 +159,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			return matchesTableFilter(
 				filterValue,
 				$allSystemsById.get()[container.system]?.name,
-				container.id,
+				container.containerId,
 				container.name,
 				ContainerHealthLabels[container.health as ContainerHealth],
 				container.status,
@@ -256,7 +257,7 @@ async function getLogsHtml(container: ContainerRecord): Promise<string> {
 			import("@/lib/shiki"),
 			pb.send<{ logs: string }>("/api/beszel/containers/logs", {
 				system: container.system,
-				container: container.id,
+				container: container.containerId,
 			}),
 		])
 		return logsHtml.logs
@@ -278,7 +279,7 @@ async function getInfoHtml(container: ContainerRecord): Promise<string> {
 			import("@/lib/shiki"),
 			pb.send<{ info: string }>("/api/beszel/containers/info", {
 				system: container.system,
-				container: container.id,
+				container: container.containerId,
 			}),
 		])
 		try {
@@ -379,7 +380,7 @@ function ContainerSheet({
 							<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
 							{container.image}
 							<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
-							{container.id}
+							{container.containerId}
 							{/* {container.ports && (
 								<>
 									<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
