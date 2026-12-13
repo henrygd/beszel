@@ -54,7 +54,10 @@ type NormalizedMonitorValues = Omit<MonitorValues, "system" | "interval"> & {
 	interval: number
 }
 
-type BulkMonitorLineSource = Pick<NetworkMonitorRecord, "target" | "protocol" | "port" | "interval" | "server" | "name"> &
+type BulkMonitorLineSource = Pick<
+	NetworkMonitorRecord,
+	"target" | "protocol" | "port" | "interval" | "server" | "name"
+> &
 	Partial<Pick<NetworkMonitorRecord, "ipVersion">>
 
 const defaultInterval = 30
@@ -1027,11 +1030,7 @@ function MonitorDialogContent({
 						<Label>
 							<Trans>DNS Server</Trans>
 						</Label>
-						<Input
-							value={server}
-							onChange={(e) => setServer(e.target.value)}
-							placeholder="1.1.1.1"
-						/>
+						<Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="1.1.1.1" />
 						<p className="text-xs text-muted-foreground">
 							<Trans>Optional. Defaults to the agent's system resolver.</Trans>
 						</p>
@@ -1127,11 +1126,7 @@ function MonitorDialogContent({
 							loading || dnsTargetIsIp || (!systemId && (isEditing ? !selectedSystemId : !selectedSystemIds.size))
 						}
 					>
-						{isEditing ? (
-							<Trans>Save {{ foo: t`Monitor` }}</Trans>
-						) : (
-							<Trans>Add {{ foo: t`Monitor` }}</Trans>
-						)}
+						{isEditing ? <Trans>Save {{ foo: t`Monitor` }}</Trans> : <Trans>Add {{ foo: t`Monitor` }}</Trans>}
 					</Button>
 				</DialogFooter>
 			</form>
