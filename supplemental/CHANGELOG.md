@@ -10,6 +10,8 @@
 
 - Show update counts for offline and paused systems (#2601)
 
+- Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
+
 - Fix non-admin users being able to create systems shared with other users (#2938)
 
 - Fix container health alerts including container logs when `CONTAINER_DETAILS=false` (#3027)
