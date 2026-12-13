@@ -492,6 +492,9 @@ export interface UserSettings {
 	packageUpdateSortMode?: Array<{ id: string; desc: boolean }>
 	alertsHistoryCols?: Record<string, boolean>
 	alertsHistorySortMode?: Array<{ id: string; desc: boolean }>
+	pveCols?: Record<string, boolean>
+	pveSortMode?: Array<{ id: string; desc: boolean }>
+	pveSortModeSystem?: Array<{ id: string; desc: boolean }>
 	grid?: boolean
 	displayMode?: "default" | "tabs"
 }

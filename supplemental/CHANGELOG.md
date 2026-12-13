@@ -40,6 +40,8 @@
 
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 
+- Add sort and column settings to the Proxmox guests table, saved to user settings like other tables
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)
