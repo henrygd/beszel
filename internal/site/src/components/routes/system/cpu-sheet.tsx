@@ -170,14 +170,14 @@ export default memo(function CpuCoresSheet({
 							empty={dataEmpty}
 							grid={grid}
 							title={t`CPU Cores`}
-							legend={numCores < 10}
+							legend={true}
 							description={t`Per-core average utilization`}
 							className="min-h-auto"
 						>
 							<AreaChartDefault
 								chartData={chartData}
 								maxToggled={maxValues}
-								legend={numCores < 10}
+								legend={true}
 								dataPoints={Array.from({ length: numCores }).map((_, i) => ({
 									label: `CPU ${i}`,
 									dataKey: ({ stats }: SystemStatsRecord) => stats?.cpus?.[i],
