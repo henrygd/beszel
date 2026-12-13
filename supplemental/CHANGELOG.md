@@ -102,7 +102,7 @@
 
 - Fix the login form not showing when initial requests stall or auth methods fail (#2915, #2885)
 
-- Fix editing one-time quiet hours whose start date is in the past
+- Fix editing one-time quiet hours whose start date is in the past (#3045)
 
 - Fix password managers autofilling a hidden field on the login form (#2913)
 
