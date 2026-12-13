@@ -2,24 +2,20 @@ package agent
 
 import (
 	"cmp"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/shirou/gopsutil/v4/process"
 )
 
 const processCountsCacheDuration = 5 * time.Second
 
 // maxProcessesForStateCounts bounds how many processes we'll scan for state counts.
-// Getting a process's state requires reading /proc (or equivalent) per PID, so on
-// systems with very large process counts this scan gets expensive. Above this
-// limit we skip it entirely rather than pay that cost every cache interval.
-const maxProcessesForStateCounts = 2000
+// Getting a process's state means one read per PID, so above this limit we skip the
+// scan entirely rather than pay that cost every cache interval.
+const maxProcessesForStateCounts = 5000
 
 // processCountsCache is shared across stats intervals and protected by Agent.Mutex.
 // Cache failures too, so frequent live requests cannot repeatedly trigger a failed scan.
@@ -30,19 +26,24 @@ type processCountsCache struct {
 	disabled bool // set when counts wouldn't describe the monitored system
 }
 
-// processCountsSupported reports whether process counts describe the monitored system.
-// On Linux, PID 2 is kthreadd in the host PID namespace, and kernel threads are never
+// processCountsSupported reports whether process counts describe the monitored system
+// and are cheap to collect. Linux, macOS and FreeBSD qualify; gopsutil can't read process
+// state on Windows. On Linux, PID 2 is kthreadd in the host PID namespace, and kernel threads are never
 // visible from a container's own namespace. Counts are enabled on hosts and in containers
 // sharing the host namespace (Docker `pid: host`, Kubernetes `hostPID`). They stay on in
 // LXC system containers, where the agent reports the container itself as the system, and
 // are disabled in other containers (Docker, Podman, Kubernetes pods), which only see
 // their own processes.
 func processCountsSupported() bool {
-	if runtime.GOOS != "linux" {
+	switch runtime.GOOS {
+	case "linux":
+		return linuxHostPidNamespace(cmp.Or(os.Getenv("HOST_PROC"), "/proc")) ||
+			lxcContainer("/run/systemd/container", "/proc/1/environ")
+	case "darwin", "freebsd":
 		return true
+	default:
+		return false
 	}
-	return linuxHostPidNamespace(cmp.Or(os.Getenv("HOST_PROC"), "/proc")) ||
-		lxcContainer("/run/systemd/container", "/proc/1/environ")
 }
 
 // lxcContainer reports whether the agent runs in an LXC system container (Proxmox, LXD,
@@ -67,39 +68,4 @@ func (c *processCountsCache) get(now time.Time, collect func() ([6]uint32, error
 		c.updated = now
 	}
 	return c.counts, c.err
-}
-
-// getProcessCounts returns process state counts as [running, sleeping, idle, stopped, zombie, blocked].
-func getProcessCounts() ([6]uint32, error) {
-	var counts [6]uint32
-	pids, err := process.Pids()
-	if err != nil {
-		return counts, err
-	}
-	if len(pids) > maxProcessesForStateCounts {
-		return counts, fmt.Errorf("process count %d exceeds limit %d, skipping process state scan", len(pids), maxProcessesForStateCounts)
-	}
-	// Construct by PID to avoid NewProcess reading creation times we never use.
-	for _, pid := range pids {
-		p := process.Process{Pid: pid}
-		statuses, err := p.Status()
-		if err != nil || len(statuses) == 0 {
-			continue
-		}
-		switch statuses[0] {
-		case process.Running:
-			counts[0]++
-		case process.Sleep:
-			counts[1]++
-		case process.Idle:
-			counts[2]++
-		case process.Stop:
-			counts[3]++
-		case process.Zombie:
-			counts[4]++
-		case process.Blocked:
-			counts[5]++
-		}
-	}
-	return counts, nil
 }

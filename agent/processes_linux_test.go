@@ -17,12 +17,46 @@ func processFixture(t testing.TB, n int) {
 	t.Setenv("HOST_PROC", root)
 	// Include an unreadable process: it does not contribute to a tracked state.
 	states := []string{"R", "S", "I", "T", "Z", "D", ""}
+	// A name containing ") Z (" checks the state is read after the last ')'.
+	names := []string{"fixture", "a) Z (b"}
 	for i := range n {
 		dir := filepath.Join(root, fmt.Sprint(i+1))
 		require.NoError(t, os.Mkdir(dir, 0755))
 		state := states[i%len(states)]
 		if state != "" {
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "status"), []byte("Name:\tfixture\nState:\t"+state+"\n"), 0644))
+			stat := fmt.Sprintf("%d (%s) %s 1 1 1 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 2 0\n", i+1, names[i%len(names)], state)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0644))
+		}
+	}
+	// Non-PID entries in /proc are ignored.
+	require.NoError(t, os.Mkdir(filepath.Join(root, "self"), 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "stat"), []byte("cpu 1 2 3\n"), 0644))
+}
+
+func TestProcStateIndex(t *testing.T) {
+	tests := []struct {
+		stat  string
+		index int
+		ok    bool
+	}{
+		{"1 (systemd) S 0 1", 1, true},
+		{"2 (kthreadd) S 0 0", 1, true},
+		{"3 (worker) R 2 0", 0, true},
+		{"4 (kworker/0:0H) I 2 0", 2, true},
+		{"5 (stopped) T 1 5", 3, true},
+		{"6 (traced) t 1 6", 3, true},
+		{"7 (defunct) Z 1 7", 4, true},
+		{"8 (io) D 1 8", 5, true},
+		{"9 (a) Z (b) R 1 9", 0, true},
+		{"10 (dead) X 1 10", 0, false},
+		{"11 (truncated)", 0, false},
+		{"", 0, false},
+	}
+	for _, tt := range tests {
+		index, ok := procStateIndex([]byte(tt.stat))
+		require.Equal(t, tt.ok, ok, tt.stat)
+		if tt.ok {
+			require.Equal(t, tt.index, index, tt.stat)
 		}
 	}
 }
@@ -116,7 +150,7 @@ func TestGetProcessCountsAtLimit(t *testing.T) {
 
 // Synthetic proc trees measure scan scaling; real-host cost is measured separately.
 func BenchmarkProcessCountsScaling(b *testing.B) {
-	for _, n := range []int{100, 1000} {
+	for _, n := range []int{100, 1000, 2000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			processFixture(b, n)
 			b.ReportAllocs()
