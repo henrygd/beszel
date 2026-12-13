@@ -1,4 +1,4 @@
-## X.Y.Z
+## Unreleased
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
@@ -51,6 +51,8 @@
 - Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
 
 - Fix GPU package power not being included when averaging records (#2924)
+
+- Fix alert history CSV exports for fields containing commas, quotes, or line breaks
 
 - Fix stale system details and empty service snapshots not being cleared (#2922)
 
