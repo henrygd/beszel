@@ -1,4 +1,4 @@
-## X.Y.Z
+## Unreleased
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
@@ -57,6 +57,8 @@
 - Fix the network monitors section showing for systems without monitors (#2607)
 
 - Fix isolated data points not showing in area charts (#3021)
+
+- Fix chart data exceeding its point limit after appending records or gap markers
 
 - Fix layout shift when the GPU and Containers tabs load (#2942)
 
