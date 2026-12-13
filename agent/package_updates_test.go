@@ -342,7 +342,7 @@ func TestCheckDnf(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fakeCommands(t, map[string]string{
-				"dnf": `case "$*" in *--security*) cat "` + testDataPath(t, tt.security) + `" ;; *) cat "` + testDataPath(t, tt.updates) + `" ;; esac
+				"dnf": `case "$*" in *check-update*--security*) cat "` + testDataPath(t, tt.security) + `" ;; *) cat "` + testDataPath(t, tt.updates) + `" ;; esac
 exit 100`,
 				"rpm": `cat "` + testDataPath(t, tt.installed) + `"
 exit 1`,
@@ -361,7 +361,7 @@ exit 1`,
 
 	t.Run("security query fails", func(t *testing.T) {
 		fakeCommands(t, map[string]string{
-			"dnf": `case "$*" in *--security*) exit 1 ;; esac
+			"dnf": `case "$*" in *check-update*--security*) exit 1 ;; esac
 echo "bash.x86_64 5.1.8-9.el9 baseos"
 exit 100`,
 			"rpm": `echo "bash.x86_64 5.1.8-6.el9_1"`,
@@ -403,7 +403,7 @@ exit 1`,
 		staleFile := filepath.Join(t.TempDir(), "stale")
 		// fake dnf5 copies the system cache only when its own copy is missing
 		fakeCommands(t, map[string]string{
-			"dnf": `case "$*" in *--security*) exit 0 ;; esac
+			"dnf": `case "$*" in *check-update*--security*) exit 0 ;; esac
 if [ -e "` + repomd + `" ]; then echo stale >> "` + staleFile + `"; fi
 mkdir -p "$(dirname "` + repomd + `")" && touch "` + repomd + `"`,
 		})
@@ -416,12 +416,12 @@ mkdir -p "$(dirname "` + repomd + `")" && touch "` + repomd + `"`,
 		assert.NoFileExists(t, staleFile)
 	})
 
-	// An unreadable repo fails the first check. The retry skips it and still
-	// reports updates from the repos the agent can read (#2928).
+	// An unreadable repo is skipped on the first check, which still lists updates
+	// from the repos the agent can read (#2928).
 	t.Run("unreadable repo is skipped", func(t *testing.T) {
 		fakeCommands(t, map[string]string{
 			"dnf": `case "$*" in
-*--security*) exit 1 ;;
+*check-update*--security*) exit 1 ;;
 *skip_if_unavailable*) echo "bash.x86_64 5.1.8-9.el9 baseos"; exit 100 ;;
 *) echo "Error: Cannot read file" >&2; exit 1 ;;
 esac`,

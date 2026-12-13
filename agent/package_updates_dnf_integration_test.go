@@ -1,4 +1,4 @@
-//go:build linux
+//go:build testing && linux
 
 package agent
 
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,15 +25,20 @@ func TestDnfIntegrationSkipsUnreadableRepo(t *testing.T) {
 		t.Fatal("dnf is not installed")
 	}
 
+	dataDir := t.TempDir()
 	probe := exec.Command("dnf", "-q", "-C", "check-update")
-	probe.Env = append(os.Environ(), "LC_ALL=C")
+	probe.Env = append(os.Environ(),
+		"LC_ALL=C",
+		"XDG_STATE_HOME="+filepath.Join(dataDir, "state"),
+		"XDG_CACHE_HOME="+filepath.Join(dataDir, "cache"),
+	)
 	err := probe.Run()
 	var exitErr *exec.ExitError
 	if err == nil || (errors.As(err, &exitErr) && exitErr.ExitCode() == 100) {
 		t.Fatal("plain dnf check-update did not fail; this fixture does not hide a repo")
 	}
 
-	result, err := newDnfCheck(t.TempDir())(context.Background())
+	result, err := newDnfCheck(dataDir)(context.Background())
 	require.NoError(t, err)
 	t.Logf("counts=%v packages=%d", result.counts, len(result.packages))
 }
