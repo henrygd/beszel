@@ -479,6 +479,8 @@ export interface UserSettings {
 	containerSortModeSystem?: Array<{ id: string; desc: boolean }>
 	/** whether the containers table is grouped by stack */
 	containerGroupByStack?: boolean
+	/** whether the all-systems network monitors table is grouped by name */
+	monitorGroupByName?: boolean
 	systemdCols?: Record<string, boolean>
 	systemdSortMode?: Array<{ id: string; desc: boolean }>
 	smartCols?: Record<string, boolean>
@@ -770,6 +772,8 @@ export interface UpdateInfo {
 export interface NetworkMonitorRecord {
 	id: string
 	system: string
+	/** Optional display name; the target is shown when empty. */
+	name: string
 	target: string
 	protocol: "icmp" | "tcp" | "http" | "dns"
 	port: number
