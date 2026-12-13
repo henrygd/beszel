@@ -142,21 +142,31 @@ func detectICMPMode(family *icmpFamily, listen func(network, listenAddr string) 
 		label = "IPv6"
 	}
 
-	conn, err := listen(family.rawNetwork, family.listenAddr)
-	slog.Debug("ICMP raw socket test", "family", label, "err", err)
-	if err == nil {
+	conn, rawErr := listen(family.rawNetwork, family.listenAddr)
+	slog.Debug("ICMP raw socket test", "family", label, "err", rawErr)
+	if rawErr == nil {
 		conn.Close()
 		return icmpRaw
 	}
 
-	conn, err = listen(family.dgramNetwork, family.listenAddr)
-	slog.Debug("ICMP datagram socket test", "family", label, "err", err)
-	if err == nil {
+	conn, dgramErr := listen(family.dgramNetwork, family.listenAddr)
+	slog.Debug("ICMP datagram socket test", "family", label, "err", dgramErr)
+	if dgramErr == nil {
 		conn.Close()
 		return icmpDatagram
 	}
 
+	if icmpSocketsDenied(rawErr, dgramErr) {
+		slog.Warn("ICMP sockets not permitted, using ping command", "family", label, "gid", os.Getgid(),
+			"help", "https://beszel.dev/guide/network-monitors#icmp")
+	}
 	return icmpExecFallback
+}
+
+// icmpSocketsDenied reports whether both ICMP sockets were refused for lack of
+// privileges (EPERM/EACCES), as opposed to being unsupported by the system.
+func icmpSocketsDenied(rawErr, dgramErr error) bool {
+	return errors.Is(rawErr, os.ErrPermission) && errors.Is(dgramErr, os.ErrPermission)
 }
 
 // monitorICMPNative sends an ICMP echo request using Go's x/net/icmp package.
@@ -232,8 +242,10 @@ func monitorICMPPacket(ctx context.Context, conn net.PacketConn, family *icmpFam
 			continue
 		}
 
+		// Some devices pad small replies to the Ethernet minimum frame size and
+		// count the padding as ICMP data, so only the sent token must match.
 		body, ok := reply.Body.(*icmp.Echo)
-		if ok && body.ID == echo.ID && body.Seq == echo.Seq && bytes.Equal(body.Data, echo.Data) {
+		if ok && body.ID == echo.ID && body.Seq == echo.Seq && bytes.HasPrefix(body.Data, echo.Data) {
 			return received.Sub(start).Microseconds(), nil
 		}
 		// Keep waiting for our reply without extending the original deadline.
@@ -291,6 +303,12 @@ func monitorICMPExec(ctx context.Context, target string, isIPv6 bool) (int64, er
 		return -1, ctx.Err()
 	}
 	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			if msg, _, _ := strings.Cut(strings.TrimSpace(string(exitErr.Stderr)), "\n"); msg != "" {
+				return -1, fmt.Errorf("%s failed: %w: %s", name, err, msg)
+			}
+		}
 		return -1, fmt.Errorf("%s failed: %w", name, err)
 	}
 	return parsePingResponse(output)
