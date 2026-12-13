@@ -198,10 +198,12 @@ function getColumns(securityKnown: boolean): ColumnDef<PackageUpdateRow>[] {
 export default function PackageUpdatesTable({
 	systemId,
 	counts,
+	rebootRequired,
 	isOnline,
 }: {
 	systemId: string
 	counts: string
+	rebootRequired: boolean
 	isOnline: boolean
 }) {
 	// The last result stays on screen while new counts are fetched, so the card does
@@ -310,6 +312,12 @@ export default function PackageUpdatesTable({
 									<Trans>Security: {securityCount}</Trans>
 								</>
 							)}
+							{rebootRequired && (
+								<>
+									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
+									<Trans>Reboot required</Trans>
+								</>
+							)}
 							{isOnline && !!data?.checkedAt && (
 								<>
 									<Separator orientation="vertical" className="h-4 mx-2 bg-primary/40" />
@@ -378,6 +386,8 @@ export default function PackageUpdatesTable({
 										error
 									) : rows.length ? (
 										<Trans>No results.</Trans>
+									) : rebootRequired ? (
+										<Trans>Up to date. Reboot to finish applying the installed updates.</Trans>
 									) : (
 										<Trans>Up to date</Trans>
 									)}

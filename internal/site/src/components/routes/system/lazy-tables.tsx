@@ -64,16 +64,20 @@ const PackageUpdatesTable = lazy(() => import("./package-updates-table"))
 export function LazyPackageUpdatesTable({
 	systemId,
 	counts,
+	rebootRequired,
 	isOnline,
 }: {
 	systemId: string
 	counts: string
+	rebootRequired: boolean
 	isOnline: boolean
 }) {
 	const { isIntersecting, ref } = useIntersectionObserver({ rootMargin: "90px" })
 	return (
 		<div ref={ref} className={cn(isIntersecting && "contents")}>
-			{isIntersecting && <PackageUpdatesTable systemId={systemId} counts={counts} isOnline={isOnline} />}
+			{isIntersecting && (
+				<PackageUpdatesTable systemId={systemId} counts={counts} rebootRequired={rebootRequired} isOnline={isOnline} />
+			)}
 		</div>
 	)
 }
