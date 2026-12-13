@@ -49,6 +49,7 @@ export default function LineChartDefault({
 	reverseStackOrder = false,
 	hideYAxis = false,
 	filter,
+	hiddenKeys,
 	truncate = false,
 	chartProps,
 	connectNulls,
@@ -76,6 +77,8 @@ export default function LineChartDefault({
 	reverseStackOrder?: boolean
 	hideYAxis?: boolean
 	filter?: string
+	/** Series names to leave out of the tooltip and legend, used instead of `filter` when given */
+	hiddenKeys?: Set<string>
 	truncate?: boolean
 	chartProps?: Omit<React.ComponentProps<typeof LineChart>, "data" | "margin">
 	connectNulls?: boolean
@@ -204,14 +207,15 @@ export default function LineChartDefault({
 								contentFormatter={contentFormatter}
 								showTotal={showTotal}
 								filter={filter}
+								hiddenKeys={hiddenKeys}
 								truncate={truncate}
 							/>
 						}
 					/>
 					{Lines}
-					{legend && <ChartLegend content={<ChartLegendContent />} />}
+					{legend && <ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />}
 				</LineChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, hasRightAxis, filter, Lines, XAxis])
+	}, [displayData, yAxisWidth, hasRightAxis, filter, hiddenKeys, Lines, XAxis])
 }
