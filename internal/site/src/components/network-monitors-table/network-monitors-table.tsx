@@ -8,9 +8,12 @@ import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import {
 	type ColumnFiltersState,
+	type ExpandedState,
 	flexRender,
 	getCoreRowModel,
+	getExpandedRowModel,
 	getFilteredRowModel,
+	getGroupedRowModel,
 	getPaginationRowModel,
 	getSortedRowModel,
 	type Row,
@@ -34,13 +37,19 @@ import { getMonitorColumns } from "@/components/network-monitors-table/network-m
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
 import { SelectionToolbar, selectionDeleteClassName } from "@/components/ui/data-table-selection"
-import { TableFilterInput, TableSettingsMenu, useTableSettings } from "@/components/ui/data-table-settings"
+import {
+	TableFilterInput,
+	TableSettingsMenu,
+	TableSettingsSection,
+	useTableSettings,
+} from "@/components/ui/data-table-settings"
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
+import { GroupRow, isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/use-toast"
-import { isReadOnlyUser } from "@/lib/api"
-import { pb } from "@/lib/api"
+import { isReadOnlyUser, pb, queueUserSettings } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
-import { $allSystemsById, $direction, getUserChartTime } from "@/lib/stores"
+import { $allSystemsById, $direction, $userSettings, getUserChartTime } from "@/lib/stores"
 import { cn, formatShortDate, matchesTableFilter, parseSemVer } from "@/lib/utils"
 import type { ChartOptions, MonitorCertInfo, NetworkMonitorRecord } from "@/types"
 import { AddMonitorDialog, EditMonitorDialog, MonitorMultiSelect, SystemMultiSelect } from "./monitor-dialog"
@@ -49,6 +58,7 @@ import {
 	CrosshairIcon,
 	EthernetPortIcon,
 	GlobeIcon,
+	GroupIcon,
 	LandmarkIcon,
 	Layers2Icon,
 	LoaderCircleIcon,
@@ -255,6 +265,17 @@ export default function NetworkMonitorsTableNew({
 		return columns
 	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, systemId])
 
+	// Names are unique per system, so grouping by name only applies to the all-systems table.
+	const canGroupByName = !systemId && monitors.some((monitor) => monitor.name)
+	const { monitorGroupByName } = useStore($userSettings, { keys: ["monitorGroupByName"] })
+	const groupByName = canGroupByName && !!monitorGroupByName
+	const [expanded, setExpanded] = useState<ExpandedState>({})
+	const setGroupByName = (value: boolean) => {
+		$userSettings.setKey("monitorGroupByName", value)
+		queueUserSettings({ monitorGroupByName: value })
+		resetPageIndex()
+	}
+
 	const table = useReactTable({
 		data: monitors,
 		columns,
@@ -263,6 +284,13 @@ export default function NetworkMonitorsTableNew({
 		getSortedRowModel: getSortedRowModel(),
 		getFilteredRowModel: getFilteredRowModel(),
 		getPaginationRowModel: getPaginationRowModel(),
+		getGroupedRowModel: getGroupedRowModel(),
+		getExpandedRowModel: getExpandedRowModel(),
+		// keep groups open across data refreshes
+		autoResetExpanded: false,
+		// the name is shown on the group row instead
+		groupedColumnMode: "remove",
+		onExpandedChange: setExpanded,
 		autoResetPageIndex: false,
 		onPaginationChange,
 		onSortingChange: tableSettings.onSortingChange,
@@ -273,6 +301,9 @@ export default function NetworkMonitorsTableNew({
 			sortUndefined: "last",
 			size: 900,
 			minSize: 0,
+			// no default aggregation (shown as raw text), so group rows only fill columns that define one
+			aggregatedCell: undefined,
+			aggregationFn: undefined,
 		},
 		state: {
 			sorting: tableSettings.sorting,
@@ -280,6 +311,8 @@ export default function NetworkMonitorsTableNew({
 			columnVisibility: tableSettings.columnVisibility,
 			rowSelection,
 			globalFilter,
+			grouping: groupByName ? ["name"] : [],
+			expanded,
 			pagination,
 		},
 		onGlobalFilterChange: (value) => {
@@ -334,7 +367,19 @@ export default function NetworkMonitorsTableNew({
 								className="md-lg:flex-none md-lg:w-64"
 							/>
 						)}
-						<TableSettingsMenu table={table} />
+						<TableSettingsMenu table={table}>
+							{canGroupByName ? (
+								<TableSettingsSection Icon={GroupIcon} title={<Trans>Group By</Trans>}>
+									<DropdownMenuCheckboxItem
+										onSelect={(e) => e.preventDefault()}
+										checked={groupByName}
+										onCheckedChange={(value) => setGroupByName(!!value)}
+									>
+										<Trans>Name</Trans>
+									</DropdownMenuCheckboxItem>
+								</TableSettingsSection>
+							) : null}
+						</TableSettingsMenu>
 						{canManageMonitors ? <AddMonitorDialog systemId={systemId} monitors={monitors} /> : null}
 						{canManageMonitors ? (
 							<EditMonitorDialog
@@ -432,8 +477,9 @@ const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 				<NetworkMonitorTableHead table={table} />
 				<TableBody>
 					{rows.length ? (
-						rows.map((row) => {
-							return (
+						mapGroupedRows(
+							rows,
+							(row) => (
 								<NetworkMonitorTableRow
 									key={row.id}
 									row={row}
@@ -442,8 +488,9 @@ const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 									visibleColumnsKey={visibleColumnsKey}
 									openSheet={openSheet}
 								/>
-							)
-						})
+							),
+							(row) => <GroupRow key={row.id} row={row} cellClassName="py-0" />
+						)
 					) : (
 						<TableRow>
 							<TableCell colSpan={colLength} className="h-37 text-center pointer-events-none">
@@ -513,10 +560,11 @@ const NetworkMonitorTableRow = memo(function NetworkMonitorTableRow({
 			})}
 			onClick={() => openSheet(row.original)}
 		>
-			{row.getVisibleCells().map((cell) => (
+			{row.getVisibleCells().map((cell, i, cells) => (
 				<TableCell
 					key={cell.id}
-					className="py-0"
+					// indent the first cell after the checkbox under its group row
+					className={cn("py-0", isInGroup(row) && i === (cells[0]?.column.id === "select" ? 1 : 0) && "ps-8")}
 					style={{
 						width: `${cell.column.getSize()}px`,
 						height: 54,

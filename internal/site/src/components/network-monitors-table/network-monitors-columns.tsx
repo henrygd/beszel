@@ -1,4 +1,4 @@
-import type { CellContext, ColumnDef } from "@tanstack/react-table"
+import type { CellContext, ColumnDef, Row, Table } from "@tanstack/react-table"
 import { Button } from "@/components/ui/button"
 import { sortableHeader } from "@/components/ui/data-table-settings"
 import { cn, copyToClipboard, decimalString, formatMicroseconds, hourWithSeconds } from "@/lib/utils"
@@ -39,6 +39,7 @@ import { SelectFilteredRowsCheckbox } from "@/components/ui/data-table-selection
 import { useMemo } from "react"
 import { formatBulkMonitorLine } from "@/components/network-monitors-table/monitor-dialog"
 import { Badge } from "../ui/badge"
+import { GroupNameCell, soloGroupingValue } from "../ui/table-grouping"
 import {
 	getCertDaysLeft,
 	getCertExpiryLevel,
@@ -80,6 +81,14 @@ export function getMonitorColumns({
 	onDelete?: (monitors: NetworkMonitorRecord[]) => void | Promise<void>
 	onSetEnabled?: (monitors: NetworkMonitorRecord[], enabled: boolean) => void | Promise<void>
 } = {}): ColumnDef<NetworkMonitorRecord>[] {
+	// Sort on the record: a group row has no target value, and its name value is the grouping value.
+	const compareText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
+	const nameOf = (row: Row<NetworkMonitorRecord>) => row.original.name ?? ""
+	const targetOf = (row: Row<NetworkMonitorRecord>) => getMonitorTarget({ ...row.original, ipVersion: 0 })
+	const groupName = (row: Row<NetworkMonitorRecord>) => (
+		<GroupNameCell row={row} label={row.original.name} className="ms-1.5 max-w-52" />
+	)
+
 	return [
 		{
 			id: "select",
@@ -92,6 +101,7 @@ export function getMonitorColumns({
 					aria-label={t`Select row`}
 				/>
 			),
+			aggregatedCell: ({ row, table }) => <SelectGroupCheckbox row={row} table={table} />,
 			enableSorting: false,
 			enableHiding: false,
 			size: 44,
@@ -111,6 +121,8 @@ export function getMonitorColumns({
 				return a.original.target.localeCompare(b.original.target)
 			},
 			header: sortableHeader,
+			// Monitors grouped by name are on different systems, so the group row takes the system cell.
+			aggregatedCell: ({ row }) => groupName(row),
 			cell: ({ getValue }) => {
 				const system = useStore($allSystemsById)[getValue() as string] as SystemRecord | undefined
 				const name = system?.name
@@ -131,8 +143,9 @@ export function getMonitorColumns({
 			id: "name",
 			meta: { label: () => t`Name`, Icon: TagIcon },
 			accessorFn: (record) => record.name ?? "",
-			sortingFn: (a, b) =>
-				(a.getValue("name") as string).localeCompare(b.getValue("name") as string, undefined, { numeric: true }),
+			// Monitors without a name get a group of their own, which the table draws as a plain row
+			getGroupingValue: (record) => soloGroupingValue(record.name, record.id),
+			sortingFn: (a, b) => compareText(nameOf(a), nameOf(b)),
 			header: sortableHeader,
 			cell: ({ getValue }) => {
 				const name = getValue() as string
@@ -145,11 +158,12 @@ export function getMonitorColumns({
 		{
 			id: "target",
 			meta: { label: () => t`Target`, Icon: GlobeIcon },
-			sortingFn: (a, b) =>
-				(a.getValue("target") as string).localeCompare(b.getValue("target") as string, undefined, { numeric: true }),
+			sortingFn: (a, b) => compareText(targetOf(a), targetOf(b)),
 			// The protocol column shows the IP version as a badge, so leave it out of the target.
 			accessorFn: (record) => getMonitorTarget({ ...record, ipVersion: 0 }),
 			header: sortableHeader,
+			// Fall back to the target cell when the system column is hidden.
+			aggregatedCell: ({ row, table }) => (table.getColumn("system")?.getIsVisible() ? null : groupName(row)),
 			cell: ({ row, getValue }) => {
 				const monitor = row.original
 				const { status } = useStore($allSystemsById)[monitor.system] || {}
@@ -409,3 +423,28 @@ function responseTimeCell(cell: CellContext<NetworkMonitorRecord, unknown>) {
 	)
 }
 
+/** Selects or clears every monitor in a group */
+function SelectGroupCheckbox({ row, table }: { row: Row<NetworkMonitorRecord>; table: Table<NetworkMonitorRecord> }) {
+	const leafRows = row.getLeafRows()
+	const selectedCount = leafRows.filter((leafRow) => leafRow.getIsSelected()).length
+	return (
+		<Checkbox
+			checked={selectedCount === leafRows.length || (selectedCount > 0 && "indeterminate")}
+			onClick={(event) => event.stopPropagation()}
+			onCheckedChange={(value) =>
+				table.setRowSelection((prev) => {
+					const next = { ...prev }
+					for (const leafRow of leafRows) {
+						if (value) {
+							next[leafRow.id] = true
+						} else {
+							delete next[leafRow.id]
+						}
+					}
+					return next
+				})
+			}
+			aria-label={t`Select group`}
+		/>
+	)
+}
