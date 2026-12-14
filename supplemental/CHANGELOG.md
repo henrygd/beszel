@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add renaming of chart titles and subtitles on the system page, saved per user (#3048)
+
 ## X.Y.Z
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
