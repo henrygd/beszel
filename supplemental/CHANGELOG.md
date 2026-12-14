@@ -1,3 +1,7 @@
+## Unreleased
+
+- Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
+
 ## X.Y.Z
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
