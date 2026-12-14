@@ -1,6 +1,6 @@
 import type { SmartAttribute } from "@/types"
 
-export type RaidHealth = "ok" | "degraded" | "failed" | "unknown"
+export type RaidHealth = "ok" | "warning" | "failed" | "unknown"
 export type RaidSync = "rebuilding" | "checking" | "repairing"
 
 export type RaidStatus = {
@@ -25,7 +25,6 @@ export type RaidDevice = {
 
 const rebuildActions = new Set(["resync", "recover", "reshape"])
 const fractionPattern = /^(\d+)\s*\/\s*(\d+)$/
-const percentPattern = /^(\d+(?:\.\d+)?)%$/
 
 function attribute(device: Pick<RaidDevice, "attributes">, name: string) {
 	return device.attributes?.find((item) => item.n === name)
@@ -41,31 +40,22 @@ function attributeCount(device: Pick<RaidDevice, "attributes">, name: string) {
 	return value
 }
 
+/** Parses sysfs sync_completed, which is "done / total" in sectors, or "none" / "delayed". */
 function parseProgress(raw: string | undefined): number | undefined {
-	if (raw == null) return undefined
-	const text = raw.trim()
-	if (text === "" || text.toLowerCase() === "none") return undefined
-
-	const fraction = fractionPattern.exec(text)
-	if (fraction) {
-		const completed = Number(fraction[1])
-		const total = Number(fraction[2])
-		if (!Number.isSafeInteger(completed) || !Number.isSafeInteger(total) || completed < 0 || total <= 0) {
-			return undefined
-		}
-		return Math.min(100, Math.round((completed / total) * 100))
-	}
-
-	const percent = percentPattern.exec(text)
-	if (!percent) return undefined
-	const value = Number(percent[1])
-	if (!Number.isFinite(value) || value < 0) return undefined
-	return Math.min(100, Math.round(value))
+	const fraction = fractionPattern.exec(raw?.trim() ?? "")
+	if (!fraction) return undefined
+	const completed = Number(fraction[1])
+	const total = Number(fraction[2])
+	if (!Number.isSafeInteger(completed) || !Number.isSafeInteger(total) || total <= 0) return undefined
+	return Math.min(100, Math.round((completed / total) * 100))
 }
 
 function healthOf(state: string): Pick<RaidStatus, "health" | "variant"> {
 	if (state === "FAILED") return { health: "failed", variant: "danger" }
-	if (state === "WARNING") return { health: "degraded", variant: "warning" }
+	// WARNING covers more than a degraded array: the agent also reports it for a
+	// resync of a clean array, a nonzero mismatch count, and arrays that may still
+	// be redundant (sparse QNAP slots, mirrors with two or more active members).
+	if (state === "WARNING") return { health: "warning", variant: "warning" }
 	if (state === "PASSED") return { health: "ok", variant: "success" }
 	return { health: "unknown", variant: "outline" }
 }
@@ -84,8 +74,11 @@ export function getRaidStatus(device: Pick<RaidDevice, "state" | "attributes">):
 
 	const level = attributeText(device, "RaidLevel")
 	if (level) status.level = level
-	const members = attributeCount(device, "RaidDisks")
-	if (members !== undefined) status.members = members
+	// raid_disks counts slots, not disks: QNAP reserves 32 and populates a few.
+	// md reports degraded as raid_disks minus active disks, so subtract it.
+	const slots = attributeCount(device, "RaidDisks")
+	const members = slots === undefined ? undefined : slots - (attributeCount(device, "Degraded") ?? 0)
+	if (members !== undefined && members > 0) status.members = members
 
 	const sync = syncOf((attributeText(device, "SyncAction") ?? "").toLowerCase())
 	if (!sync) return status
@@ -96,12 +89,15 @@ export function getRaidStatus(device: Pick<RaidDevice, "state" | "attributes">):
 	return status
 }
 
-/** Applies one realtime event. A record that leaves this system or mdraid is removed. */
+/**
+ * Applies one realtime event. A record that leaves this system or mdraid is removed.
+ * Returns the same array when nothing changes, so React can skip the re-render.
+ */
 export function applyRaidDevices(devices: RaidDevice[], action: string, record: RaidDevice, systemId: string) {
-	if (action === "delete" || record.system !== systemId || record.type !== "mdraid") {
-		return devices.filter((device) => device.id !== record.id)
-	}
 	const index = devices.findIndex((device) => device.id === record.id)
+	if (action === "delete" || record.system !== systemId || record.type !== "mdraid") {
+		return index === -1 ? devices : devices.filter((device) => device.id !== record.id)
+	}
 	if (index === -1) return [record, ...devices]
 	const next = devices.slice()
 	next[index] = record

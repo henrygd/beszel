@@ -55,8 +55,8 @@ function raidHealthLabel(health: RaidHealth) {
 	switch (health) {
 		case "ok":
 			return t`OK`
-		case "degraded":
-			return t`Degraded`
+		case "warning":
+			return t`Warning`
 		case "failed":
 			return t`Failed`
 		default:
@@ -104,6 +104,26 @@ function formatCapacity(bytes: number): string {
 type StoragePoolRow = ZfsPoolRecord & {
 	kind: "pool" | "raid"
 	raidStatus?: RaidStatus
+}
+
+const healthRank = { success: 0, warning: 1, danger: 2, outline: 3 } as const
+
+/** Severity of a row's health badge, so ZFS and RAID rows sort on one scale. */
+function healthSeverity(row: StoragePoolRow): number {
+	const variant =
+		row.kind === "raid" ? (row.raidStatus?.variant ?? "outline") : healthVariant(row.health, hasVdevErrors(row.vdevs))
+	return healthRank[variant]
+}
+
+/** Formats a capacity cell; RAID rows have no used/free figures and may lack a size. */
+function capacityCell(bytes: number | undefined, raw?: boolean) {
+	if (bytes === undefined) return <span className="ms-1.5 text-muted-foreground">-</span>
+	return (
+		<span className="ms-1.5 tabular-nums">
+			{formatCapacity(bytes)}
+			{raw ? ` (${t`Raw`})` : ""}
+		</span>
+	)
 }
 
 function poolType(pool: StoragePoolRow): string {
@@ -179,7 +199,7 @@ const columns: ColumnDef<StoragePoolRow>[] = [
 	{
 		accessorKey: "health",
 		meta: { label: () => t`Health`, Icon: ActivityIcon },
-		sortingFn: (a, b) => a.original.health.localeCompare(b.original.health),
+		sortingFn: (a, b) => healthSeverity(a.original) - healthSeverity(b.original),
 		header: sortableHeader,
 		cell: ({ getValue, row }) => {
 			const status = row.original.raidStatus
@@ -193,38 +213,29 @@ const columns: ColumnDef<StoragePoolRow>[] = [
 	{
 		id: "size",
 		meta: { label: () => t`Capacity`, Icon: BinaryIcon },
-		accessorFn: (record) => record.size,
+		accessorFn: (record) => (record.kind === "raid" && !record.size ? undefined : record.size),
 		invertSorting: true,
+		sortUndefined: "last",
 		header: sortableHeader,
-		cell: ({ getValue, row }) => (
-			<span className="ms-1.5 tabular-nums">
-				{formatCapacity(getValue() as number)}
-				{row.original.raw ? ` (${t`Raw`})` : ""}
-			</span>
-		),
+		cell: ({ getValue, row }) => capacityCell(getValue() as number | undefined, row.original.raw),
 	},
 	{
 		id: "used",
 		meta: { label: () => t`Used`, Icon: HardDriveDownloadIcon },
-		accessorFn: (record) => record.alloc,
+		accessorFn: (record) => (record.kind === "raid" ? undefined : record.alloc),
 		invertSorting: true,
+		sortUndefined: "last",
 		header: sortableHeader,
-		cell: ({ getValue, row }) => (
-			<span className="ms-1.5 tabular-nums">
-				{formatCapacity(getValue() as number)}
-				{row.original.raw ? ` (${t`Raw`})` : ""}
-			</span>
-		),
+		cell: ({ getValue, row }) => capacityCell(getValue() as number | undefined, row.original.raw),
 	},
 	{
 		id: "free",
 		meta: { label: () => t({ message: `Free`, context: "Free space" }), Icon: HardDriveUploadIcon },
-		accessorFn: (record) => record.free,
+		accessorFn: (record) => (record.kind === "raid" ? undefined : record.free),
 		invertSorting: true,
+		sortUndefined: "last",
 		header: sortableHeader,
-		cell: ({ getValue, row }) => (
-			<span className="ms-1.5 tabular-nums">{row.original.raw ? "-" : formatCapacity(getValue() as number)}</span>
-		),
+		cell: ({ getValue, row }) => capacityCell(row.original.raw ? undefined : (getValue() as number | undefined)),
 	},
 	{
 		id: "scrub",
@@ -567,7 +578,11 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 				fields: ZFS_POOL_FIELDS,
 			})
 			.then((records) => !disposed && setZfsPools(records))
-			.catch((error) => console.error("Failed to fetch ZFS pools:", error))
+			.catch((error) => {
+				console.error("Failed to fetch ZFS pools:", error)
+				// still mark the list as loaded so RAID rows can show
+				if (!disposed) setZfsPools([])
+			})
 
 		// subscribe to realtime updates
 		const pbOptions = systemId ? { filter: `system="${systemId}"` } : undefined
@@ -625,6 +640,9 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 				fields: raidFields,
 				sort: "name",
 				signal: controller.signal,
+				// the SMART table fetches smart_devices at the same time; without this the
+				// SDK auto-cancels one of the two requests and the RAID rows never load
+				requestKey: null,
 			})
 			.then((rows) => {
 				if (active) setRaidDevices(rows)
@@ -634,11 +652,19 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 			})
 		;(async () => {
 			try {
-				const unsubscribeThis = await pb.collection<RaidDevice>("smart_devices").subscribe("*", (event) => {
-					setRaidDevices((current) =>
-						applyRaidDevices(current ?? [], event.action, event.record, systemId ?? event.record.system)
-					)
-				})
+				const unsubscribeThis = await pb.collection<RaidDevice>("smart_devices").subscribe(
+					"*",
+					(event) => {
+						setRaidDevices((current) =>
+							applyRaidDevices(current ?? [], event.action, event.record, systemId ?? event.record.system)
+						)
+					},
+					{
+						filter: systemId
+							? pb.filter("system = {:system} && type = {:type}", { system: systemId, type: "mdraid" })
+							: pb.filter("type = {:type}", { type: "mdraid" }),
+					}
+				)
 				if (!active) {
 					await unsubscribeThis()
 					return
@@ -794,9 +820,11 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 					<div className="grid md:flex gap-x-5 gap-y-3 w-full items-end">
 						<div className="px-2 sm:px-1">
 							<CardTitle className="mb-2">Storage Pools</CardTitle>
-							<CardDescription className="flex">
-								<Trans>Click on a pool to view vdev and dataset details.</Trans>
-							</CardDescription>
+							{zfsPools && zfsPools.length > 0 && (
+								<CardDescription className="flex">
+									<Trans>Click on a pool to view vdev and dataset details.</Trans>
+								</CardDescription>
+							)}
 						</div>
 						<div className="flex gap-2 ms-auto w-full md:w-auto">
 							<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
