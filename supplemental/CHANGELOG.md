@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
+
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
 - Add a Containers column to the systems overview (#2125)
@@ -50,11 +52,15 @@
 
 - Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
 
+- Fix non-default ports being appended to the path or query of bare HTTP monitor targets (#3043)
+
 - Fix GPU package power not being included when averaging records (#2924)
 
 - Fix stale system details and empty service snapshots not being cleared (#2922)
 
 - Fix the network monitors section showing for systems without monitors (#2607)
+
+- Fix heartbeat errors exposing the full ping URL (#3034)
 
 - Fix isolated data points not showing in area charts (#3021)
 
