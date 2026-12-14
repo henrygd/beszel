@@ -1,3 +1,7 @@
+## Unreleased
+
+- Show Linux MD RAID health in the storage pools table (#3018)
+
 ## X.Y.Z
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)

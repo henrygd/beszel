@@ -1,11 +1,15 @@
 import type { SmartAttribute } from "@/types"
 
-export type RaidLabel = "ok" | "rebuilding" | "degraded" | "failed"
+export type RaidHealth = "ok" | "degraded" | "failed" | "unknown"
+export type RaidSync = "rebuilding" | "checking" | "repairing"
 
 export type RaidStatus = {
-	label: RaidLabel
-	variant: "success" | "warning" | "danger"
+	health: RaidHealth
+	variant: "success" | "warning" | "danger" | "outline"
+	sync?: RaidSync
 	progress?: number
+	level?: string
+	members?: number
 }
 
 export type RaidDevice = {
@@ -14,6 +18,8 @@ export type RaidDevice = {
 	name: string
 	state: string
 	type: string
+	capacity?: number
+	updated?: string
 	attributes?: SmartAttribute[]
 }
 
@@ -22,7 +28,17 @@ const fractionPattern = /^(\d+)\s*\/\s*(\d+)$/
 const percentPattern = /^(\d+(?:\.\d+)?)%$/
 
 function attribute(device: Pick<RaidDevice, "attributes">, name: string) {
-	return device.attributes?.find((item) => item.n === name)?.rs?.trim()
+	return device.attributes?.find((item) => item.n === name)
+}
+
+function attributeText(device: Pick<RaidDevice, "attributes">, name: string) {
+	return attribute(device, name)?.rs?.trim()
+}
+
+function attributeCount(device: Pick<RaidDevice, "attributes">, name: string) {
+	const value = attribute(device, name)?.rv
+	if (value == null || !Number.isSafeInteger(value) || value <= 0) return undefined
+	return value
 }
 
 function parseProgress(raw: string | undefined): number | undefined {
@@ -47,20 +63,37 @@ function parseProgress(raw: string | undefined): number | undefined {
 	return Math.min(100, Math.round(value))
 }
 
-/** Maps a stored mdraid device to the overview status. FAILED wins over any sync action. */
+function healthOf(state: string): Pick<RaidStatus, "health" | "variant"> {
+	if (state === "FAILED") return { health: "failed", variant: "danger" }
+	if (state === "WARNING") return { health: "degraded", variant: "warning" }
+	if (state === "PASSED") return { health: "ok", variant: "success" }
+	return { health: "unknown", variant: "outline" }
+}
+
+function syncOf(action: string): RaidSync | undefined {
+	if (rebuildActions.has(action)) return "rebuilding"
+	if (action === "check") return "checking"
+	if (action === "repair") return "repairing"
+	return undefined
+}
+
+/** Maps a stored mdraid device to health and, separately, any sync activity. */
 export function getRaidStatus(device: Pick<RaidDevice, "state" | "attributes">): RaidStatus {
 	const state = device.state.trim().toUpperCase()
-	if (state === "FAILED") return { label: "failed", variant: "danger" }
+	const status: RaidStatus = { ...healthOf(state) }
 
-	const action = (attribute(device, "SyncAction") ?? "").toLowerCase()
-	if (state === "WARNING" && rebuildActions.has(action)) {
-		const progress = parseProgress(attribute(device, "SyncCompleted"))
-		return progress === undefined
-			? { label: "rebuilding", variant: "warning" }
-			: { label: "rebuilding", variant: "warning", progress }
-	}
-	if (state === "WARNING") return { label: "degraded", variant: "warning" }
-	return { label: "ok", variant: "success" }
+	const level = attributeText(device, "RaidLevel")
+	if (level) status.level = level
+	const members = attributeCount(device, "RaidDisks")
+	if (members !== undefined) status.members = members
+
+	const sync = syncOf((attributeText(device, "SyncAction") ?? "").toLowerCase())
+	if (!sync) return status
+
+	status.sync = sync
+	const progress = parseProgress(attributeText(device, "SyncCompleted"))
+	if (progress !== undefined) status.progress = progress
+	return status
 }
 
 /** Applies one realtime event. A record that leaves this system or mdraid is removed. */

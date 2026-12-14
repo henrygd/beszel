@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test"
 import { applyRaidDevices, getRaidStatus, type RaidDevice } from "./raid-status"
 
-function device(state: string, action?: string, completed?: string): Pick<RaidDevice, "state" | "attributes"> {
-	const attributes: { n: string; v: number; rs: string }[] = []
+function device(
+	state: string,
+	action?: string,
+	completed?: string,
+	extra: { n: string; v: number; rv?: number; rs?: string }[] = []
+): Pick<RaidDevice, "state" | "attributes"> {
+	const attributes: { n: string; v: number; rv?: number; rs?: string }[] = [...extra]
 	if (action !== undefined) attributes.push({ n: "SyncAction", v: 0, rs: action })
 	if (completed !== undefined) attributes.push({ n: "SyncCompleted", v: 0, rs: completed })
 	return { state, attributes }
@@ -12,25 +17,46 @@ function record(id: string, extra: Partial<RaidDevice> = {}): RaidDevice {
 	return { id, system: "sys", name: `/dev/${id}`, state: "PASSED", type: "mdraid", ...extra }
 }
 
-test("PASSED is OK without progress", () => {
-	expect(getRaidStatus(device("PASSED"))).toEqual({ label: "ok", variant: "success" })
+test("PASSED is OK without sync activity", () => {
+	expect(getRaidStatus(device("PASSED"))).toEqual({ health: "ok", variant: "success" })
 })
 
-test("rebuild actions are Rebuilding", () => {
-	for (const action of ["resync", "recover", "reshape"]) {
-		expect(getRaidStatus(device("WARNING", action)).label).toBe("rebuilding")
-	}
+test("UNKNOWN is not OK", () => {
+	expect(getRaidStatus(device("UNKNOWN"))).toEqual({ health: "unknown", variant: "outline" })
+	expect(getRaidStatus(device("")).health).toBe("unknown")
+	expect(getRaidStatus(device("clear")).health).toBe("unknown")
 })
 
-test("check, repair and other warnings are Degraded", () => {
-	expect(getRaidStatus(device("WARNING", "check")).label).toBe("degraded")
-	expect(getRaidStatus(device("WARNING", "repair")).label).toBe("degraded")
-	expect(getRaidStatus(device("WARNING", "idle")).label).toBe("degraded")
-	expect(getRaidStatus(device("WARNING", undefined, "10 / 100")).label).toBe("degraded")
+test("health stays separate from a rebuild", () => {
+	expect(getRaidStatus(device("PASSED", "resync", "42 / 100"))).toEqual({
+		health: "ok",
+		variant: "success",
+		sync: "rebuilding",
+		progress: 42,
+	})
+	expect(getRaidStatus(device("WARNING", "recover", "10 / 100"))).toMatchObject({
+		health: "degraded",
+		variant: "warning",
+		sync: "rebuilding",
+		progress: 10,
+	})
+	expect(getRaidStatus(device("FAILED", "resync", "10 / 100"))).toMatchObject({
+		health: "failed",
+		variant: "danger",
+		sync: "rebuilding",
+		progress: 10,
+	})
 })
 
-test("FAILED wins over an active rebuild and hides progress", () => {
-	expect(getRaidStatus(device("FAILED", "resync", "10 / 100"))).toEqual({ label: "failed", variant: "danger" })
+test("check and repair are activity, not a health change by themselves", () => {
+	expect(getRaidStatus(device("PASSED", "check", "10%"))).toMatchObject({
+		health: "ok",
+		sync: "checking",
+		progress: 10,
+	})
+	expect(getRaidStatus(device("WARNING", "repair")).sync).toBe("repairing")
+	expect(getRaidStatus(device("WARNING", "idle")).sync).toBeUndefined()
+	expect(getRaidStatus(device("WARNING")).sync).toBeUndefined()
 })
 
 test("missing sync progress is omitted", () => {
@@ -54,8 +80,18 @@ test("bad progress text is ignored", () => {
 	expect(getRaidStatus(device("WARNING", "resync", "9007199254740993 / 9007199254740994")).progress).toBeUndefined()
 })
 
-test("percent fixture is accepted", () => {
-	expect(getRaidStatus(device("WARNING", "recover", "10%")).progress).toBe(10)
+test("level and member count come from stored attributes", () => {
+	expect(
+		getRaidStatus(
+			device("PASSED", undefined, undefined, [
+				{ n: "RaidLevel", v: 0, rs: "raid1" },
+				{ n: "RaidDisks", v: 0, rv: 2 },
+			])
+		)
+	).toMatchObject({ level: "raid1", members: 2 })
+	expect(
+		getRaidStatus(device("PASSED", undefined, undefined, [{ n: "RaidDisks", v: 0, rv: 0 }])).members
+	).toBeUndefined()
 })
 
 test("realtime keeps, updates and drops devices", () => {
