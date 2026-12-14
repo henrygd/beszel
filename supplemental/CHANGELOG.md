@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add renaming of chart titles and subtitles on the system page, saved per user
+- Add renaming of chart titles and subtitles on the system page, saved per user (#3048)
 
 ## X.Y.Z
 
