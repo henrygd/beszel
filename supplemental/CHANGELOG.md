@@ -1,10 +1,8 @@
 ## Unreleased
 
-- Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
-
 - Show Linux MD RAID health in the storage pools table (#3018)
 
-## X.Y.Z
+- Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
@@ -56,7 +54,11 @@
 
 - Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
 
+- Fix non-default ports being appended to the path or query of bare HTTP monitor targets (#3043)
+
 - Fix GPU package power not being included when averaging records (#2924)
+
+- Fix alert history CSV exports splitting dates and names containing commas into extra columns (#3046)
 
 - Fix stale system details and empty service snapshots not being cleared (#2922)
 
@@ -79,6 +81,8 @@
 - Fix All Containers hiding current containers after a page refresh (#3010)
 
 - Fix temperature alerts checking only one sensor, and name the sensor or disk in one-minute alert notifications (#2977)
+
+- Allow 1m, 5m, and 15m load average alert thresholds above 100 (#3044)
 
 - Fix Disk alerts triggering for extra filesystems with a total size of zero (#2982)
 
@@ -109,6 +113,8 @@
 - Fix the Homebrew agent to install from homebrew-core, and migrate existing tap installs (#2874)
 
 - Fix the login form not showing when initial requests stall or auth methods fail (#2915, #2885)
+
+- Fix editing one-time quiet hours whose start date is in the past (#3045)
 
 - Fix password managers autofilling a hidden field on the login form (#2913)
 
