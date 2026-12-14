@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
+
 - Show Linux MD RAID health in the storage pools table (#3018)
 
 ## X.Y.Z
