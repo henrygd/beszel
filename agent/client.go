@@ -33,19 +33,14 @@ const (
 	// Keep the connection alive long enough for a slow collection cycle to
 	// finish before the hub considers the agent disconnected.
 	wsDeadline = 120 * time.Second
-	// wsHeartbeatInterval is how often the client pings the hub and audits the
-	// connection for inbound liveness while a WebSocket is open.
-	wsHeartbeatInterval = 30 * time.Second
 	// wsStaleAfter bounds how long the connection may go without any inbound
 	// frame before the client treats it as dead. It mirrors wsDeadline but is
-	// enforced by the heartbeat against the wall clock: the socket deadline
-	// runs on the runtime's monotonic timers, which are not reliable across
-	// Windows suspend/hibernate cycles, so a connection that survived a sleep
-	// can otherwise stay wedged open indefinitely (issue #2162).
+	// audited against the wall clock: a socket deadline is only observed by
+	// the read path, so a connection whose read or close path is wedged - the
+	// reported post-suspend state in issue #2162 - can stay open with nothing
+	// left to tear it down. The wall-clock audit sees the elapsed real time
+	// regardless of which mechanism stalled.
 	wsStaleAfter = wsDeadline
-	// wsHeartbeatSessionKey stores a connection's heartbeat handle in its
-	// session storage.
-	wsHeartbeatSessionKey = "wsHeartbeat"
 )
 
 // errNoHubURL is returned when HUB_URL is unset. This is not a failure
@@ -302,16 +297,15 @@ func (client *WebSocketClient) Connect() (err error) {
 	if err != nil {
 		return err
 	}
+	// The completed upgrade is itself inbound traffic. Marking it inside the
+	// same critical section guarantees that any connection getConn returns
+	// already has a fresh liveness timestamp, so the staleness audit can never
+	// read a superseded connection's silence against a replacement.
 	client.connMu.Lock()
 	client.Conn = conn
 	client.hubVerified = false
-	client.connMu.Unlock()
-
-	// The completed upgrade is itself inbound traffic; marking it here keeps a
-	// heartbeat tick that lands before OnOpen from seeing a never-used - or a
-	// previous connection's - timestamp.
 	client.markInbound()
-	client.startHeartbeat(conn, wsHeartbeatInterval)
+	client.connMu.Unlock()
 
 	go conn.ReadLoop()
 
@@ -328,7 +322,6 @@ func (client *WebSocketClient) OnOpen(conn *gws.Conn) {
 // OnClose handles WebSocket connection closure.
 // It logs the closure reason and notifies the connection manager.
 func (client *WebSocketClient) OnClose(conn *gws.Conn, err error) {
-	stopHeartbeat(conn)
 	client.connMu.Lock()
 	if client.Conn != conn {
 		client.connMu.Unlock()
@@ -380,16 +373,6 @@ func (client *WebSocketClient) OnPing(conn *gws.Conn, message []byte) {
 	}
 }
 
-// OnPong handles pong responses to heartbeat pings. A pong proves the hub is
-// still reading the connection, so like any other inbound frame it refreshes
-// the deadline and the liveness timestamp.
-func (client *WebSocketClient) OnPong(conn *gws.Conn, message []byte) {
-	conn.SetDeadline(time.Now().Add(wsDeadline))
-	if client.getConn() == conn {
-		client.markInbound()
-	}
-}
-
 // markInbound records wall-clock receipt of a frame from the hub. The wall
 // clock is deliberate: the staleness check must measure real elapsed time so
 // silence that spans a system suspend is still counted.
@@ -403,86 +386,23 @@ func (client *WebSocketClient) inboundStale() bool {
 	return time.Duration(time.Now().UnixNano()-client.lastInbound.Load()) > wsStaleAfter
 }
 
-// wsHeartbeat is the per-connection handle used to stop heartbeatLoop exactly
-// once when the connection it watches is closed or superseded.
-type wsHeartbeat struct {
-	done chan struct{}
-	once sync.Once
-}
-
-func (h *wsHeartbeat) stop() {
-	h.once.Do(func() { close(h.done) })
-}
-
-// startHeartbeat binds a heartbeat goroutine to conn's session storage so it
-// can be stopped from Close or OnClose, whichever runs first.
-func (client *WebSocketClient) startHeartbeat(conn *gws.Conn, interval time.Duration) {
-	stopHeartbeat(conn)
-	hb := &wsHeartbeat{done: make(chan struct{})}
-	conn.Session().Store(wsHeartbeatSessionKey, hb)
-	go client.heartbeatLoop(conn, hb.done, interval)
-}
-
-// stopHeartbeat stops the heartbeat bound to conn, if one is running.
-func stopHeartbeat(conn *gws.Conn) {
-	if conn == nil || conn.Session() == nil {
-		return
+// staleConn returns the active connection only if it has produced no inbound
+// frame for longer than wsStaleAfter of wall-clock time. The conn is captured
+// before the staleness check so a replacement installed between the two reads
+// is never force-closed on the old connection's silence.
+func (client *WebSocketClient) staleConn() (conn *gws.Conn) {
+	if conn = client.getConn(); conn != nil && client.inboundStale() {
+		return conn
 	}
-	if hb, ok := conn.Session().Load(wsHeartbeatSessionKey); ok {
-		conn.Session().Delete(wsHeartbeatSessionKey)
-		hb.(*wsHeartbeat).stop()
-	}
-}
-
-// heartbeatLoop pings the hub and audits inbound liveness on interval until the
-// connection's heartbeat is stopped or the client moves to a different
-// connection. When inbound traffic stops for longer than wsStaleAfter of
-// wall-clock time - as happens when a socket deadline silently survives system
-// suspend - the connection is closed so the normal disconnect path runs.
-func (client *WebSocketClient) heartbeatLoop(conn *gws.Conn, done <-chan struct{}, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	var pingInFlight atomic.Bool
-	for {
-		select {
-		case <-done:
-			return
-		case <-ticker.C:
-			if client.getConn() != conn {
-				return
-			}
-			if client.inboundStale() {
-				slog.Warn("WebSocket heartbeat lost", "host", client.hubURL.Host)
-				// Force-close the captured connection instead of client.Close():
-				// WriteClose would first take the write mutex of the very socket
-				// this recovery is escaping, and Close's fresh lookup could close
-				// a replacement connection installed after the identity check
-				// above. The abrupt transport close wakes the read loop, which
-				// dispatches OnClose so the normal disconnect cleanup runs.
-				forceCloseConn(conn)
-				return
-			}
-			// A failed ping tears the socket down via gws's write-error path,
-			// which surfaces as WebSocketDisconnect through OnClose. Ping I/O
-			// runs off this goroutine so a wedged ping write cannot stall the
-			// wall-clock audit, and at most one ping is in flight at a time.
-			if !pingInFlight.CompareAndSwap(false, true) {
-				continue
-			}
-			go func() {
-				defer pingInFlight.Store(false)
-				if err := conn.WritePing(nil); err != nil {
-					forceCloseConn(conn)
-				}
-			}()
-		}
-	}
+	return nil
 }
 
 // forceCloseConn closes conn's underlying transport directly, without a
-// WebSocket close frame. A wedged write can hold gws's write mutex
-// indefinitely, and a socket write deadline may not fire after a system
-// suspend, so recovery must not depend on the graceful WriteClose path.
+// WebSocket close frame. The graceful paths - WriteClose, or a
+// deadline-expired read unwinding through gws - can stall on a wedged write
+// mutex or on the very socket they are meant to tear down, so recovery must
+// not depend on them. The abrupt transport close wakes the read loop, which
+// dispatches OnClose so the normal disconnect cleanup runs.
 // A *tls.Conn is unwrapped so its Close does not first attempt a close_notify
 // write on the same wedged transport.
 func forceCloseConn(conn *gws.Conn) {
@@ -548,7 +468,6 @@ func (client *WebSocketClient) verifySignature(signature []byte) (err error) {
 // This method is safe to call multiple times.
 func (client *WebSocketClient) Close() {
 	if conn := client.getConn(); conn != nil {
-		stopHeartbeat(conn)
 		_ = conn.WriteClose(1000, nil)
 	}
 }

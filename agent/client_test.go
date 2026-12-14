@@ -21,7 +21,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -815,16 +814,22 @@ func TestWebSocketDeadlineCoversSlowCollection(t *testing.T) {
 	}
 }
 
-// countingPingHandler is a test WebSocket handler that counts inbound pings and
-// answers them like gws's default handler does.
-type countingPingHandler struct {
+// pingingHandler is a test WebSocket handler that pings each accepted
+// connection on an interval, like the hub's failed-poll and paused-system
+// keepalives.
+type pingingHandler struct {
 	gws.BuiltinEventHandler
-	pings atomic.Int32
 }
 
-func (h *countingPingHandler) OnPing(conn *gws.Conn, payload []byte) {
-	h.pings.Add(1)
-	h.BuiltinEventHandler.OnPing(conn, payload)
+func (h *pingingHandler) OnOpen(conn *gws.Conn) {
+	go func() {
+		for i := 0; i < 10; i++ {
+			if conn.WritePing(nil) != nil {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+	}()
 }
 
 // newTestWSUpstream returns a test WebSocket server that upgrades with handler
@@ -846,14 +851,14 @@ func newTestWSUpstream(t *testing.T, handler gws.Event) (*WebSocketClient, *http
 	client, err := newWebSocketClient(agent)
 	require.NoError(t, err)
 	// httptest.Server.Close does not close hijacked WebSocket connections, so
-	// without this the client's socket, read loop, and heartbeat goroutine
-	// outlive every test that uses this helper.
+	// without this the client's socket and read loop outlive every test that
+	// uses this helper.
 	t.Cleanup(client.Close)
 	return client, server
 }
 
-// TestWebSocketClient_InboundStaleTracking covers the wall-clock liveness audit
-// backing the heartbeat.
+// TestWebSocketClient_InboundStaleTracking covers the wall-clock liveness
+// audit the connection manager runs on its health ticker.
 func TestWebSocketClient_InboundStaleTracking(t *testing.T) {
 	client, _ := newTestWSUpstream(t, &gws.BuiltinEventHandler{})
 
@@ -871,18 +876,17 @@ func TestWebSocketClient_InboundStaleTracking(t *testing.T) {
 	assert.True(t, client.inboundStale())
 }
 
-// TestWebSocketClient_HeartbeatClosesStaleConn reproduces issue #2162: a
+// TestWebSocketClient_StaleConnAuditClosesConn reproduces issue #2162: a
 // connection that is open but has produced no inbound traffic for longer than
-// wsStaleAfter - the post-Modern-Standby state, where the socket deadline never
-// surfaced an error - must be closed by the heartbeat so the connection
-// manager's disconnect/reconnect path runs.
-func TestWebSocketClient_HeartbeatClosesStaleConn(t *testing.T) {
+// wsStaleAfter - the post-Modern-Standby state, where no error ever surfaced -
+// must be reported by the liveness audit, and closing its transport must run
+// the normal disconnect path.
+func TestWebSocketClient_StaleConnAuditClosesConn(t *testing.T) {
 	client, _ := newTestWSUpstream(t, &gws.BuiltinEventHandler{})
 	agent := client.agent
 	agent.connectionManager.eventChan = make(chan ConnectionEvent, 2)
 
-	// Drive the upgrade directly instead of Connect so the test controls the
-	// heartbeat; Connect would start its own wsHeartbeatInterval-paced loop.
+	// Drive the upgrade directly so the test controls the liveness timestamp.
 	conn, _, err := gws.NewClient(client, client.getOptions())
 	require.NoError(t, err)
 	client.connMu.Lock()
@@ -895,19 +899,22 @@ func TestWebSocketClient_HeartbeatClosesStaleConn(t *testing.T) {
 	require.Eventually(t, func() bool { return client.lastInbound.Load() != 0 },
 		2*time.Second, 5*time.Millisecond, "OnOpen should mark the connection live")
 
+	// A connection still producing inbound frames is not stale.
+	assert.Nil(t, client.staleConn())
+
 	// Simulate post-resume state: the socket is still open but the last inbound
 	// frame predates the suspend gap.
 	client.lastInbound.Store(time.Now().Add(-wsStaleAfter - time.Minute).UnixNano())
 
-	done := make(chan struct{})
-	t.Cleanup(func() { close(done) })
-	go client.heartbeatLoop(conn, done, 10*time.Millisecond)
+	stale := client.staleConn()
+	require.Same(t, conn, stale, "a silenced connection must be reported stale")
+	forceCloseConn(stale)
 
 	select {
 	case event := <-agent.connectionManager.eventChan:
 		assert.Equal(t, WebSocketDisconnect, event)
 	case <-time.After(5 * time.Second):
-		t.Fatalf("heartbeat did not force a disconnect on a stale connection (stale=%v connNil=%v lastInboundDelta=%v)",
+		t.Fatalf("force-closing a stale connection did not surface a disconnect (stale=%v connNil=%v lastInboundDelta=%v)",
 			client.inboundStale(), client.getConn() == nil,
 			time.Duration(time.Now().UnixNano()-client.lastInbound.Load()))
 	}
@@ -915,60 +922,38 @@ func TestWebSocketClient_HeartbeatClosesStaleConn(t *testing.T) {
 		2*time.Second, 10*time.Millisecond, "closed connection should be released")
 }
 
-// TestWebSocketClient_HeartbeatPingsKeepConnAlive verifies the heartbeat sends
-// real pings and that the hub's pongs keep marking the connection live, so a
-// healthy connection is never declared stale.
-func TestWebSocketClient_HeartbeatPingsKeepConnAlive(t *testing.T) {
-	handler := &countingPingHandler{}
-	client, _ := newTestWSUpstream(t, handler)
+// TestWebSocketClient_HubPingsRefreshLiveness verifies that pings the hub
+// sends - the failed-poll and paused-system keepalives - mark the connection
+// live, so a healthy connection is never reported stale.
+func TestWebSocketClient_HubPingsRefreshLiveness(t *testing.T) {
+	client, _ := newTestWSUpstream(t, &pingingHandler{})
 	agent := client.agent
 	agent.connectionManager.eventChan = make(chan ConnectionEvent, 2)
 
 	require.NoError(t, client.Connect())
-	conn := client.getConn()
-	require.NotNil(t, conn)
-
-	// Connect must bind a heartbeat to the connection's session storage;
-	// startHeartbeat replaces it with a test-paced one.
-	_, bound := conn.Session().Load(wsHeartbeatSessionKey)
-	require.True(t, bound, "Connect should bind a heartbeat to the connection")
-	client.startHeartbeat(conn, 15*time.Millisecond)
+	require.NotNil(t, client.getConn())
 
 	inboundBefore := client.lastInbound.Load()
-	require.Eventually(t, func() bool { return handler.pings.Load() >= 3 },
-		2*time.Second, 5*time.Millisecond, "heartbeat should ping the hub")
-	assert.NotNil(t, client.getConn(), "healthy connection must stay open")
-	assert.False(t, client.inboundStale(), "pong replies should refresh inbound liveness")
-	// Connect initializes the liveness timestamp, so inboundStale alone would
-	// pass even if pongs never refreshed it: assert it actually advanced.
-	assert.Greater(t, client.lastInbound.Load(), inboundBefore,
-		"pong replies must advance inbound liveness, not just the initial connection timestamp")
+	require.Eventually(t, func() bool { return client.lastInbound.Load() > inboundBefore },
+		2*time.Second, 5*time.Millisecond, "hub pings should advance inbound liveness")
+	assert.Nil(t, client.staleConn(), "a pinged connection must stay fresh")
 	assert.Empty(t, agent.connectionManager.eventChan)
 }
 
-// TestWebSocketClient_CloseStopsHeartbeat verifies that closing the connection
-// stops its session-bound heartbeat so no pings continue on a dead connection.
-func TestWebSocketClient_CloseStopsHeartbeat(t *testing.T) {
-	handler := &countingPingHandler{}
-	client, _ := newTestWSUpstream(t, handler)
+// TestWebSocketClient_CloseReleasesConn verifies Close shuts the connection so
+// a later liveness audit has nothing left to act on.
+func TestWebSocketClient_CloseReleasesConn(t *testing.T) {
+	client, _ := newTestWSUpstream(t, &gws.BuiltinEventHandler{})
 	agent := client.agent
 	agent.connectionManager.eventChan = make(chan ConnectionEvent, 2)
 
 	require.NoError(t, client.Connect())
-	conn := client.getConn()
-	require.NotNil(t, conn)
-	client.startHeartbeat(conn, 15*time.Millisecond)
-
-	require.Eventually(t, func() bool { return handler.pings.Load() >= 1 },
-		2*time.Second, 5*time.Millisecond, "heartbeat should ping before close")
+	require.NotNil(t, client.getConn())
 
 	client.Close()
-	pingsAfterClose := handler.pings.Load()
-	time.Sleep(60 * time.Millisecond)
-
-	assert.LessOrEqual(t, handler.pings.Load(), pingsAfterClose+1,
-		"no heartbeat pings should be sent after Close")
-	assert.Nil(t, client.getConn())
+	require.Eventually(t, func() bool { return client.getConn() == nil },
+		2*time.Second, 10*time.Millisecond, "closed connection should be released")
+	assert.Nil(t, client.staleConn())
 }
 
 // TestGetHubHeaders covers HUB_HEADERS parsing

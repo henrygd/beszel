@@ -217,6 +217,18 @@ func (c *ConnectionManager) Start(ctx context.Context, serverOptions ServerOptio
 			}
 		case <-healthTicker:
 			_ = health.Update()
+			// The hub produces inbound traffic at least every ~90s in every
+			// live state (the 60s update tick, failed-poll pings bounded by
+			// maxAgentSilence, and paused-system pings), so longer wall-clock
+			// silence means the socket is dead even if nothing surfaced an
+			// error (#2162). Closing the transport wakes the read loop, which
+			// dispatches OnClose so the normal disconnect path runs.
+			if c.wsClient != nil {
+				if conn := c.wsClient.staleConn(); conn != nil {
+					slog.Warn("WebSocket inbound liveness lost", "host", c.wsClient.hubURL.Host)
+					forceCloseConn(conn)
+				}
+			}
 		case <-sigCtx.Done():
 			slog.Info("Shutting down", "cause", context.Cause(sigCtx))
 			c.reconnectWG.Wait()
