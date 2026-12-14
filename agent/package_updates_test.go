@@ -432,6 +432,36 @@ esac`,
 		assert.Equal(t, []uint16{1}, result.counts)
 		assert.Equal(t, []system.PackageUpdate{{Name: "bash", Current: "5.1.8-6.el9_1", Available: "5.1.8-9.el9"}}, result.packages)
 	})
+
+	// With every repo skipped, check-update prints nothing and exits 0. That must
+	// not be reported as zero updates (e.g. a fresh host before dnf makecache).
+	t.Run("all repos skipped is an error", func(t *testing.T) {
+		fakeCommands(t, map[string]string{
+			"dnf": `case "$*" in
+*repoquery*) exit 0 ;;
+*skip_if_unavailable*) echo "Ignoring repositories: baseos, appstream" >&2; exit 0 ;;
+*) echo "Error: Cache-only enabled but no cache for 'baseos'" >&2; exit 1 ;;
+esac`,
+		})
+		_, err := newDnfCheck(t.TempDir())(context.Background())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "no cache for 'baseos'")
+	})
+
+	// An unreadable repo plus readable repos with nothing to update is a real zero.
+	t.Run("unreadable repo with no other updates", func(t *testing.T) {
+		fakeCommands(t, map[string]string{
+			"dnf": `case "$*" in
+*repoquery*) echo "bash-0:5.1.8-6.el9_1.x86_64" ;;
+*skip_if_unavailable*) exit 0 ;;
+*) echo "Error: Cannot read file" >&2; exit 1 ;;
+esac`,
+		})
+		result, err := newDnfCheck(t.TempDir())(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []uint16{0, 0}, result.counts)
+		assert.Empty(t, result.packages)
+	})
 }
 
 func TestDetectPackageManager(t *testing.T) {
