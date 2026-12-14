@@ -35,7 +35,7 @@ test("health stays separate from a rebuild", () => {
 		progress: 42,
 	})
 	expect(getRaidStatus(device("WARNING", "recover", "10 / 100"))).toMatchObject({
-		health: "degraded",
+		health: "warning",
 		variant: "warning",
 		sync: "rebuilding",
 		progress: 10,
@@ -49,7 +49,7 @@ test("health stays separate from a rebuild", () => {
 })
 
 test("check and repair are activity, not a health change by themselves", () => {
-	expect(getRaidStatus(device("PASSED", "check", "10%"))).toMatchObject({
+	expect(getRaidStatus(device("PASSED", "check", "10 / 100"))).toMatchObject({
 		health: "ok",
 		sync: "checking",
 		progress: 10,
@@ -63,6 +63,8 @@ test("missing sync progress is omitted", () => {
 	expect(getRaidStatus(device("WARNING", "resync")).progress).toBeUndefined()
 	expect(getRaidStatus(device("WARNING", "resync", "none")).progress).toBeUndefined()
 	expect(getRaidStatus(device("WARNING", "resync", "")).progress).toBeUndefined()
+	expect(getRaidStatus(device("WARNING", "resync", "delayed")).progress).toBeUndefined()
+	expect(getRaidStatus(device("WARNING", "resync", "42%")).progress).toBeUndefined()
 })
 
 test("sector fraction rounds and clamps", () => {
@@ -94,6 +96,34 @@ test("level and member count come from stored attributes", () => {
 	).toBeUndefined()
 })
 
+test("member count excludes empty slots reported as degraded", () => {
+	// QNAP: 32 reserved slots, 4 populated, so md reports degraded = 28
+	expect(
+		getRaidStatus(
+			device("WARNING", "idle", undefined, [
+				{ n: "RaidDisks", v: 0, rv: 32 },
+				{ n: "Degraded", v: 0, rv: 28 },
+			])
+		).members
+	).toBe(4)
+	// RAID5 with one of four disks missing
+	expect(
+		getRaidStatus(
+			device("WARNING", "recover", undefined, [
+				{ n: "RaidDisks", v: 0, rv: 4 },
+				{ n: "Degraded", v: 0, rv: 1 },
+			])
+		).members
+	).toBe(3)
+})
+
+test("a clean array resyncing is a warning, not degraded", () => {
+	expect(getRaidStatus(device("WARNING", "resync", "10 / 100"))).toMatchObject({
+		health: "warning",
+		sync: "rebuilding",
+	})
+})
+
 test("realtime keeps, updates and drops devices", () => {
 	const initial = [record("md0")]
 	const added = applyRaidDevices(initial, "create", record("md1"), "sys")
@@ -107,4 +137,11 @@ test("realtime keeps, updates and drops devices", () => {
 	expect(applyRaidDevices(updated, "update", record("md0", { system: "other" }), "sys").map((item) => item.id)).toEqual(
 		["md1"]
 	)
+})
+
+test("realtime returns the same list when nothing changes", () => {
+	const initial = [record("md0")]
+	expect(applyRaidDevices(initial, "update", record("sda", { type: "sat" }), "sys")).toBe(initial)
+	expect(applyRaidDevices(initial, "delete", record("md9"), "sys")).toBe(initial)
+	expect(applyRaidDevices(initial, "update", record("md5", { system: "other" }), "sys")).toBe(initial)
 })
