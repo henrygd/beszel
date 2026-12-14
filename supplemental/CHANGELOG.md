@@ -8,6 +8,8 @@
 
 - Add a Containers column to the systems overview (#2125)
 
+- Add a Last Seen column to the systems table (#2000)
+
 - Add a selection toolbar with bulk actions to the monitors and alert history tables (#2706)
 
 - Add a Phased badge for apt packages held back by phased rollouts, and exclude them from update counts (#2679)
