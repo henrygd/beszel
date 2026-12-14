@@ -2,8 +2,6 @@
 
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
-## X.Y.Z
-
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
 - Add a Containers column to the systems overview (#2125)
@@ -53,6 +51,8 @@
 - Fix container health alerts including container logs when `CONTAINER_DETAILS=false` (#3027)
 
 - Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
+
+- Fix non-default ports being appended to the path or query of bare HTTP monitor targets (#3043)
 
 - Fix GPU package power not being included when averaging records (#2924)
 
