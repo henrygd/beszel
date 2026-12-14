@@ -5,12 +5,13 @@ import {
 	BellIcon,
 	CopyIcon,
 	MoreHorizontalIcon,
+	NetworkIcon,
 	PauseCircleIcon,
 	PenBoxIcon,
 	PlayCircleIcon,
 	Trash2Icon,
 } from "lucide-react"
-import { memo, useMemo, useRef, useState } from "react"
+import { lazy, memo, Suspense, useMemo, useRef, useState } from "react"
 import { SystemDialog } from "@/components/add-system"
 import { AlertDialogContent as AlertsSheetContent, alertsSheetClassName } from "@/components/alerts/alerts-sheet"
 import { $router, navigate } from "@/components/router"
@@ -37,8 +38,13 @@ import { Sheet, SheetContent } from "@/components/ui/sheet"
 import { isReadOnlyUser, pb } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
 import { $alerts } from "@/lib/stores"
-import { cn, copyToClipboard } from "@/lib/utils"
+import { cn, copyToClipboard, supportsNetworkMonitors } from "@/lib/utils"
 import type { SystemRecord } from "@/types"
+
+// loaded on first use so the systems table doesn't pull in the monitor dialog
+const SystemAddMonitorDialog = lazy(() =>
+	import("@/components/network-monitors-table/monitor-dialog").then((m) => ({ default: m.SystemAddMonitorDialog }))
+)
 
 /** Menu item that opens the alerts sheet; the bell is filled when the system has alerts configured. */
 const AlertsMenuItem = ({ systemId, onSelect }: { systemId: string; onSelect: () => void }) => {
@@ -74,8 +80,11 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 	const editOpened = useRef(false)
 	const [alertsOpen, setAlertsOpen] = useState(false)
 	const alertsOpened = useRef(false)
+	const [addMonitorOpen, setAddMonitorOpen] = useState(false)
+	const addMonitorOpened = useRef(false)
 	const { t } = useLingui()
 	const { id, status, host, name } = system
+	const canAddMonitor = !isReadOnlyUser() && supportsNetworkMonitors(system)
 
 	return useMemo(() => {
 		return (
@@ -133,6 +142,17 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 								</>
 							)}
 						</DropdownMenuItem>
+						{canAddMonitor && (
+							<DropdownMenuItem
+								onSelect={() => {
+									addMonitorOpened.current = true
+									setAddMonitorOpen(true)
+								}}
+							>
+								<NetworkIcon className="me-2.5 size-4" />
+								<Trans>Add {{ foo: t`Monitor` }}</Trans>
+							</DropdownMenuItem>
+						)}
 						<DropdownMenuItem onClick={() => copyToClipboard(name)}>
 							<CopyIcon className="me-2.5 size-4" />
 							<Trans>Copy name</Trans>
@@ -160,6 +180,12 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 				<Dialog open={editOpen} onOpenChange={setEditOpen}>
 					{editOpened.current && <SystemDialog system={system} setOpen={setEditOpen} />}
 				</Dialog>
+				{/* add network monitor dialog */}
+				{canAddMonitor && addMonitorOpened.current && (
+					<Suspense fallback={null}>
+						<SystemAddMonitorDialog systemId={id} open={addMonitorOpen} setOpen={setAddMonitorOpen} />
+					</Suspense>
+				)}
 				{/* deletion dialog */}
 				<AlertDialog open={deleteOpen} onOpenChange={(open) => setDeleteOpen(open)}>
 					<AlertDialogContent>
@@ -189,5 +215,19 @@ export const ActionsButton = memo(({ system, variant = "ghost", showAlerts = fal
 				</AlertDialog>
 			</>
 		)
-	}, [id, status, host, name, system, t, deleteOpen, editOpen, alertsOpen, variant, showAlerts])
+	}, [
+		id,
+		status,
+		host,
+		name,
+		system,
+		t,
+		deleteOpen,
+		editOpen,
+		alertsOpen,
+		addMonitorOpen,
+		canAddMonitor,
+		variant,
+		showAlerts,
+	])
 })

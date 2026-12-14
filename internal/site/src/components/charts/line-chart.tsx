@@ -13,6 +13,8 @@ import { chartMargin, cn, formatShortDate } from "@/lib/utils"
 import type { ChartOptions, SystemStatsRecord } from "@/types"
 import { hasChartValues, useYAxisWidth } from "./hooks"
 import { ChartNoValues } from "./chart-no-values"
+import { isolatedDot } from "./isolated-dot"
+import { useChartSync } from "./sync"
 import type { AxisDomain } from "recharts/types/util/types"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 
@@ -28,28 +30,6 @@ export type DataPoint<T = SystemStatsRecord> = {
 	/** Which Y axis this series plots against. Defaults to "left". */
 	yAxisId?: "left" | "right"
 	strokeDasharray?: string
-}
-
-type IsolatedDotProps = {
-	key: string
-	cx: number
-	cy: number
-	stroke: string
-	index: number
-	points: { value: unknown }[]
-}
-
-const hasValue = (point?: { value: unknown }) => typeof point?.value === "number"
-
-/**
- * Dot renderer that only draws points with no value on either side. Without connectNulls
- * those points have no line segment, so they would otherwise only be visible on hover.
- */
-export function isolatedDot({ key, cx, cy, stroke, index, points }: IsolatedDotProps) {
-	if (!hasValue(points[index]) || hasValue(points[index - 1]) || hasValue(points[index + 1])) {
-		return <g key={key} />
-	}
-	return <circle key={key} cx={cx} cy={cy} r={2} fill={stroke} />
 }
 
 export default function LineChartDefault({
@@ -70,6 +50,7 @@ export default function LineChartDefault({
 	reverseStackOrder = false,
 	hideYAxis = false,
 	filter,
+	hiddenKeys,
 	truncate = false,
 	chartProps,
 	connectNulls,
@@ -97,6 +78,8 @@ export default function LineChartDefault({
 	reverseStackOrder?: boolean
 	hideYAxis?: boolean
 	filter?: string
+	/** Series names to leave out of the tooltip and legend, used instead of `filter` when given */
+	hiddenKeys?: Set<string>
 	truncate?: boolean
 	chartProps?: Omit<React.ComponentProps<typeof LineChart>, "data" | "margin">
 	connectNulls?: boolean
@@ -107,6 +90,7 @@ export default function LineChartDefault({
 	// and predictable, and this avoids depending on a second async width-measurement pass to settle
 	const rightAxisWidth = 38
 	const { isIntersecting, ref } = useIntersectionObserver({ freeze: false })
+	const chartSync = useChartSync(isIntersecting)
 	const sourceData = customData ?? chartData.systemStats ?? []
 	const [displayData, setDisplayData] = useState(sourceData)
 	const [displayMaxToggled, setDisplayMaxToggled] = useState(maxToggled)
@@ -125,7 +109,9 @@ export default function LineChartDefault({
 	}, [displayData, displayMaxToggled, isIntersecting, maxToggled, sourceData])
 
 	// Use a stable key derived from data point identities and visual properties
-	const linesKey = dataPoints?.map((d) => `${d.label}:${d.strokeOpacity}${d.dot}${d.yAxisId}${d.strokeDasharray}`).join("\0")
+	const linesKey = dataPoints
+		?.map((d) => `${d.label}:${d.strokeOpacity}${d.dot}${d.yAxisId}${d.strokeDasharray}`)
+		.join("\0")
 
 	const XAxis = xAxis(chartData.chartTime, displayData.at(-1)?.created)
 
@@ -170,7 +156,7 @@ export default function LineChartDefault({
 		return (
 			<ChartContainer
 				ref={ref}
-				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", {
+				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", chartSync.className, {
 					"opacity-100": yAxisWidth || hideYAxis,
 					"ps-4": hideYAxis,
 				})}
@@ -181,6 +167,7 @@ export default function LineChartDefault({
 					data={displayData}
 					margin={hideYAxis ? { ...chartMargin, left: 5 } : chartMargin}
 					{...chartProps}
+					{...chartSync.syncProps}
 				>
 					<CartesianGrid vertical={false} />
 					{!hideYAxis && (
@@ -223,14 +210,15 @@ export default function LineChartDefault({
 								contentFormatter={contentFormatter}
 								showTotal={showTotal}
 								filter={filter}
+								hiddenKeys={hiddenKeys}
 								truncate={truncate}
 							/>
 						}
 					/>
 					{Lines}
-					{legend && <ChartLegend content={<ChartLegendContent />} />}
+					{legend && <ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />}
 				</LineChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, hasRightAxis, filter, Lines, XAxis])
+	}, [displayData, yAxisWidth, hasRightAxis, filter, hiddenKeys, Lines, XAxis, chartSync])
 }
