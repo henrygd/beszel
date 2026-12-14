@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Pause area and line chart redraws while the browser tab is hidden (#3049)
+
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)

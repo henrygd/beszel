@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react"
 import { xAxis } from "@/components/ui/chart"
+import { useDocumentVisible } from "@/lib/use-document-visible"
 import type { ChartTimes } from "@/types"
 
 type ChartInput<Sample, Point> = {
@@ -45,12 +46,18 @@ export function getChartSnapshot<Sample extends { created: number }, Point>(
 	return { ...current, data, source: current.data, axis }
 }
 
+/**
+ * Returns what a chart should display. While the chart is scrolled offscreen or the tab is hidden,
+ * it keeps the last displayed snapshot so incoming samples don't redraw a plot nobody can see.
+ * Hidden tabs still receive data every second, and redrawing there only builds up garbage (#2909).
+ */
 export function useChartSnapshot<Sample extends { created: number }, Point>(
 	current: ChartInput<Sample, Point>,
-	visible: boolean
+	intersecting: boolean
 ) {
+	const pageVisible = useDocumentVisible()
 	const committed = useRef<ChartSnapshot<Sample, Point> | null>(null)
-	const snapshot = getChartSnapshot(committed.current, current, visible)
+	const snapshot = getChartSnapshot(committed.current, current, intersecting && pageVisible)
 	useLayoutEffect(() => {
 		committed.current = snapshot
 	}, [snapshot])
