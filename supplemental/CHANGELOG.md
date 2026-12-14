@@ -2,11 +2,15 @@
 
 - Show Linux MD RAID health in the storage pools table (#3018)
 
+- Skip unreadable dnf repositories when listing package updates (#3014)
+
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
 
 - Add a Containers column to the systems overview (#2125)
+
+- Add a Last Seen column to the systems table (#2000)
 
 - Add a selection toolbar with bulk actions to the monitors and alert history tables (#2706)
 
