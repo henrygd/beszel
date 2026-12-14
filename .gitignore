@@ -22,3 +22,9 @@ agent/lhm/bin
 dockerfile_agent_dev
 .cr-release-packages
 .tmp
+.DS_Store
+
+# Locally installed agent skills (npx skills add)
+.agents/skills
+.claude/skills
+skills-lock.json
