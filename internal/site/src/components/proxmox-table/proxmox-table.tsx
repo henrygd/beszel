@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import {
@@ -8,22 +7,19 @@ import {
 	getPaginationRowModel,
 	getSortedRowModel,
 	type Row,
-	type SortingState,
 	type Table as TableType,
 	useReactTable,
-	type VisibilityState,
 } from "@tanstack/react-table"
-import { LoaderCircleIcon, XIcon } from "lucide-react"
+import { LoaderCircleIcon } from "lucide-react"
 import { listenKeys } from "nanostores"
 import { memo, useEffect, useMemo, useRef, useState } from "react"
-import { Button } from "@/components/ui/button"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
-import { Input } from "@/components/ui/input"
+import { TableFilterInput, TableSettingsMenu, useTableSettings } from "@/components/ui/data-table-settings"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { pb } from "@/lib/api"
 import { $allSystemsById } from "@/lib/stores"
-import { useBrowserStorage } from "@/lib/utils"
+import { matchesTableFilter } from "@/lib/utils"
 import type { PveGuestRecord } from "@/types"
 import { GuestSheet } from "./guest-sheet"
 import { guestStatusLabel, guestTypeLabel, proxmoxGuestCols } from "./proxmox-table-columns"
@@ -33,13 +29,14 @@ const fields =
 
 export default function ProxmoxTable({ systemId }: { systemId?: string }) {
 	const [data, setData] = useState<PveGuestRecord[] | undefined>(undefined)
-	const [sorting, setSorting] = useBrowserStorage<SortingState>(
-		`sort-pve-${systemId ? 1 : 0}`,
-		[{ id: systemId ? "name" : "system", desc: false }],
-		sessionStorage
-	)
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
+	const tableSettings = useTableSettings({
+		colsKey: "pveCols",
+		sortKey: systemId ? "pveSortModeSystem" : "pveSortMode",
+		defaultSort: [{ id: systemId ? "name" : "system", desc: false }],
+		onSortingChange: resetPageIndex,
+	})
 
 	useEffect(() => {
 		// The hub replaces a system's guest snapshot on every update, so each
@@ -73,30 +70,37 @@ export default function ProxmoxTable({ systemId }: { systemId?: string }) {
 		})
 	}, [systemId])
 
-	// hide tags column when no guest has tags
-	const columnVisibility = useMemo<VisibilityState>(() => ({ tags: !!data?.some((g) => g.tags) }), [data])
+	// Leave out the system column on a system's page, and the tags column if no guest has tags
+	const hasTags = !!data?.some((guest) => guest.tags)
+	const columns = useMemo(
+		() =>
+			proxmoxGuestCols.filter((col) => {
+				if (systemId && col.id === "system") return false
+				if (!hasTags && col.id === "tags") return false
+				return true
+			}),
+		[systemId, hasTags]
+	)
 
 	const table = useReactTable({
 		data: data ?? [],
-		columns: systemId ? proxmoxGuestCols.filter((col) => col.id !== "system") : proxmoxGuestCols,
+		columns,
 		getCoreRowModel: getCoreRowModel(),
 		getSortedRowModel: getSortedRowModel(),
 		getFilteredRowModel: getFilteredRowModel(),
 		getPaginationRowModel: getPaginationRowModel(),
 		autoResetPageIndex: false,
 		onPaginationChange,
-		onSortingChange: (updater) => {
-			setSorting(updater)
-			resetPageIndex()
-		},
+		onSortingChange: tableSettings.onSortingChange,
+		onColumnVisibilityChange: tableSettings.onColumnVisibilityChange,
 		defaultColumn: {
 			sortUndefined: "last",
 			size: 100,
 			minSize: 0,
 		},
 		state: {
-			sorting,
-			columnVisibility,
+			sorting: tableSettings.sorting,
+			columnVisibility: tableSettings.columnVisibility,
 			globalFilter,
 			pagination,
 		},
@@ -106,13 +110,16 @@ export default function ProxmoxTable({ systemId }: { systemId?: string }) {
 		},
 		globalFilterFn: (row, _columnId, filterValue) => {
 			const guest = row.original
-			const systemName = $allSystemsById.get()[guest.system]?.name ?? ""
-			const searchString =
-				`${systemName} ${guest.vmid} ${guest.name} ${guestTypeLabel(guest.type)} ${guest.status} ${guestStatusLabel(guest.status)} ${guest.tags}`.toLowerCase()
-			return (filterValue as string)
-				.toLowerCase()
-				.split(" ")
-				.every((term) => searchString.includes(term))
+			return matchesTableFilter(
+				filterValue,
+				$allSystemsById.get()[guest.system]?.name,
+				guest.vmid,
+				guest.name,
+				guestTypeLabel(guest.type),
+				guest.status,
+				guestStatusLabel(guest.status),
+				guest.tags
+			)
 		},
 	})
 
@@ -151,30 +158,20 @@ export default function ProxmoxTable({ systemId }: { systemId?: string }) {
 							<Trans>Click on a VM or container to view more information.</Trans>
 						</CardDescription>
 					</div>
-					<div className="relative ms-auto w-full max-w-full md:w-64">
-						<Input
-							placeholder={t`Filter...`}
-							value={globalFilter}
-							onChange={(e) => table.setGlobalFilter(e.target.value)}
-							className="ps-4 pe-10 w-full"
-						/>
-						{globalFilter && (
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								aria-label={t`Clear`}
-								className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground"
-								onClick={() => table.setGlobalFilter("")}
-							>
-								<XIcon className="h-4 w-4" />
-							</Button>
-						)}
+					<div className="flex gap-2 ms-auto w-full md:w-auto">
+						<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
+						<TableSettingsMenu table={table} />
 					</div>
 				</div>
 			</CardHeader>
 			<div className="rounded-md">
-				<GuestsTable table={table} rows={rows} colLength={visibleColumns.length} data={data} />
+				<GuestsTable
+					table={table}
+					rows={rows}
+					colLength={visibleColumns.length}
+					visibleColumnsKey={visibleColumns.map((column) => column.id).join(",")}
+					data={data}
+				/>
 			</div>
 			<DataTablePagination table={table} showSelected={false} />
 		</Card>
@@ -199,11 +196,13 @@ const GuestsTable = memo(function GuestsTable({
 	table,
 	rows,
 	colLength,
+	visibleColumnsKey,
 	data,
 }: {
 	table: TableType<PveGuestRecord>
 	rows: Row<PveGuestRecord>[]
 	colLength: number
+	visibleColumnsKey: string
 	data: PveGuestRecord[] | undefined
 }) {
 	const activeGuest = useRef<PveGuestRecord | null>(null)
@@ -229,7 +228,9 @@ const GuestsTable = memo(function GuestsTable({
 				</TableHeader>
 				<TableBody>
 					{rows.length ? (
-						rows.map((row) => <GuestTableRow key={row.id} row={row} openSheet={openSheet} />)
+						rows.map((row) => (
+							<GuestTableRow key={row.id} row={row} openSheet={openSheet} visibleColumnsKey={visibleColumnsKey} />
+						))
 					) : (
 						<TableRow>
 							<TableCell colSpan={colLength} className="h-37 text-center pointer-events-none">
@@ -251,9 +252,13 @@ const GuestsTable = memo(function GuestsTable({
 const GuestTableRow = memo(function GuestTableRow({
 	row,
 	openSheet,
+	visibleColumnsKey: _visibleColumnsKey,
 }: {
 	row: Row<PveGuestRecord>
 	openSheet: (guest: PveGuestRecord) => void
+	// Column visibility doesn't change the row object identity, so this prop exists only
+	// to force a re-render (and a fresh row.getVisibleCells() read) when columns are toggled.
+	visibleColumnsKey: string
 }) {
 	return (
 		<TableRow className="cursor-pointer transition-opacity" onClick={() => openSheet(row.original)}>

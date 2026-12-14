@@ -164,6 +164,18 @@ func TestWebSocketClient_GetOptions(t *testing.T) {
 			expectedPath:   "/api/beszel/agent-connect",
 		},
 		{
+			name:           "wss stays wss",
+			inputURL:       "wss://hub.example.com",
+			expectedScheme: "wss",
+			expectedPath:   "/api/beszel/agent-connect",
+		},
+		{
+			name:           "ws stays ws",
+			inputURL:       "ws://localhost:8080",
+			expectedScheme: "ws",
+			expectedPath:   "/api/beszel/agent-connect",
+		},
+		{
 			name:           "existing path preservation",
 			inputURL:       "http://localhost:8080/custom/path",
 			expectedScheme: "ws",

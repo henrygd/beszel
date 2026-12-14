@@ -13,6 +13,8 @@ import { chartMargin, cn, formatShortDate } from "@/lib/utils"
 import type { ChartData, SystemStatsRecord } from "@/types"
 import { hasChartValues, useYAxisWidth } from "./hooks"
 import { ChartNoValues } from "./chart-no-values"
+import { isolatedDot } from "./isolated-dot"
+import { useChartSync } from "./sync"
 import type { AxisDomain } from "recharts/types/util/types"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 
@@ -42,6 +44,7 @@ export default function AreaChartDefault({
 	reverseStackOrder = false,
 	hideYAxis = false,
 	filter,
+	hiddenKeys,
 	truncate = false,
 	chartProps,
 }: {
@@ -63,11 +66,14 @@ export default function AreaChartDefault({
 	reverseStackOrder?: boolean
 	hideYAxis?: boolean
 	filter?: string
+	/** Series names to leave out of the tooltip, used instead of `filter` when given */
+	hiddenKeys?: Set<string>
 	truncate?: boolean
 	chartProps?: Omit<React.ComponentProps<typeof AreaChart>, "data" | "margin">
 }) {
 	const { yAxisWidth, updateYAxisWidth } = useYAxisWidth()
 	const { isIntersecting, ref } = useIntersectionObserver({ freeze: false })
+	const chartSync = useChartSync(isIntersecting)
 	const sourceData = customData ?? chartData.systemStats ?? []
 	const [displayData, setDisplayData] = useState(sourceData)
 	const [displayMaxToggled, setDisplayMaxToggled] = useState(maxToggled)
@@ -108,6 +114,7 @@ export default function AreaChartDefault({
 					stackId={dataPoint.stackId}
 					order={dataPoint.order || i}
 					activeDot={dataPoint.activeDot ?? true}
+					dot={isolatedDot}
 				/>
 			)
 		})
@@ -128,7 +135,7 @@ export default function AreaChartDefault({
 		return (
 			<ChartContainer
 				ref={ref}
-				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", {
+				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", chartSync.className, {
 					"opacity-100": yAxisWidth || hideYAxis,
 					"ps-4": hideYAxis,
 				})}
@@ -139,6 +146,7 @@ export default function AreaChartDefault({
 					data={displayData}
 					margin={hideYAxis ? { ...chartMargin, left: 5 } : chartMargin}
 					{...chartProps}
+					{...chartSync.syncProps}
 				>
 					<CartesianGrid vertical={false} />
 					{!hideYAxis && (
@@ -166,14 +174,15 @@ export default function AreaChartDefault({
 								contentFormatter={contentFormatter}
 								showTotal={showTotal}
 								filter={filter}
+								hiddenKeys={hiddenKeys}
 								truncate={truncate}
 							/>
 						}
 					/>
 					{Areas}
-					{legend && <ChartLegend content={<ChartLegendContent />} />}
+					{legend && <ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />}
 				</AreaChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, filter, Areas, XAxis])
+	}, [displayData, yAxisWidth, filter, hiddenKeys, Areas, XAxis, chartSync])
 }

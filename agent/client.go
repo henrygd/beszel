@@ -213,7 +213,7 @@ func (client *WebSocketClient) getOptions() *gws.ClientOption {
 	}
 
 	// update the hub url to use websocket scheme and api path
-	if client.hubURL.Scheme == "https" {
+	if client.hubURL.Scheme == "https" || client.hubURL.Scheme == "wss" {
 		client.hubURL.Scheme = "wss"
 	} else {
 		client.hubURL.Scheme = "ws"
