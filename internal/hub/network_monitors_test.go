@@ -323,6 +323,107 @@ func TestNetworkMonitorShortIDRequests(t *testing.T) {
 	}
 }
 
+func TestNetworkMonitorNameEditsPreserveHistory(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Example", "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+	// A display-only edit should also work for imported monitors with an existing ID.
+	record, err := createTestRecord(hub, "network_monitors", map[string]any{
+		"id": "imported01", "system": system.Id, "target": "http://LOCALHOST:80/health",
+		"protocol": "http", "interval": 60, "enabled": true,
+	})
+	require.NoError(t, err)
+	sample, err := createTestRecord(hub, "network_monitor_stats", map[string]any{
+		"system": system.Id, "monitor": record.Id, "type": "1m", "created": 1234567890000, "total_count": 1,
+	})
+	require.NoError(t, err)
+	bindNetworkMonitorsEvents(hub)
+	token, err := user.NewAuthToken()
+	require.NoError(t, err)
+	router, err := apis.NewRouter(hub)
+	require.NoError(t, err)
+	handler, err := router.BuildMux()
+	require.NoError(t, err)
+	for _, name := range []string{"Health check", "API health", ""} {
+		data, err := json.Marshal(map[string]string{"name": name})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+record.Id, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		saved, err := hub.FindRecordById("network_monitors", record.Id)
+		require.NoError(t, err)
+		assert.Equal(t, name, saved.GetString("name"))
+		assert.Equal(t, record.GetString("target"), saved.GetString("target"))
+	}
+	savedSample, err := hub.FindRecordById("network_monitor_stats", sample.Id)
+	require.NoError(t, err)
+	assert.Equal(t, record.Id, savedSample.GetString("monitor"))
+}
+
+func TestNetworkMonitorNameUniquePerSystem(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	bindNetworkMonitorsEvents(hub)
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	var systems []*core.Record
+	for _, id := range []string{"000000000000001", "000000000000002"} {
+		system, err := createTestRecord(hub, "systems", map[string]any{
+			"id": id, "name": id, "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+		})
+		require.NoError(t, err)
+		systems = append(systems, system)
+	}
+	create := func(system *core.Record, name, target string) (*core.Record, error) {
+		return createTestRecord(hub, "network_monitors", map[string]any{
+			"system": system.Id, "name": name, "target": target, "protocol": "icmp", "interval": 60,
+		})
+	}
+
+	gateway, err := create(systems[0], "Gateway", "gateway.example.com")
+	require.NoError(t, err)
+	// The same target on another system can share the name.
+	_, err = create(systems[1], "Gateway", "gateway.example.com")
+	require.NoError(t, err)
+	// Unnamed monitors don't conflict.
+	_, err = create(systems[0], "", "one.example.com")
+	require.NoError(t, err)
+	_, err = create(systems[0], "", "two.example.com")
+	require.NoError(t, err)
+	_, err = create(systems[0], "Gateway", "other.example.com")
+	require.Error(t, err)
+
+	// Changing the target gives the monitor a new ID, which must keep its name.
+	data, err := json.Marshal(map[string]any{"target": "router.example.com"})
+	require.NoError(t, err)
+	token, err := user.NewAuthToken()
+	require.NoError(t, err)
+	router, err := apis.NewRouter(hub)
+	require.NoError(t, err)
+	handler, err := router.BuildMux()
+	require.NoError(t, err)
+	request := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+gateway.Id, bytes.NewReader(data))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	record, err := hub.FindFirstRecordByFilter("network_monitors", "system = {:system} && name = 'Gateway'", map[string]any{"system": systems[0].Id})
+	require.NoError(t, err)
+	assert.NotEqual(t, gateway.Id, record.Id)
+	assert.Equal(t, "router.example.com", record.GetString("target"))
+}
+
 func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 	hub, testApp, err := createTestHub(t)
 	require.NoError(t, err)
@@ -330,11 +431,10 @@ func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 
 	collection, err := hub.FindCachedCollectionByNameOrId("network_monitors")
 	require.NoError(t, err)
-	assert.Nil(t, collection.Fields.GetByName("name"))
-
 	oldRecord := core.NewRecord(collection)
 	oldRecord.Load(map[string]any{
 		"system":        "sys123",
+		"name":          "Example",
 		"target":        "https://example.com",
 		"protocol":      "http",
 		"port":          443,
@@ -356,6 +456,7 @@ func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 	newRecord := copyMonitorToNewRecord(oldRecord, "next12345")
 
 	assert.Equal(t, "next12345", newRecord.Id)
+	assert.Equal(t, "Example", newRecord.GetString("name"))
 	assert.Equal(t, "https://example.com", newRecord.GetString("target"))
 	assert.Equal(t, "http", newRecord.GetString("protocol"))
 	assert.Equal(t, 443, newRecord.GetInt("port"))

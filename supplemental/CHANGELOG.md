@@ -1,3 +1,131 @@
+## Unreleased
+
+- Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
+
+- Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
+
+- Add a Containers column to the systems overview (#2125)
+
+- Add a selection toolbar with bulk actions to the monitors and alert history tables (#2706)
+
+- Add a Phased badge for apt packages held back by phased rollouts, and exclude them from update counts (#2679)
+
+- Show update counts for offline and paused systems (#2601)
+
+- Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
+
+- Add Proxmox VE guest monitoring, with charts for running VMs and LXC containers and a guests table, enabled with `PROXMOX_TOKEN`
+
+- Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)
+
+- Add an API keys settings page (#2786)
+
+- Add `AGENT_LISTEN` to serve the agent endpoint on a separate port (#2817)
+
+- Add accepted status codes to HTTP monitors (#2808)
+
+- Add an IP version setting to network monitors (#2742)
+
+- Add filtering and grouping of containers by Docker stack or Compose project (#2826)
+
+- Add the last btrfs scrub to storage pools, with progress while a scrub is running (#2986)
+
+- Add fan speeds from LibreHardwareMonitor on Windows (#2860)
+
+- Add the Wi-Fi profile name on Windows (#2563, #2859)
+
+- Add Wi-Fi collection for OpenWrt access point interfaces (#2507)
+
+- Show the number of active alerts on the favicon (#2779)
+
+- Show chart legends without hovering (#2424)
+
+- Add a Sync hover option to the system page view menu that shows the same point in time on all charts, as a crosshair only or with tooltips (#2798)
+
+- Use the same filter, sorting and column settings across tables (#2901)
+
+- Sandbox the hub systemd unit and tighten the agent unit (#2887)
+
+- Fix non-admin users being able to create systems shared with other users (#2938)
+
+- Fix container health alerts including container logs when `CONTAINER_DETAILS=false` (#3027)
+
+- Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
+
+- Fix non-default ports being appended to the path or query of bare HTTP monitor targets (#3043)
+
+- Fix GPU package power not being included when averaging records (#2924)
+
+- Fix alert history CSV exports splitting dates and names containing commas into extra columns (#3046)
+
+- Fix stale system details and empty service snapshots not being cleared (#2922)
+
+- Fix the network monitors section showing for systems without monitors (#2607)
+
+- Fix heartbeat errors exposing the full ping URL (#3034)
+
+- Fix isolated data points not showing in area charts (#3021)
+
+- Fix layout shift when the GPU and Containers tabs load (#2942)
+
+- Fix the container image update indicator being hidden for long container names (#2895)
+
+- Fix containers using different colors across Docker charts (#2423)
+
+- Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
+
+- Fix failed ZFS fetch cooldown not being cleared when an agent reconnects over WebSocket (#3036)
+
+- Fix All Containers hiding current containers after a page refresh (#3010)
+
+- Fix temperature alerts checking only one sensor, and name the sensor or disk in one-minute alert notifications (#2977)
+
+- Allow 1m, 5m, and 15m load average alert thresholds above 100 (#3044)
+
+- Fix Disk alerts triggering for extra filesystems with a total size of zero (#2982)
+
+- Fix container alert truncation splitting UTF-8 characters (#2905)
+
+- Fix the agent dropping TLS when `HUB_URL` uses the `wss` scheme (#2981)
+
+- Fix network interface rates not resetting to zero when network stats are reset (#3009)
+
+- Fix swap usage on non-Linux agents (#2844)
+
+- Fix md RAID and eMMC disk capacity being read with the wrong sector size (#2935)
+
+- Fix zpool scrub progress not showing while a scan is running (#2936)
+
+- Fix ZFS stats on QNAP QuTS hero (#2847)
+
+- Fix disk I/O stats for APFS volumes on macOS (#2843)
+
+- Fix the dashboard temperature not resetting when sensor collection is skipped (#2876)
+
+- Fix agent shutdown failing on unused health file paths (#2908)
+
+- Fix a data race when caching the SSH signer (#2882)
+
+- Fix the hub installer not mapping armv6l and armv8l to the ARM binary (#2995)
+
+- Fix the Homebrew agent to install from homebrew-core, and migrate existing tap installs (#2874)
+
+- Fix the login form not showing when initial requests stall or auth methods fail (#2915, #2885)
+
+- Fix editing one-time quiet hours whose start date is in the past (#3045)
+
+- Fix password managers autofilling a hidden field on the login form (#2913)
+
+- Fix short container statuses and sorting by years in the containers table (#2912)
+
+- Fix the CPU cores chart missing its y axis and stacking cores (#2511)
+
+- Fix realtime subscriptions continuing after leaving a page (#3037, #2917)
+
+- Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
+
+- Add sort and column settings to the Proxmox guests table, saved to user settings like other tables (#3039)
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)
