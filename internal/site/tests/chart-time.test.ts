@@ -124,6 +124,27 @@ describe("displayed chart snapshot", () => {
 		expect(resumed.axis).toMatchObject({ props: { domain: [start + 60_600 - 43_200_000, start + 60_600] } })
 	})
 
+	test("samples before the axis start are clipped so they can't set the y-axis scale", () => {
+		setSystemTime(start)
+		// A full 100-point cache with a spike 89 minutes ago (outside the 1h axis)
+		const data = Array.from({ length: 100 }, (_, i) => ({
+			created: start - (99 - i) * 60_000,
+			networkIn: i === 10 ? 500 : 5,
+			networkOut: 10,
+		}))
+		const input = { data, points: [networkIn()], maxToggled: false, chartTime: "1h" as const }
+		const snapshot = getChartSnapshot(null, input, true)
+		// the 1h axis may be cached by an earlier test, so read its start instead of assuming it
+		const [axisStart] = (snapshot.axis?.props as { domain: [number, number] }).domain
+		expect(snapshot.data[0].created).toBeLessThan(axisStart)
+		expect(snapshot.data[1].created).toBeGreaterThanOrEqual(axisStart)
+		expect(snapshot.data.at(-1)).toBe(data.at(-1))
+		expect(snapshot.data.some((row) => row.networkIn === 500)).toBe(false)
+		expect(data).toHaveLength(100)
+		// unchanged inputs keep the same clipped array for memoized charts
+		expect(getChartSnapshot(snapshot, input, true).data).toBe(snapshot.data)
+	})
+
 	test("visible snapshots use recreated inline series immediately and reuse the displayed axis", () => {
 		setSystemTime(start)
 		const input = { data: [sample], maxToggled: false, chartTime: "30d" as const }
