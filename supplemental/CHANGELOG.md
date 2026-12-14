@@ -116,6 +116,8 @@
 
 - Add sort and column settings to the Proxmox guests table, saved to user settings like other tables (#3039)
 
+- Fix the agent not reconnecting to the hub after Windows standby or hibernate (#2659)
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)
