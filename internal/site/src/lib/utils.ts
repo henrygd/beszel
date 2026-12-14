@@ -187,6 +187,28 @@ function numberLocale() {
 	return i18n.locale || undefined
 }
 
+const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>()
+
+/** Format an age in seconds as relative time in the app's language, e.g. "now", "5 min. ago", "3 days ago" */
+export function formatRelativeTime(ageSeconds: number) {
+	const locale = numberLocale()
+	let formatter = relativeTimeFormatters.get(locale ?? "")
+	if (!formatter) {
+		formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" })
+		relativeTimeFormatters.set(locale ?? "", formatter)
+	}
+	if (ageSeconds < 60) {
+		return formatter.format(-ageSeconds, "second")
+	}
+	if (ageSeconds < 3600) {
+		return formatter.format(-Math.floor(ageSeconds / 60), "minute")
+	}
+	if (ageSeconds < 86400) {
+		return formatter.format(-Math.floor(ageSeconds / 3600), "hour")
+	}
+	return formatter.format(-Math.floor(ageSeconds / 86400), "day")
+}
+
 /** Format number using the app's selected language (e.g. decimal and grouping separators) */
 export function formatNumber(num: number) {
 	return num.toLocaleString(numberLocale(), { numberingSystem: "latn" })

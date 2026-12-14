@@ -222,6 +222,8 @@ type Info struct {
 	// Containers is [runningContainers, numWithIssues], computed by the hub. Issues are
 	// unhealthy running containers plus crashed stopped ones.
 	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
+	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
+	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
 	// HardwareInventory is set when the agent reports a hardware inventory.
 	HardwareInventory bool `json:"hw,omitzero" cbor:"31,keyasint,omitempty"`
 }
