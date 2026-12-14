@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -179,6 +180,29 @@ func TestMonitorICMPExecOutput(t *testing.T) {
 			assert.Equal(t, tc.wantUs, responseUs)
 		})
 	}
+}
+
+func TestMonitorICMPExecStderr(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses a POSIX shell stub for ping")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho 'ping: permission denied (are you root?)' >&2\necho 'second line' >&2\nexit 1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ping"), []byte(script), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := monitorICMPExec(t.Context(), "127.0.0.1", false)
+	require.Error(t, err)
+	assert.Equal(t, "ping failed: exit status 1: ping: permission denied (are you root?)", err.Error())
+}
+
+func TestICMPSocketsDenied(t *testing.T) {
+	sockErr := func(errno syscall.Errno) error {
+		return &net.OpError{Op: "listen", Net: "ip4:icmp", Err: os.NewSyscallError("socket", errno)}
+	}
+	// Linux: raw socket without CAP_NET_RAW, datagram socket outside ping_group_range.
+	assert.True(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EACCES)))
+	assert.False(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EPROTONOSUPPORT)))
+	assert.False(t, icmpSocketsDenied(errors.New("not supported"), sockErr(syscall.EACCES)))
 }
 
 type icmpTestReply struct {
