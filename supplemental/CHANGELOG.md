@@ -62,6 +62,8 @@
 
 - Fix the network monitors section showing for systems without monitors (#2607)
 
+- Refresh the network monitor list when the browser reconnects (#2920)
+
 - Fix heartbeat errors exposing the full ping URL (#3034)
 
 - Fix isolated data points not showing in area charts (#3021)
