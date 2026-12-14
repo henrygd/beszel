@@ -70,6 +70,8 @@
 
 - Fix isolated data points not showing in area charts (#3021)
 
+- Fix offscreen chart data skewing the Y-axis scale (#3042)
+
 - Fix layout shift when the GPU and Containers tabs load (#2942)
 
 - Fix the container image update indicator being hidden for long container names (#2895)
