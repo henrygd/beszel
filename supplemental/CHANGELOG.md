@@ -56,6 +56,8 @@
 
 - Fix GPU package power not being included when averaging records (#2924)
 
+- Fix alert history CSV exports splitting dates and names containing commas into extra columns (#3046)
+
 - Fix stale system details and empty service snapshots not being cleared (#2922)
 
 - Fix the network monitors section showing for systems without monitors (#2607)
