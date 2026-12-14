@@ -1095,8 +1095,8 @@ type alertEvent struct {
 	System      string   `json:"system"` // system id; see systems map
 	Name        string   `json:"name"`   // alert name (CPU, Memory, StatusFailedServices, ...)
 	MonitorName string   `json:"monitor_name,omitempty"`
-	Value       *float64 `json:"value,omitempty"` // observed value that triggered the alert
-	TriggeredAt string   `json:"triggered_at"`    // RFC3339
+	Value       *float64 `json:"value,omitempty" jsonschema:"for system alerts (CPU, Memory, Disk, Temperature, ...) the configured alert threshold, not the measured value; for NetworkMonitorLoss the observed packet loss % and for NetworkMonitorCert the days left until the certificate expires (negative once expired)"`
+	TriggeredAt string   `json:"triggered_at"` // RFC3339
 	ResolvedAt  string   `json:"resolved_at,omitempty"`
 }
 
@@ -1397,6 +1397,7 @@ func (h *mcphub) listNetworkMonitors(ctx context.Context, req *mcpsdk.CallToolRe
 		Monitors: make([]networkMonitor, 0, len(records))}
 	for _, monitorRecord := range records {
 		monitor := networkMonitor{
+			Name:     monitorRecord.GetString("name"),
 			Target:   monitorRecord.GetString("target"),
 			System:   names[monitorRecord.GetString("system")],
 			Protocol: monitorRecord.GetString("protocol"), // icmp, tcp, http or dns
@@ -1429,6 +1430,7 @@ func microsecondsToMs(us float64) *float64 {
 }
 
 type networkMonitor struct {
+	Name         string   `json:"name,omitempty"`
 	Target       string   `json:"target"`
 	System       string   `json:"system,omitempty"`   // system name (only when listing across systems)
 	Protocol     string   `json:"protocol,omitempty"` // icmp, tcp, http or dns

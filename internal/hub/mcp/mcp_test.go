@@ -1102,7 +1102,7 @@ func TestMcpDiskHealth(t *testing.T) {
 func TestMcpNetworkMonitors(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	_, err := beszelTests.CreateRecord(hub, "network_monitors", map[string]any{
-		"system": userSystem.Id, "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
+		"system": userSystem.Id, "name": "DNS resolver", "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
 		// response times are stored in microseconds
 		"enabled": true, "res": 12500, "resAvg1h": 11000, "resMin1h": 9000, "resMax1h": 40250, "loss1h": 0.5,
 	})
@@ -1121,6 +1121,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	require.Len(t, monitors, 1)
 	monitor := monitors[0].(map[string]any)
 	require.Equal(t, "1.1.1.1", monitor["target"])
+	require.Equal(t, "DNS resolver", monitor["name"])
 	require.NotContains(t, monitor, "system")
 	require.Equal(t, "icmp", monitor["protocol"])
 	require.Equal(t, true, monitor["enabled"])
@@ -1135,6 +1136,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	monitors = data["monitors"].([]any)
 	require.Len(t, monitors, 2)
 	require.Equal(t, "example.com", monitors[0].(map[string]any)["target"])
+	require.NotContains(t, monitors[0].(map[string]any), "name")
 	require.Equal(t, "user-system-2", monitors[0].(map[string]any)["system"])
 	require.Equal(t, float64(80), monitors[0].(map[string]any)["latency_ms"])
 }
@@ -1188,6 +1190,41 @@ func TestMcpListAlertEvents(t *testing.T) {
 	superSession := mcpClient(t, server.URL, superToken)
 	data = callTool(t, superSession, "list_alert_events", nil)
 	require.Len(t, data["events"].([]any), 2)
+}
+
+// For system alerts the history value is the configured threshold (copied
+// from the alert record), so the output schema must say so; otherwise a model
+// reads an 80% CPU threshold as the measured CPU usage.
+func TestMcpListAlertEventsValueSchemaDescribesThreshold(t *testing.T) {
+	_, user, _, server, _ := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	listResult, err := session.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+	var outputSchema any
+	for _, tool := range listResult.Tools {
+		if tool.Name == "list_alert_events" {
+			outputSchema = tool.OutputSchema
+		}
+	}
+	require.NotNil(t, outputSchema)
+	raw, err := json.Marshal(outputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties struct {
+			Events struct {
+				Items struct {
+					Properties map[string]struct {
+						Description string `json:"description"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"events"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	value, ok := schema.Properties.Events.Items.Properties["value"]
+	require.True(t, ok, "events[].value should be in the output schema")
+	require.Contains(t, value.Description, "threshold")
+	require.Contains(t, value.Description, "not the measured value")
 }
 
 // getSystemIdByName returns a system's id by exact name.
