@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add an OS column to the systems table, with icons for common Linux distros (#2438)
+
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
