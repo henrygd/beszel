@@ -563,8 +563,13 @@ func NewSmartManager() (*SmartManager, error) {
 	if err != nil {
 		// Keep the previous fail-fast behavior unless this Linux host exposes
 		// eMMC or mdraid health via sysfs, in which case smartctl is optional.
-		if runtime.GOOS == "linux" && len(scanSysfsDevices()) > 0 {
-			slog.Warn("smartctl not found; only eMMC/mdraid health will be collected. Install smartctl or use an agent image with smartmontools for physical disk SMART", "err", err)
+		sysfsOnly := runtime.GOOS == "linux" && len(scanSysfsDevices()) > 0
+		collecting := "none"
+		if sysfsOnly {
+			collecting = "eMMC/mdraid only"
+		}
+		slog.Info("smartctl not found. Install smartmontools or use the henrygd/beszel-agent:alpine image for SMART", "collecting", collecting, "err", err)
+		if sysfsOnly {
 			return sm, nil
 		}
 		return nil, err

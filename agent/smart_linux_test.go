@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,8 +34,8 @@ func stubSmartctlDetection(t *testing.T) {
 }
 
 // When smartctl is missing but sysfs exposes eMMC/mdraid devices, the manager
-// degrades to sysfs-only collection and must warn about it (#2736).
-func TestNewSmartManagerWarnsWithoutSmartctl(t *testing.T) {
+// degrades to sysfs-only collection and logs why at the default level (#2736).
+func TestNewSmartManagerLogsSysfsOnlyWithoutSmartctl(t *testing.T) {
 	logs := captureSlog(t)
 	stubSmartctlDetection(t)
 
@@ -48,13 +49,12 @@ func TestNewSmartManagerWarnsWithoutSmartctl(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, sm)
 	assert.Empty(t, sm.smartctlPath)
-	assert.Contains(t, logs.String(), "level=WARN")
-	assert.Contains(t, logs.String(), "smartctl not found")
+	assertSmartctlMissingLogged(t, logs.String(), `collecting="eMMC/mdraid only"`)
 }
 
 // With neither smartctl nor sysfs devices the manager still fails fast, and
-// the sysfs-only warning must not fire.
-func TestNewSmartManagerNoWarnWithoutSmartctlOrSysfs(t *testing.T) {
+// logs the same message so users know why SMART is disabled.
+func TestNewSmartManagerLogsWithoutSmartctlOrSysfs(t *testing.T) {
 	logs := captureSlog(t)
 	stubSmartctlDetection(t)
 
@@ -65,5 +65,14 @@ func TestNewSmartManagerNoWarnWithoutSmartctlOrSysfs(t *testing.T) {
 	sm, err := NewSmartManager()
 	require.Error(t, err)
 	assert.Nil(t, sm)
-	assert.NotContains(t, logs.String(), "level=WARN")
+	assertSmartctlMissingLogged(t, logs.String(), "collecting=none")
+}
+
+// assertSmartctlMissingLogged checks the single info line logged when smartctl is missing.
+func assertSmartctlMissingLogged(t *testing.T, logs, collectingAttr string) {
+	t.Helper()
+	assert.Equal(t, 1, strings.Count(logs, "smartctl not found"), "logged exactly once")
+	assert.Contains(t, logs, "level=INFO")
+	assert.Contains(t, logs, "beszel-agent:alpine")
+	assert.Contains(t, logs, collectingAttr)
 }
