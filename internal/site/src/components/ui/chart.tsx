@@ -4,6 +4,7 @@ import * as RechartsPrimitive from "recharts"
 import { chartTimeData, cn, formatNumber } from "@/lib/utils"
 import type { ChartTimes } from "@/types"
 import { Separator } from "./separator"
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 import type { AxisDomain } from "recharts/types/util/types"
 import { timeTicks } from "d3-time"
 
@@ -101,6 +102,8 @@ const ChartTooltipContent = React.forwardRef<
 			labelKey?: string
 			unit?: string
 			filter?: string
+			/** Series names to leave out, used instead of `filter` when given */
+			hiddenKeys?: Set<string>
 			contentFormatter?: (item: unknown, key: string) => React.ReactNode | string
 			truncate?: boolean
 			showTotal?: boolean
@@ -126,6 +129,7 @@ const ChartTooltipContent = React.forwardRef<
 			labelKey,
 			unit,
 			filter,
+			hiddenKeys,
 			itemSorter,
 			contentFormatter: content = undefined,
 			truncate = false,
@@ -142,7 +146,9 @@ const ChartTooltipContent = React.forwardRef<
 		const totalName = typeof totalLabelNode === "string" ? totalLabelNode : t`Total`
 
 		React.useMemo(() => {
-			if (filter) {
+			if (hiddenKeys) {
+				payload = payload?.filter((item) => !hiddenKeys.has(item.name as string))
+			} else if (filter) {
 				const filterTerms = filter
 					.toLowerCase()
 					.split(" ")
@@ -340,6 +346,9 @@ ChartTooltipContent.displayName = "ChartTooltip"
 
 const ChartLegend = RechartsPrimitive.Legend
 
+/** Max number of items listed in a chart legend; the rest are shown in a "+N" tooltip */
+const LEGEND_LIMIT = 10
+
 const ChartLegendContent = React.forwardRef<
 	HTMLDivElement,
 	React.ComponentProps<"div"> &
@@ -347,15 +356,15 @@ const ChartLegendContent = React.forwardRef<
 			hideIcon?: boolean
 			nameKey?: string
 			reverse?: boolean
+			/** Item names to leave out of the legend */
+			exclude?: Set<string>
 		}
->(({ className, payload, verticalAlign = "bottom", reverse = false }, ref) => {
-	// const { config } = useChart()
-
-	if (!payload?.length) {
+>(({ className, payload, verticalAlign = "bottom", reverse = false, exclude }, ref) => {
+	const items = (reverse ? [...(payload ?? [])].reverse() : (payload ?? [])).filter((item) => !exclude?.has(item.value))
+	if (!items.length) {
 		return null
 	}
-
-	const reversedPayload = reverse ? [...payload].reverse() : payload
+	const overflow = items.slice(LEGEND_LIMIT)
 
 	return (
 		<div
@@ -366,37 +375,51 @@ const ChartLegendContent = React.forwardRef<
 				className
 			)}
 		>
-			{reversedPayload.map((item) => {
-				// const key = `${nameKey || item.dataKey || 'value'}`
-				// const itemConfig = getPayloadConfigFromPayload(config, item, key)
-
-				return (
-					<div
-						key={item.value}
-						className={cn(
-							// 'flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground text-muted-foreground'
-							"flex items-center gap-1.5 text-muted-foreground"
-						)}
-					>
-						{/* {itemConfig?.icon && !hideIcon ? (
-							<itemConfig.icon />
-						) : ( */}
-						<div
-							className="h-2 w-2 shrink-0 rounded-[2px]"
-							style={{
-								backgroundColor: item.color,
-							}}
-						/>
-						{item.value}
-						{/* )} */}
-						{/* {itemConfig?.label} */}
-					</div>
-				)
-			})}
+			{items.slice(0, LEGEND_LIMIT).map((item) => (
+				<ChartLegendItem key={item.value} item={item} />
+			))}
+			{overflow.length > 0 && <ChartLegendOverflow items={overflow} />}
 		</div>
 	)
 })
 ChartLegendContent.displayName = "ChartLegend"
+
+type LegendPayloadItem = NonNullable<RechartsPrimitive.LegendProps["payload"]>[number]
+
+/** "+N" that shows the hidden legend items in a tooltip on hover */
+function ChartLegendOverflow({ items }: { items: LegendPayloadItem[] }) {
+	// React events bubble through the tooltip portal to the recharts wrapper, which would
+	// otherwise treat moving over the (plot-overlapping) tooltip as hovering the chart
+	const stopPropagation = (e: React.MouseEvent) => e.stopPropagation()
+
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<button type="button" className="text-muted-foreground hover:text-foreground" onMouseMove={stopPropagation}>
+					+{items.length}
+				</button>
+			</TooltipTrigger>
+			<TooltipContent className="rounded-lg px-2.5 py-1.5 text-xs shadow-xl" onMouseMove={stopPropagation}>
+				<div className="grid gap-1.5 max-h-72 overflow-y-auto">
+					{items.map((item) => (
+						<ChartLegendItem key={item.value} item={item} />
+					))}
+				</div>
+			</TooltipContent>
+		</Tooltip>
+	)
+}
+
+function ChartLegendItem({ item }: { item: LegendPayloadItem }) {
+	return (
+		<div className="flex items-center gap-1.5 text-muted-foreground">
+			<div className="h-2 w-2 shrink-0 rounded-[2px]" style={{ backgroundColor: item.color }} />
+			<span className="truncate max-w-40" title={item.value}>
+				{item.value}
+			</span>
+		</div>
+	)
+}
 
 // Helper to extract item config from a payload.
 function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key: string) {
@@ -458,7 +481,7 @@ function createXAxisData(chartTime: ChartTimes): XAxisData {
 	}
 }
 
-function xAxis(chartTime: ChartTimes, lastCreated: number) {
+function xAxis(chartTime: ChartTimes, lastCreated?: number) {
 	if (!lastCreated) {
 		return null
 	}
