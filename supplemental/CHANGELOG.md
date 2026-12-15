@@ -2,6 +2,12 @@
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
+- Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
+
+- Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
+
+- Skip unreadable dnf repositories when listing package updates (#3014)
+
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
 - Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
@@ -48,6 +54,8 @@
 
 - Use the same filter, sorting and column settings across tables (#2901)
 
+- Use consistent icon buttons and tooltips across the web UI, and keep text selected in container logs and details when the view updates (#2569)
+
 - Sandbox the hub systemd unit and tighten the agent unit (#2887)
 
 - Fix non-admin users being able to create systems shared with other users (#2938)
@@ -69,6 +77,8 @@
 - Fix heartbeat errors exposing the full ping URL (#3034)
 
 - Fix isolated data points not showing in area charts (#3021)
+
+- Fix offscreen chart data skewing the Y-axis scale (#3042)
 
 - Fix layout shift when the GPU and Containers tabs load (#2942)
 
@@ -129,6 +139,8 @@
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 
 - Add sort and column settings to the Proxmox guests table, saved to user settings like other tables (#3039)
+
+- Fix the agent not reconnecting to the hub after Windows standby or hibernate (#2659)
 
 ## 0.21.2
 
