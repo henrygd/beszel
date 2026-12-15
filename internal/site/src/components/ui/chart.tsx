@@ -92,6 +92,18 @@ ChartContainer.displayName = "Chart"
 
 const ChartTooltip = RechartsPrimitive.Tooltip
 
+/** A tooltip row only renders for a finite number. Null, undefined, and NaN stay off the row, so a gap is not shown as 0 B or NaN. */
+function finiteTooltipValue(value: unknown): number | undefined {
+	if (typeof value === "number") {
+		return Number.isFinite(value) ? value : undefined
+	}
+	if (typeof value === "string" && value.trim() !== "") {
+		const numeric = Number(value)
+		return Number.isFinite(numeric) ? numeric : undefined
+	}
+	return undefined
+}
+
 const ChartTooltipContent = React.forwardRef<
 	HTMLDivElement,
 	React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
@@ -107,6 +119,8 @@ const ChartTooltipContent = React.forwardRef<
 			contentFormatter?: (item: unknown, key: string) => React.ReactNode | string
 			truncate?: boolean
 			showTotal?: boolean
+			/** Series names left out of the stacked sum. They still appear as their own rows. */
+			excludeFromTotal?: Set<string>
 			totalLabel?: React.ReactNode
 		}
 >(
@@ -131,6 +145,7 @@ const ChartTooltipContent = React.forwardRef<
 			contentFormatter: content = undefined,
 			truncate = false,
 			showTotal = false,
+			excludeFromTotal,
 			totalLabel,
 		},
 		ref
@@ -169,6 +184,9 @@ const ChartTooltipContent = React.forwardRef<
 			let hasNumericValue = false
 
 			for (const item of payload) {
+				if (excludeFromTotal?.has(item.name as string)) {
+					continue
+				}
 				const numericValue = typeof item.value === "number" ? item.value : Number(item.value)
 				if (Number.isFinite(numericValue)) {
 					totalValue += numericValue
@@ -207,7 +225,7 @@ const ChartTooltipContent = React.forwardRef<
 			}
 
 			return `${formatNumber(totalValue)}${unit ?? ""}`
-		}, [color, content, formatter, nameKey, payload, showTotal, totalName, unit])
+		}, [color, content, excludeFromTotal, formatter, nameKey, payload, showTotal, totalName, unit])
 
 		const tooltipLabel = React.useMemo(() => {
 			if (hideLabel || !payload?.length) {
@@ -234,7 +252,7 @@ const ChartTooltipContent = React.forwardRef<
 			return null
 		}
 
-		payload = payload.filter((item) => item.value != null)
+		payload = payload.filter((item) => finiteTooltipValue(item.value) !== undefined)
 		if (!payload.length) {
 			return null
 		}

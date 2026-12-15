@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Show total RAM as a line on the memory chart
+
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
 - Skip unreadable dnf repositories when listing package updates (#3014)

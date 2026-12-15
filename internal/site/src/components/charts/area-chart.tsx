@@ -26,6 +26,9 @@ export type DataPoint<T = SystemStatsRecord> = {
 	stackId?: string | number
 	order?: number
 	strokeOpacity?: number
+	strokeDasharray?: string
+	/** Leave this series out of the stacked tooltip sum. */
+	excludeFromTotal?: boolean
 	activeDot?: boolean
 }
 
@@ -38,6 +41,8 @@ export default function AreaChartDefault({
 	contentFormatter,
 	dataPoints,
 	domain,
+	/** Leave the Y scale to Recharts. Does not apply the [0, "auto"] fallback. */
+	autoYDomain = false,
 	legend,
 	itemSorter,
 	showTotal = false,
@@ -59,6 +64,7 @@ export default function AreaChartDefault({
 	// biome-ignore lint/suspicious/noExplicitAny: accepts DataPoint with different generic types
 	dataPoints?: DataPoint<any>[]
 	domain?: AxisDomain
+	autoYDomain?: boolean
 	legend?: boolean
 	showTotal?: boolean
 	// biome-ignore lint/suspicious/noExplicitAny: recharts tooltip item interop
@@ -88,7 +94,10 @@ export default function AreaChartDefault({
 	const areasKey = useMemo(
 		() =>
 			displayPoints
-				?.map((d) => `${d.label}:${d.color}:${d.opacity}:${d.strokeOpacity}:${d.stackId}:${d.order}:${d.activeDot}`)
+				?.map(
+					(d) =>
+						`${d.label}:${d.color}:${d.opacity}:${d.strokeOpacity}:${d.strokeDasharray}:${d.excludeFromTotal}:${d.stackId}:${d.order}:${d.activeDot}`
+				)
 				.join("\0"),
 		[displayPoints]
 	)
@@ -109,6 +118,7 @@ export default function AreaChartDefault({
 					fillOpacity={dataPoint.opacity}
 					stroke={color}
 					strokeOpacity={dataPoint.strokeOpacity}
+					strokeDasharray={dataPoint.strokeDasharray}
 					isAnimationActive={false}
 					stackId={dataPoint.stackId}
 					order={dataPoint.order || i}
@@ -129,6 +139,11 @@ export default function AreaChartDefault({
 		// if (logRender) {
 		// console.log("Rendered", dataPoints?.map((d) => d.label).join(", "), new Date())
 		// }
+		const yDomain = autoYDomain ? undefined : (domain ?? [0, max ?? "auto"])
+		const yScale = autoYDomain ? {} : { domain: yDomain, ticks: fixedDomainTicks(yDomain) }
+		const excludeFromTotal = new Set(
+			displayPoints?.filter((point) => point.excludeFromTotal).map((point) => point.label)
+		)
 		return (
 			<ChartContainer
 				ref={ref}
@@ -152,8 +167,7 @@ export default function AreaChartDefault({
 							orientation={chartData.orientation}
 							className="tracking-tighter"
 							width={yAxisWidth}
-							domain={domain ?? [0, max ?? "auto"]}
-							ticks={fixedDomainTicks(domain ?? [0, max ?? "auto"])}
+							{...yScale}
 							tickFormatter={(value, index) => updateYAxisWidth(tickFormatter(value, index))}
 							tickLine={false}
 							axisLine={false}
@@ -170,6 +184,7 @@ export default function AreaChartDefault({
 								labelFormatter={(_, data) => formatShortDate(data[0].payload.created)}
 								contentFormatter={contentFormatter}
 								showTotal={showTotal}
+								excludeFromTotal={excludeFromTotal}
 								filter={filter}
 								hiddenKeys={hiddenKeys}
 								truncate={truncate}
@@ -181,5 +196,5 @@ export default function AreaChartDefault({
 				</AreaChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, filter, hiddenKeys, Areas, XAxis, chartSync])
+	}, [displayData, displayPoints, yAxisWidth, filter, hiddenKeys, Areas, XAxis, chartSync, domain, autoYDomain, max])
 }

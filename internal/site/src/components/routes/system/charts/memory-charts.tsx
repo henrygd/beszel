@@ -8,6 +8,7 @@ import type { ChartData, SystemStatsRecord } from "@/types"
 import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
+import { memoryTotalBytes, memoryTotalDomain } from "./memory-total"
 
 /**
  * Converts deprecated GB memory values from records before 0.21.1 to bytes.
@@ -42,8 +43,7 @@ export function MemoryChart({
 	maxValues: boolean
 }) {
 	const maxValSelect = isLongerChart ? <SelectAvgMax max={maxValues} /> : null
-	const lastStats = chartData.systemStats.at(-1)?.stats
-	const totalMem = lastStats?.mem?.[0] ?? gbToBytes(lastStats?.m) ?? 0
+	const totalDomain = memoryTotalDomain(chartData.systemStats)
 	const hasZfsArc = chartData.systemStats.some((record) => record.stats?.mem?.[3] || record.stats?.mz)
 
 	return (
@@ -58,7 +58,8 @@ export function MemoryChart({
 			<AreaChartDefault
 				chartData={chartData}
 				legend={true}
-				domain={[0, totalMem]}
+				domain={totalDomain}
+				autoYDomain={!totalDomain}
 				itemSorter={(a, b) => a.order - b.order}
 				maxToggled={showMax}
 				showTotal={true}
@@ -95,6 +96,15 @@ export function MemoryChart({
 						opacity: 0.4,
 						stackId: "1",
 						order: 1,
+					},
+					{
+						label: t`Total`,
+						dataKey: ({ stats }) => memoryTotalBytes(stats),
+						color: 1,
+						opacity: 0,
+						strokeDasharray: "4 3",
+						excludeFromTotal: true,
+						order: 4,
 					},
 				]}
 			/>
