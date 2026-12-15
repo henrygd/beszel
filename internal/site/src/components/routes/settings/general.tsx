@@ -31,8 +31,8 @@ export default function SettingsProfilePage({ userSettings }: { userSettings: Us
 		setIsLoading(true)
 		const formData = new FormData(e.target as HTMLFormElement)
 		const data = Object.fromEntries(formData) as Partial<UserSettings>
-		// convert boolean form fields from string to boolean
-		;(data as any).cpuFixed = formData.get("cpuFixed") === "true"
+		// form values are strings, but this setting is stored as a boolean
+		data.cpuFixed = formData.get("cpuFixed") === "true"
 		await saveSettings(data)
 		// apply the saved default time period to the active charts
 		$chartTime.set(getUserChartTime())
@@ -179,9 +179,7 @@ export default function SettingsProfilePage({ userSettings }: { userSettings: Us
 									<SelectItem value="false">
 										<Trans>Dynamic</Trans>
 									</SelectItem>
-									<SelectItem value="true">
-										<Trans comment="CPU chart Y-axis scale option">0 – 100 %</Trans>
-									</SelectItem>
+									<SelectItem value="true">0–100%</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
