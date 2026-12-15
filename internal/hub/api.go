@@ -25,6 +25,7 @@ import (
 	"github.com/henrygd/beszel/internal/hub/config"
 	"github.com/henrygd/beszel/internal/hub/mcp"
 	"github.com/henrygd/beszel/internal/hub/systems"
+	"github.com/henrygd/beszel/internal/hub/transport"
 	"github.com/henrygd/beszel/internal/hub/utils"
 )
 
@@ -222,6 +223,8 @@ func (h *Hub) registerApiRoutes(se *core.ServeEvent) error {
 	apiAuth.GET("/systemd/logs", h.getSystemdLogs)
 	// get pending package updates
 	apiAuth.GET("/package-updates", h.getPackageUpdates)
+	// get live details for a Proxmox VE guest
+	apiAuth.GET("/proxmox/guest", h.getProxmoxGuest)
 	// /containers routes
 	if enabled, _ := utils.GetEnv("CONTAINER_DETAILS"); enabled != "false" {
 		// get container logs
@@ -494,6 +497,35 @@ func (h *Hub) getSystemdInfo(e *core.RequestEvent) error {
 	e.Response.Header().Set("Cache-Control", "private, max-age=60")
 	e.Response.Header().Add("Vary", "Authorization")
 	return e.JSON(http.StatusOK, map[string]any{"details": details})
+}
+
+// getProxmoxGuest handles GET /api/beszel/proxmox/guest requests.
+func (h *Hub) getProxmoxGuest(e *core.RequestEvent) error {
+	query := e.Request.URL.Query()
+	systemID := query.Get("system")
+	vmid, err := strconv.ParseUint(query.Get("vmid"), 10, 32)
+	if systemID == "" || err != nil || vmid == 0 {
+		return e.BadRequestError("Invalid system or vmid parameter", nil)
+	}
+	system, err := h.sm.GetSystem(systemID)
+	if err != nil || !system.HasUser(e.App, e.Auth) {
+		return e.NotFoundError("", nil)
+	}
+	// only fetch details for guests currently reported on this system
+	if _, err := e.App.FindRecordById("pve_guests", systems.ProxmoxGuestId(systemID, uint32(vmid))); err != nil {
+		return e.NotFoundError("", err)
+	}
+	details, err := system.FetchProxmoxGuestDetails(uint32(vmid))
+	if err != nil {
+		// show the agent's message, which can explain how to fix the problem
+		if agentErr, ok := errors.AsType[transport.AgentError](err); ok {
+			return e.InternalServerError(agentErr.Error(), err)
+		}
+		return e.InternalServerError("", err)
+	}
+	e.Response.Header().Set("Cache-Control", "private, max-age=60")
+	e.Response.Header().Add("Vary", "Authorization")
+	return e.JSON(http.StatusOK, details)
 }
 
 // getSystemdLogs handles GET /api/beszel/systemd/logs requests.
