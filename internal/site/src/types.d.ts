@@ -37,6 +37,10 @@ export interface SystemRecord extends RecordModel {
 export interface WiFi {
 	s?: string
 	r?: number
+	/** access point; r is the average RSSI of associated clients */
+	a?: boolean
+	/** connection profile name (Windows), only sent when it differs from the SSID */
+	p?: string
 }
 
 export interface SystemInfo {
@@ -76,7 +80,7 @@ export interface SystemInfo {
 	jl?: boolean
 	/** system is using podman */
 	p?: boolean
-	/** highest gpu utilization */
+	/** highest gpu utilization (present, even if 0, when the system has GPU data) */
 	g?: number
 	/** dashboard display temperature */
 	dt?: number
@@ -88,10 +92,18 @@ export interface SystemInfo {
 	efs?: Record<string, number>
 	/** services [totalServices, numFailedServices] */
 	sv?: [number, number]
+	/** unix timestamp of last agent data delivery */
+	ls?: number
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
-	pu?: [number, number?]
+	pu?: [number, number?, number?]
+	/** proxmox guests [total, running], missing if the last poll failed (use pvc to check if configured) */
+	pve?: [number, number]
+	/** proxmox monitoring is configured on the agent */
+	pvc?: boolean
+	/** containers [running, withIssues] (issues: unhealthy running + crashed stopped) */
+	cn?: [number, number]
 }
 
 export interface SystemStats {
@@ -234,6 +246,8 @@ export interface PackageUpdate {
 	current?: string
 	available: string
 	security?: boolean
+	/** true if the package is held back by a phased update rollout */
+	phased?: boolean
 }
 
 export interface PackageUpdates {
@@ -313,6 +327,62 @@ interface ContainerStats {
 	nr?: number
 	/** bandwidth bytes [sent, recv] */
 	b?: [number, number]
+	/** disk io bytes [read, write] (proxmox guests) */
+	d?: [number, number]
+}
+
+/** Proxmox VE guest sample stored in pve_stats */
+export interface PveGuestStats {
+	/** vmid */
+	i: number
+	/** name */
+	n: string
+	/** cpu percent of host */
+	c: number
+	/** memory used (mb) */
+	m: number
+	/** network bytes per second [sent, recv] */
+	b?: [number, number]
+	/** disk bytes per second [read, write] */
+	d?: [number, number]
+}
+
+export interface PveStatsRecord extends RecordModel {
+	system: string
+	stats: PveGuestStats[]
+	created: string | number
+}
+
+/** Latest snapshot of a Proxmox VE guest (pve_guests) */
+export interface PveGuestRecord extends RecordModel {
+	id: string
+	system: string
+	vmid: number
+	name: string
+	type: "qemu" | "lxc"
+	/** running, stopped, paused, suspended, unknown */
+	status: string
+	/** cpu percent of host */
+	cpu: number
+	/** vcpus */
+	maxcpu: number
+	/** memory bytes */
+	mem: number
+	maxmem: number
+	/** disk bytes used (always 0 for qemu) */
+	disk: number
+	maxdisk: number
+	/** bytes per second */
+	netSent: number
+	netRecv: number
+	diskRead: number
+	diskWrite: number
+	/** seconds */
+	uptime: number
+	/** semicolon separated */
+	tags: string
+	hastate: string
+	updated: number
 }
 
 export interface SystemStatsRecord extends RecordModel {
@@ -363,6 +433,7 @@ export interface ContainerRecord extends RecordModel {
 	image: string
 	updatable?: boolean
 	ports: string
+	stack?: string
 	cpu: number
 	memory: number
 	net: number
@@ -405,9 +476,34 @@ export interface UserSettings {
 	monitorCols?: Record<string, boolean>
 	monitorSortMode?: Array<{ id: string; desc: boolean }>
 	monitorSortModeSystem?: Array<{ id: string; desc: boolean }>
+	containerCols?: Record<string, boolean>
+	containerSortMode?: Array<{ id: string; desc: boolean }>
+	containerSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the containers table is grouped by stack */
+	containerGroupByStack?: boolean
+	/** whether the all-systems network monitors table is grouped by name */
+	monitorGroupByName?: boolean
+	systemdCols?: Record<string, boolean>
+	systemdSortMode?: Array<{ id: string; desc: boolean }>
+	smartCols?: Record<string, boolean>
+	smartSortMode?: Array<{ id: string; desc: boolean }>
+	smartSortModeSystem?: Array<{ id: string; desc: boolean }>
+	zfsCols?: Record<string, boolean>
+	zfsSortMode?: Array<{ id: string; desc: boolean }>
+	packageUpdateCols?: Record<string, boolean>
+	packageUpdateSortMode?: Array<{ id: string; desc: boolean }>
+	alertsHistoryCols?: Record<string, boolean>
+	alertsHistorySortMode?: Array<{ id: string; desc: boolean }>
+	pveCols?: Record<string, boolean>
+	pveSortMode?: Array<{ id: string; desc: boolean }>
+	pveSortModeSystem?: Array<{ id: string; desc: boolean }>
 	grid?: boolean
 	displayMode?: "default" | "tabs"
+	/** Sync hover position across charts (#611) */
+	chartSync?: ChartSync
 }
+
+export type ChartSync = "off" | "crosshair" | "tooltip"
 
 type ChartDataContainer = {
 	created: number | null
@@ -685,12 +781,18 @@ export interface UpdateInfo {
 export interface NetworkMonitorRecord {
 	id: string
 	system: string
+	/** Optional display name; the target is shown when empty. */
+	name: string
 	target: string
 	protocol: "icmp" | "tcp" | "http" | "dns"
 	port: number
 	server: string
 	/** Skip TLS certificate verification for HTTPS targets. */
 	skipTlsVerify: boolean
+	/** Address family the agent probes over: 0 (auto), 4 (IPv4), or 6 (IPv6). */
+	ipVersion: 0 | 4 | 6
+	/** Accepted HTTP status codes and ranges, such as "200-299,401". Empty means any status below 400. */
+	statusCodes: string
 	res: number
 	resMin1h: number
 	resMax1h: number

@@ -2,7 +2,9 @@ import { t } from "@lingui/core/macro"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 import type * as React from "react"
+import { useId } from "react"
 
+import { ChartSyncGroup } from "@/components/charts/sync-group"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -43,6 +45,8 @@ function SheetContent({
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
 	side?: "top" | "right" | "bottom" | "left"
 }) {
+	// keep synced chart hover inside this sheet
+	const chartSyncId = useId()
 	return (
 		<SheetPortal>
 			<SheetOverlay />
@@ -62,7 +66,7 @@ function SheetContent({
 				)}
 				{...props}
 			>
-				{children}
+				<ChartSyncGroup.Provider value={chartSyncId}>{children}</ChartSyncGroup.Provider>
 				<Button
 					variant="ghost"
 					size="icon"

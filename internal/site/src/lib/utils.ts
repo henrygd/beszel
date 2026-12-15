@@ -97,12 +97,12 @@ export const formatDay = (timestamp: string) => {
 }
 
 export const updateFavicon = (() => {
-	let prevDownCount = 0
-	return (downCount = 0) => {
-		if (downCount === prevDownCount) {
+	let prevAlertCount = 0
+	return (alertCount = 0) => {
+		if (alertCount === prevAlertCount) {
 			return
 		}
-		prevDownCount = downCount
+		prevAlertCount = alertCount
 		const svg = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 70">
   <defs>
@@ -112,10 +112,10 @@ export const updateFavicon = (() => {
     </linearGradient>
   </defs>
   <path fill="url(#gradient)" d="M35 70H0V0h35q4.4 0 8.2 1.7a21.4 21.4 0 0 1 6.6 4.5q2.9 2.8 4.5 6.6Q56 16.7 56 21a15.4 15.4 0 0 1-.3 3.2 17.6 17.6 0 0 1-.2.8 19.4 19.4 0 0 1-1.5 4 17 17 0 0 1-2.4 3.4 13.5 13.5 0 0 1-2.6 2.3 12.5 12.5 0 0 1-.4.3q1.7 1 3 2.5Q53 39.1 54 41a18.3 18.3 0 0 1 1.5 4 17.4 17.4 0 0 1 .5 3 15.3 15.3 0 0 1 0 1q0 4.4-1.7 8.2a21.4 21.4 0 0 1-4.5 6.6q-2.8 2.9-6.6 4.6Q39.4 70 35 70ZM14 14v14h21a7 7 0 0 0 2.3-.3 6.6 6.6 0 0 0 .4-.2Q39 27 40 26a6.9 6.9 0 0 0 1.5-2.2q.5-1.3.5-2.8a7 7 0 0 0-.4-2.3 6.6 6.6 0 0 0-.1-.4Q40.9 17 40 16a7 7 0 0 0-2.3-1.4 6.9 6.9 0 0 0-2.5-.6 7.9 7.9 0 0 0-.2 0H14Zm0 28v14h21a7 7 0 0 0 2.3-.4 6.6 6.6 0 0 0 .4-.1Q39 54.9 40 54a7 7 0 0 0 1.5-2.2 6.9 6.9 0 0 0 .5-2.6 7.9 7.9 0 0 0 0-.2 7 7 0 0 0-.4-2.3 6.6 6.6 0 0 0-.1-.4Q40.9 45 40 44a7 7 0 0 0-2.3-1.5 6.9 6.9 0 0 0-2.5-.6 7.9 7.9 0 0 0-.2 0H14Z"/>
-  ${downCount > 0 &&
+  ${alertCount > 0 &&
 			`
 		<circle cx="40" cy="50" r="22" fill="#f00"/>
-  	<text x="40" y="60" font-size="34" text-anchor="middle" fill="#fff" font-family="Arial" font-weight="bold">${downCount}</text>
+  	<text x="40" y="60" font-size="34" text-anchor="middle" fill="#fff" font-family="Arial" font-weight="bold">${alertCount}</text>
 	`
 			}
 </svg>
@@ -185,6 +185,28 @@ export function toFixedFloat(num: number, digits: number) {
 /** Locale used for number formatting: the app's selected language, not the browser's */
 function numberLocale() {
 	return i18n.locale || undefined
+}
+
+const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>()
+
+/** Format an age in seconds as relative time in the app's language, e.g. "now", "5 min. ago", "3 days ago" */
+export function formatRelativeTime(ageSeconds: number) {
+	const locale = numberLocale()
+	let formatter = relativeTimeFormatters.get(locale ?? "")
+	if (!formatter) {
+		formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" })
+		relativeTimeFormatters.set(locale ?? "", formatter)
+	}
+	if (ageSeconds < 60) {
+		return formatter.format(-ageSeconds, "second")
+	}
+	if (ageSeconds < 3600) {
+		return formatter.format(-Math.floor(ageSeconds / 60), "minute")
+	}
+	if (ageSeconds < 86400) {
+		return formatter.format(-Math.floor(ageSeconds / 3600), "hour")
+	}
+	return formatter.format(-Math.floor(ageSeconds / 86400), "day")
 }
 
 /** Format number using the app's selected language (e.g. decimal and grouping separators) */
@@ -335,7 +357,7 @@ export function formatBytes(
 export const chartMargin = { top: 12, right: 5 }
 
 /**
- * Retuns value of system host, truncating full path if socket.
+ * Returns value of system host, truncating full path if socket.
  * @example
  * // Assuming system.host is "/var/run/beszel.sock"
  * const hostname = getHostDisplayValue(system) // hostname will be "beszel.sock"
@@ -493,19 +515,7 @@ export function runOnce<T extends (...args: any[]) => any>(fn: T): T {
 	}) as T
 }
 
-/** Parses a filter string into OR'd groups of AND'd terms: "a b, c" -> [["a","b"], ["c"]] */
-export function parseFilterGroups(value: string): string[][] {
-	return value
-		.toLowerCase()
-		.split(",")
-		.map((group) => group.trim().split(" ").filter((term) => term.length > 0))
-		.filter((terms) => terms.length > 0)
-}
-
-/** True if every term in at least one OR'd group is found in searchString. */
-export function matchesFilterGroups(searchString: string, groups: string[][]): boolean {
-	return groups.some((terms) => terms.every((term) => searchString.includes(term)))
-}
+export { matchesFilterGroups, matchesTableFilter, parseFilterGroups } from "./table-filter"
 
 /** Format seconds to hours, minutes, or seconds */
 export function secondsToString(seconds: number, unit: "hour" | "minute" | "day"): string {

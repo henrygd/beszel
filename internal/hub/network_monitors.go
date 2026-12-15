@@ -3,6 +3,7 @@ package hub
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -22,12 +23,30 @@ func generateMonitorID(systemId string, config monitor.Config) string {
 	if config.Protocol == "dns" {
 		args = append(args, config.Server)
 	}
+	// only add the IP version when set, so Auto monitors keep their existing IDs while
+	// IPv4 and IPv6 monitors for the same target get distinct ones
+	if config.IPVersion != monitor.IPVersionAuto {
+		args = append(args, strconv.FormatUint(uint64(config.IPVersion), 10))
+	}
 	// Meet the record ID minimum without changing existing IDs of six or more characters.
 	return fmt.Sprintf("%06s", systems.MakeStableHashId(args...))
 }
 
 // bindNetworkMonitorsEvents keeps monitor records and agent monitor state in sync.
 func bindNetworkMonitorsEvents(hub *Hub) {
+	// reject IP versions the agent can't apply, since it would otherwise fail every probe
+	hub.OnRecordValidate("network_monitors").BindFunc(func(e *core.RecordEvent) error {
+		ipVersion := e.Record.GetInt("ipVersion")
+		if ipVersion < 0 || ipVersion > 255 || !monitor.ValidIPVersion(uint8(ipVersion)) {
+			return fmt.Errorf("invalid IP version: %d", ipVersion)
+		}
+		// the field pattern can't compare range bounds, and a reversed range would fail every probe
+		if err := validateStatusCodeRanges(e.Record.GetString("statusCodes")); err != nil {
+			return err
+		}
+		return e.Next()
+	})
+
 	// on create, make sure the id is set to a stable hash
 	hub.OnRecordCreate("network_monitors").BindFunc(func(e *core.RecordEvent) error {
 		systemID := e.Record.GetString("system")
@@ -56,10 +75,11 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 	})
 
 	// On API update requests, if the monitor config changed in a way that requires a new ID, create a new
-	// record with the new ID and delete the old one. Otherwise, just update the existing monitor on the agent.
+	// record with the new ID and delete the old one. Sync probe changes to the agent.
 	hub.OnRecordUpdateRequest("network_monitors").BindFunc(func(e *core.RecordRequestEvent) error {
 		systemID := e.Record.GetString("system")
-		if systemID != e.Record.Original().GetString("system") {
+		original := e.Record.Original()
+		if systemID != original.GetString("system") {
 			requestInfo, err := e.RequestInfo()
 			if err != nil {
 				return err
@@ -75,6 +95,10 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 			if !canAccess {
 				return e.ForbiddenError("", nil)
 			}
+		} else if e.Record.GetBool("enabled") == original.GetBool("enabled") &&
+			*monitorConfigFromRecord(e.Record) == *monitorConfigFromRecord(original) {
+			// A display-only edit keeps the record, history and running probe in place.
+			return e.Next()
 		}
 		protocol := e.Record.GetString("protocol")
 		// only tcp uses port - set other protocols port to zero
@@ -85,36 +109,46 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 		if protocol != "dns" {
 			e.Record.Set("server", "")
 		}
-		// only http uses TLS verification - clear it for other protocols
+		// only http uses TLS verification and status codes - clear them for other protocols
 		if protocol != "http" {
 			e.Record.Set("skipTlsVerify", false)
+			e.Record.Set("statusCodes", "")
 		}
 		ID := generateMonitorID(systemID, *monitorConfigFromRecord(e.Record))
 		if ID != e.Record.Id {
 			newRecord := copyMonitorToNewRecord(e.Record, ID)
-			if err := e.App.Save(newRecord); err != nil {
-				return err
-			}
-			if err := e.App.Delete(e.Record); err != nil {
-				return err
-			}
-			return nil
+			// Delete first so the new record can reuse the unique name; the transaction
+			// keeps the old record if saving the new one fails.
+			return e.App.RunInTransaction(func(tx core.App) error {
+				if err := tx.Delete(e.Record); err != nil {
+					return err
+				}
+				return tx.Save(newRecord)
+			})
 		}
 		err := e.Next()
 		if err != nil {
 			return err
 		}
-		if e.Record.GetBool("enabled") {
-			// if the monitor is enabled, sync the updated config to the agent now
-			runNow := !e.Record.Original().GetBool("enabled")
-			err = hub.upsertNetworkMonitor(e.Record, runNow)
-		} else {
-			// if the monitor is paused, remove it from the agent
-			err = hub.deleteNetworkMonitor(e.Record)
-		}
-		if err != nil {
-			hub.Logger().Warn("failed to sync updated monitor", "system", systemID, "monitor", e.Record.Id, "err", err)
-		}
+		// Sync with the agent in the background, like on create. Batch requests run inside a
+		// transaction holding the only write connection, so saving the probe result here would
+		// block until the batch times out. It also keeps bulk resumes from waiting on every probe.
+		record := e.Record
+		enabled := record.GetBool("enabled")
+		runNow := enabled && !original.GetBool("enabled")
+		go func() {
+			var err error
+			if enabled {
+				// if the monitor is enabled, sync the updated config to the agent now
+				err = hub.upsertNetworkMonitor(record, runNow)
+			} else {
+				// if the monitor is paused, remove it from the agent
+				err = hub.deleteNetworkMonitor(record)
+			}
+			if err != nil {
+				hub.Logger().Warn("failed to sync updated monitor", "system", systemID, "monitor", record.Id, "err", err)
+			}
+		}()
 		return nil
 	})
 
@@ -125,6 +159,23 @@ func bindNetworkMonitorsEvents(hub *Hub) {
 		}
 		return e.Next()
 	})
+}
+
+// validateStatusCodeRanges rejects ranges whose start is greater than their end, such as
+// "299-200". The format itself is enforced by the statusCodes field pattern.
+func validateStatusCodeRanges(spec string) error {
+	for entry := range strings.SplitSeq(spec, ",") {
+		low, high, isRange := strings.Cut(entry, "-")
+		if !isRange {
+			continue
+		}
+		first, err1 := strconv.Atoi(low)
+		last, err2 := strconv.Atoi(high)
+		if err1 == nil && err2 == nil && first > last {
+			return fmt.Errorf("invalid status code range: %s", entry)
+		}
+	}
+	return nil
 }
 
 // monitorConfigFromRecord builds a monitor config from a network_monitors record.
@@ -138,6 +189,8 @@ func monitorConfigFromRecord(record *core.Record) *monitor.Config {
 		Server:   record.GetString("server"),
 		// SkipTLSVerify is a probe option, not part of the monitor's identity, so it does not affect the ID.
 		SkipTLSVerify: record.GetBool("skipTlsVerify"),
+		IPVersion:     uint8(record.GetInt("ipVersion")),
+		StatusCodes:   record.GetString("statusCodes"),
 	}
 }
 
@@ -162,7 +215,7 @@ func copyMonitorToNewRecord(oldRecord *core.Record, newID string) *core.Record {
 	collection := oldRecord.Collection()
 	newRecord := core.NewRecord(collection)
 	newRecord.Id = newID
-	fields := []string{"system", "target", "protocol", "port", "server", "interval", "enabled", "skipTlsVerify"}
+	fields := []string{"system", "name", "target", "protocol", "port", "server", "interval", "enabled", "skipTlsVerify", "ipVersion", "statusCodes"}
 	for _, field := range fields {
 		newRecord.Set(field, oldRecord.Get(field))
 	}

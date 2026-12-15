@@ -3,35 +3,44 @@ import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import {
 	type ColumnFiltersState,
+	type ExpandedState,
 	flexRender,
 	getCoreRowModel,
+	getExpandedRowModel,
 	getFilteredRowModel,
+	getGroupedRowModel,
 	getPaginationRowModel,
 	getSortedRowModel,
 	type Row,
-	type SortingState,
 	type Table as TableType,
 	useReactTable,
-	type VisibilityState,
 } from "@tanstack/react-table"
-import { memo, type RefObject, useEffect, useRef, useState } from "react"
+import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "react"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
-import { Input } from "@/components/ui/input"
+import {
+	TableFilterInput,
+	TableSettingsMenu,
+	TableSettingsSection,
+	useTableSettings,
+} from "@/components/ui/data-table-settings"
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { pb } from "@/lib/api"
+import { pb, queueUserSettings } from "@/lib/api"
+import { mergeContainerRecords } from "@/lib/containers"
 import type { ContainerRecord } from "@/types"
 import { containerChartCols } from "@/components/containers-table/containers-table-columns"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { type ContainerHealth, ContainerHealthLabels } from "@/lib/enums"
-import { cn, useBrowserStorage } from "@/lib/utils"
+import { cn, matchesTableFilter } from "@/lib/utils"
 import { Sheet, SheetTitle, SheetHeader, SheetContent, SheetDescription } from "../ui/sheet"
 import { FullscreenContentDialog } from "@/components/ui/fullscreen-content-dialog"
-import { Button } from "@/components/ui/button"
-import { $allSystemsById } from "@/lib/stores"
-import { LoaderCircleIcon, MaximizeIcon, RefreshCwIcon, XIcon } from "lucide-react"
+import { $allSystemsById, $userSettings } from "@/lib/stores"
+import { GroupIcon, LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
 import { Separator } from "../ui/separator"
+import { isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
 import { $router, Link } from "../router"
 import { listenKeys } from "nanostores"
+import { useStore } from "@nanostores/react"
 import { getPagePath } from "@nanostores/router"
 import { LogsDisplay, LogsFullscreenDialog, LogsTimestampToggle } from "@/components/logs-display"
 import { IconButton } from "@/components/ui/icon-button"
@@ -41,37 +50,46 @@ const syntaxTheme = "github-dark-dimmed"
 
 export default function ContainersTable({ systemId }: { systemId?: string }) {
 	const [data, setData] = useState<ContainerRecord[] | undefined>(undefined)
-	const [sorting, setSorting] = useBrowserStorage<SortingState>(
-		`sort-c-${systemId ? 1 : 0}`,
-		[{ id: systemId ? "name" : "system", desc: false }],
-		sessionStorage
-	)
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
-
-	// Hide ports column if no ports are present
-	useEffect(() => {
-		if (data) {
-			const hasPorts = data.some((container) => container.ports)
-			setColumnVisibility((prev) => {
-				if (prev.ports === hasPorts) {
-					return prev
-				}
-				return { ...prev, ports: hasPorts }
-			})
-		}
-	}, [data])
-
 	const [rowSelection, setRowSelection] = useState({})
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
+	const tableSettings = useTableSettings({
+		colsKey: "containerCols",
+		sortKey: systemId ? "containerSortModeSystem" : "containerSortMode",
+		defaultSort: [{ id: systemId ? "name" : "system", desc: false }],
+		onSortingChange: resetPageIndex,
+	})
+
+	// Leave out the ports and stack columns if no container has them
+	const hasPorts = !!data?.some((container) => container.ports)
+	const hasStack = !!data?.some((container) => container.stack)
+	const columns = useMemo(
+		() =>
+			containerChartCols.filter((col) => {
+				if (systemId && col.id === "system") return false
+				if (!hasPorts && col.id === "ports") return false
+				if (!hasStack && col.id === "stack") return false
+				return true
+			}),
+		[systemId, hasPorts, hasStack]
+	)
+
+	const { containerGroupByStack } = useStore($userSettings, { keys: ["containerGroupByStack"] })
+	const groupByStack = hasStack && !!containerGroupByStack
+	const [expanded, setExpanded] = useState<ExpandedState>({})
+	const setGroupByStack = (value: boolean) => {
+		$userSettings.setKey("containerGroupByStack", value)
+		queueUserSettings({ containerGroupByStack: value })
+		resetPageIndex()
+	}
 
 	useEffect(() => {
 		function fetchData(systemId?: string) {
 			return pb
 				.collection<ContainerRecord>("containers")
 				.getList(0, 2000, {
-					fields: "id,name,image,updatable,ports,cpu,memory,net,health,status,system,updated",
+					fields: "id,name,image,updatable,ports,stack,cpu,memory,net,health,status,system,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 					requestKey: `containers-${systemId ?? "all"}`,
 				})
@@ -85,23 +103,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 						})
 						return
 					}
-					setData((curItems) => {
-						const lastUpdated = Math.max(items[0].updated, items.at(-1)?.updated ?? 0)
-						const containerIds = new Set()
-						const newItems: ContainerRecord[] = []
-						for (const item of items) {
-							if (Math.abs(lastUpdated - item.updated) < 70_000) {
-								containerIds.add(item.id)
-								newItems.push(item)
-							}
-						}
-						for (const item of curItems ?? []) {
-							if (!containerIds.has(item.id) && lastUpdated - item.updated < 70_000) {
-								newItems.push(item)
-							}
-						}
-						return newItems
-					})
+					setData((curItems) => mergeContainerRecords(items, curItems))
 				})
 				.catch((e) => {
 					if (!e?.isAbort) console.error(e)
@@ -130,31 +132,40 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 
 	const table = useReactTable({
 		data: data ?? [],
-		columns: containerChartCols.filter((col) => (systemId ? col.id !== "system" : true)),
+		columns,
 		getCoreRowModel: getCoreRowModel(),
 		getSortedRowModel: getSortedRowModel(),
 		getFilteredRowModel: getFilteredRowModel(),
 		getPaginationRowModel: getPaginationRowModel(),
+		getGroupedRowModel: getGroupedRowModel(),
+		getExpandedRowModel: getExpandedRowModel(),
+		// keep stacks open across data refreshes
+		autoResetExpanded: false,
+		// the stack is shown on the group row instead
+		groupedColumnMode: "remove",
+		onExpandedChange: setExpanded,
 		autoResetPageIndex: false,
 		onPaginationChange,
-		onSortingChange: (updater) => {
-			setSorting(updater)
-			resetPageIndex()
-		},
+		onSortingChange: tableSettings.onSortingChange,
 		onColumnFiltersChange: setColumnFilters,
-		onColumnVisibilityChange: setColumnVisibility,
+		onColumnVisibilityChange: tableSettings.onColumnVisibilityChange,
 		onRowSelectionChange: setRowSelection,
 		defaultColumn: {
 			sortUndefined: "last",
 			size: 100,
 			minSize: 0,
+			// no default aggregation (shown as raw text), so group rows only fill columns that define one
+			aggregatedCell: undefined,
+			aggregationFn: undefined,
 		},
 		state: {
-			sorting,
+			sorting: tableSettings.sorting,
 			columnFilters,
-			columnVisibility,
+			columnVisibility: tableSettings.columnVisibility,
 			rowSelection,
 			globalFilter,
+			grouping: groupByStack ? ["stack"] : [],
+			expanded,
 			pagination,
 		},
 		onGlobalFilterChange: (value) => {
@@ -163,19 +174,17 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 		},
 		globalFilterFn: (row, _columnId, filterValue) => {
 			const container = row.original
-			const systemName = $allSystemsById.get()[container.system]?.name ?? ""
-			const id = container.id ?? ""
-			const name = container.name ?? ""
-			const status = container.status ?? ""
-			const healthLabel = ContainerHealthLabels[container.health as ContainerHealth] ?? ""
-			const image = container.image ?? ""
-			const ports = container.ports ?? ""
-			const searchString = `${systemName} ${id} ${name} ${healthLabel} ${status} ${image} ${ports}`.toLowerCase()
-
-			return (filterValue as string)
-				.toLowerCase()
-				.split(" ")
-				.every((term) => searchString.includes(term))
+			return matchesTableFilter(
+				filterValue,
+				$allSystemsById.get()[container.system]?.name,
+				container.id,
+				container.name,
+				container.stack,
+				ContainerHealthLabels[container.health as ContainerHealth],
+				container.status,
+				container.image,
+				container.ports
+			)
 		},
 	})
 
@@ -194,30 +203,32 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 							<Trans>Click on a container to view more information.</Trans>
 						</CardDescription>
 					</div>
-					<div className="relative ms-auto w-full max-w-full md:w-64">
-						<Input
-							placeholder={t`Filter...`}
-							value={globalFilter}
-							onChange={(e) => table.setGlobalFilter(e.target.value)}
-							className="ps-4 pe-10 w-full"
-						/>
-						{globalFilter && (
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								aria-label={t`Clear`}
-								className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground"
-								onClick={() => table.setGlobalFilter("")}
-							>
-								<XIcon className="h-4 w-4" />
-							</Button>
-						)}
+					<div className="flex gap-2 ms-auto w-full md:w-auto">
+						<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
+						<TableSettingsMenu table={table}>
+							{hasStack ? (
+								<TableSettingsSection Icon={GroupIcon} title={<Trans>Group By</Trans>}>
+									<DropdownMenuCheckboxItem
+										onSelect={(e) => e.preventDefault()}
+										checked={groupByStack}
+										onCheckedChange={(value) => setGroupByStack(!!value)}
+									>
+										{t({ message: "Stack", context: "Docker stack" })}
+									</DropdownMenuCheckboxItem>
+								</TableSettingsSection>
+							) : null}
+						</TableSettingsMenu>
 					</div>
 				</div>
 			</CardHeader>
 			<div className="rounded-md">
-				<AllContainersTable table={table} rows={rows} colLength={visibleColumns.length} data={data} />
+				<AllContainersTable
+					table={table}
+					rows={rows}
+					colLength={visibleColumns.length}
+					visibleColumnsKey={visibleColumns.map((column) => column.id).join(",")}
+					data={data}
+				/>
 			</div>
 			<DataTablePagination table={table} showSelected={false} />
 		</Card>
@@ -228,11 +239,13 @@ const AllContainersTable = memo(function AllContainersTable({
 	table,
 	rows,
 	colLength,
+	visibleColumnsKey,
 	data,
 }: {
 	table: TableType<ContainerRecord>
 	rows: Row<ContainerRecord>[]
 	colLength: number
+	visibleColumnsKey: string
 	data: ContainerRecord[] | undefined
 }) {
 	const activeContainer = useRef<ContainerRecord | null>(null)
@@ -248,7 +261,9 @@ const AllContainersTable = memo(function AllContainersTable({
 				<ContainersTableHead table={table} />
 				<TableBody>
 					{rows.length ? (
-						rows.map((row) => <ContainerTableRow key={row.id} row={row} openSheet={openSheet} />)
+						mapGroupedRows(rows, (row) => (
+							<ContainerTableRow key={row.id} row={row} openSheet={openSheet} visibleColumnsKey={visibleColumnsKey} />
+						))
 					) : (
 						<TableRow>
 							<TableCell colSpan={colLength} className="h-37 text-center pointer-events-none">
@@ -464,9 +479,13 @@ function ContainersTableHead({ table }: { table: TableType<ContainerRecord> }) {
 const ContainerTableRow = memo(function ContainerTableRow({
 	row,
 	openSheet,
+	visibleColumnsKey: _visibleColumnsKey,
 }: {
 	row: Row<ContainerRecord>
 	openSheet: (container: ContainerRecord) => void
+	// Column visibility doesn't change the row object identity, so this prop exists only
+	// to force a re-render (and a fresh row.getVisibleCells() read) when columns are toggled.
+	visibleColumnsKey: string
 }) {
 	return (
 		<TableRow
@@ -474,10 +493,10 @@ const ContainerTableRow = memo(function ContainerTableRow({
 			className="cursor-pointer transition-opacity"
 			onClick={() => openSheet(row.original)}
 		>
-			{row.getVisibleCells().map((cell) => (
+			{row.getVisibleCells().map((cell, i) => (
 				<TableCell
 					key={cell.id}
-					className="py-0 ps-4.5"
+					className={cn("py-0 ps-4.5", i === 0 && isInGroup(row) && "ps-10")}
 					style={{
 						height: 54,
 						width: cell.column.getSize(),

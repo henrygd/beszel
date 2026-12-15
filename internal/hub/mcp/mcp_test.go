@@ -182,7 +182,13 @@ func callTool(t *testing.T, session *mcpsdk.ClientSession, name string, args map
 	require.NotNil(t, result)
 	require.False(t, result.IsError)
 	require.NotNil(t, result.StructuredContent)
-	return result.StructuredContent.(map[string]any)
+	// The SDK client decodes numbers as json.Number since v1.9; round-trip the
+	// content so numbers are float64, as a JSON client sees them.
+	raw, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	var content map[string]any
+	require.NoError(t, json.Unmarshal(raw, &content))
+	return content
 }
 
 // callToolError invokes a tool expecting a tool error result, returned as text.
@@ -510,6 +516,55 @@ func TestMcpListContainersShareAll(t *testing.T) {
 	require.Equal(t, "other-system", data["containers"].([]any)[0].(map[string]any)["system"])
 }
 
+func TestMcpListContainersState(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	// docker status text -> expected state, using the hub's rules for stopped
+	// and crashed containers
+	statuses := []struct {
+		status string
+		state  string
+	}{
+		{"", "running"}, // older agents send running containers without a status
+		{"Up 2 hours", "running"},
+		{"Up 3 days (healthy)", "running"},
+		{"Up 2 days (Paused)", "stopped"},
+		{"Created", "stopped"},
+		{"Exited (0) 2 hours ago", "stopped"},
+		{"Exited (143) 2 hours ago", "stopped"}, // SIGTERM from docker stop
+		{"Exited (137) 2 hours ago", "crashed"}, // SIGKILL, usually OOM
+		{"Exited (1) 5 minutes ago", "crashed"},
+		{"Restarting (1) 5 seconds ago", "crashed"},
+		{"Dead", "crashed"},
+	}
+	expected := map[string][]string{}
+	for i, s := range statuses {
+		name := fmt.Sprintf("c%02d", i)
+		createContainer(t, hub, fmt.Sprintf("cccccc0000%02d", i), userSystem.Id, map[string]any{"name": name, "status": s.status})
+		expected[s.state] = append(expected[s.state], name)
+	}
+	session := mcpClient(t, server.URL, user.Token)
+
+	// every container reports its state
+	data := callTool(t, session, "list_containers", map[string]any{"sort": "name"})
+	containers := data["containers"].([]any)
+	require.Len(t, containers, len(statuses))
+	for i, c := range containers {
+		require.Equal(t, statuses[i].state, c.(map[string]any)["state"], "status %q", statuses[i].status)
+	}
+
+	// the state filter selects exactly the containers that report that state
+	for _, state := range []string{"running", "stopped", "crashed"} {
+		data := callTool(t, session, "list_containers", map[string]any{"sort": "name", "state": state})
+		var names []string
+		for _, c := range data["containers"].([]any) {
+			names = append(names, c.(map[string]any)["name"].(string))
+		}
+		require.Equal(t, expected[state], names, "state %s", state)
+	}
+
+	require.Contains(t, callToolError(t, session, "list_containers", map[string]any{"state": "paused"}), "invalid state")
+}
+
 func TestMcpListAlerts(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)
@@ -705,6 +760,62 @@ func TestMcpStatsUntil(t *testing.T) {
 	require.Contains(t, errText, "invalid until")
 }
 
+func TestMcpStatsSummaryUsesStoredPeaks(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	// rollup records hold window averages plus the peaks within each window:
+	// one minute at 100% CPU inside an otherwise idle 20 minutes
+	const gib = 1024 * 1024 * 1024
+	createHistoryRecord(t, hub, "system_stats", userSystem.Id, "20m", map[string]any{
+		"cpu": 9.75, "cpum": 100,
+		"mp": 40, "mem": [4]uint64{16 * gib, 6 * gib, 0, 0}, "memm": 15 * gib,
+		"b": [2]uint64{1000, 2000}, "bm": [2]uint64{50000, 60000},
+		"dio": [2]uint64{300, 400}, "diom": [2]uint64{70000, 80000},
+	}, 120)
+	createHistoryRecord(t, hub, "system_stats", userSystem.Id, "20m", map[string]any{
+		"cpu": 5, "cpum": 7, "mp": 50, "mem": [4]uint64{16 * gib, 8 * gib, 0, 0},
+		"b": [2]uint64{1500, 1000}, "dio": [2]uint64{500, 100},
+	}, 60)
+	// rollup created by an older hub with deprecated MB/s network and GB memory fields
+	createHistoryRecord(t, hub, "system_stats", userSystem.Id, "20m", map[string]any{
+		"cpu": 6, "ns": 0.01, "nr": 0.02, "nsm": 0.5, "nrm": 0.01,
+		"mp": 30, "m": 8, "mu": 2.4, "mm": 7,
+	}, 40)
+
+	// the default 24 hour range uses 20m records
+	data := callTool(t, session, "get_system_stats", map[string]any{"system": "user-system-1"})
+	require.Equal(t, "20m", data["period"])
+	summary := data["summary"].(map[string]any)
+	// peaks come from the stored maxima, not the highest window average
+	require.Equal(t, float64(100), summary["max_cpu_pct"])
+	require.Equal(t, 93.75, summary["max_memory_pct"])
+	require.Equal(t, []any{float64(524288), float64(60000)}, summary["max_bandwidth_bps"])
+	require.Equal(t, []any{float64(70000), float64(80000)}, summary["max_disk_io_bps"])
+	// averages are unchanged
+	require.InDelta(t, 6.9167, summary["avg_cpu_pct"], 0.001)
+	require.InDelta(t, 40, summary["avg_memory_pct"], 0.001)
+	// samples still report the window averages
+	samples := data["samples"].([]any)
+	require.Len(t, samples, 3)
+	require.Equal(t, 9.75, samples[0].(map[string]any)["cpu_pct"])
+	require.Equal(t, float64(40), samples[0].(map[string]any)["memory_pct"])
+	// each peak carries the time of the record holding it
+	times := make([]any, len(samples))
+	for i, sample := range samples {
+		times[i] = sample.(map[string]any)["time"]
+	}
+	require.Equal(t, times[0], summary["max_cpu_time"])
+	require.Equal(t, times[0], summary["max_memory_time"])
+	require.Equal(t, []any{times[2], times[0]}, summary["max_bandwidth_time"])
+	require.Equal(t, []any{times[0], times[0]}, summary["max_disk_io_time"])
+
+	// the peak of older records comes from the deprecated GB fields
+	data = callTool(t, session, "get_system_stats", map[string]any{"system": "user-system-1", "period": "20m", "hours": 1})
+	summary = data["summary"].(map[string]any)
+	require.Equal(t, float64(1), summary["count"])
+	require.Equal(t, 87.5, summary["max_memory_pct"])
+}
+
 func TestMcpContainerStats(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)
@@ -801,27 +912,29 @@ func TestMcpTruncatedSystems(t *testing.T) {
 
 func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
-	// pending package updates ("pu": [total, security]), battery ("bat":
+	// pending package updates ("pu": [total, security, phased]), battery ("bat":
 	// [percent, charge state]) and connected Wi-Fi ("wf") come from system info
 	reloadSystem := hubFindSystem(t, hub, userSystem.Id)
 	reloadSystem.Set("info", map[string]any{
 		"cpu": 42,
 		"dt":  61.5,
-		"pu":  [2]uint16{12, 2},
-		"bat": [2]int{80, 3}, // plain ints: json/v2 encodes [2]uint8 as base64
+		"pu":  [3]uint16{12, 2, 3}, // [total, security, phased]
+		"bat": [2]int{80, 3},       // plain ints: json/v2 encodes [2]uint8 as base64
 		"wf": map[string]any{
 			"wlan0": map[string]any{"s": "home", "r": -52},
 			"wlan1": map[string]any{"s": "guest"}, // associated, no RSSI
+			"ap0":   map[string]any{"s": "router", "r": -40, "a": true},
 		},
 	})
 	require.NoError(t, hub.Save(reloadSystem))
 	session := mcpClient(t, server.URL, user.Token)
 	data := callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
-	require.Equal(t, map[string]any{"total": float64(12), "security": float64(2)}, data["updates"])
+	require.Equal(t, map[string]any{"total": float64(12), "security": float64(2), "phased": float64(3)}, data["updates"])
 	require.Equal(t, map[string]any{"percent": float64(80), "state": "charging"}, data["battery"])
 	wifi := map[string]any{
 		"wlan0": map[string]any{"ssid": "home", "signal_dbm": float64(-52)},
 		"wlan1": map[string]any{"ssid": "guest"},
+		"ap0":   map[string]any{"ssid": "router", "signal_dbm": float64(-40), "access_point": true},
 	}
 	require.Equal(t, wifi, data["wifi"])
 	// list_systems carries the same summary fields
@@ -989,7 +1102,7 @@ func TestMcpDiskHealth(t *testing.T) {
 func TestMcpNetworkMonitors(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	_, err := beszelTests.CreateRecord(hub, "network_monitors", map[string]any{
-		"system": userSystem.Id, "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
+		"system": userSystem.Id, "name": "DNS resolver", "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
 		// response times are stored in microseconds
 		"enabled": true, "res": 12500, "resAvg1h": 11000, "resMin1h": 9000, "resMax1h": 40250, "loss1h": 0.5,
 	})
@@ -1008,6 +1121,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	require.Len(t, monitors, 1)
 	monitor := monitors[0].(map[string]any)
 	require.Equal(t, "1.1.1.1", monitor["target"])
+	require.Equal(t, "DNS resolver", monitor["name"])
 	require.NotContains(t, monitor, "system")
 	require.Equal(t, "icmp", monitor["protocol"])
 	require.Equal(t, true, monitor["enabled"])
@@ -1022,6 +1136,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	monitors = data["monitors"].([]any)
 	require.Len(t, monitors, 2)
 	require.Equal(t, "example.com", monitors[0].(map[string]any)["target"])
+	require.NotContains(t, monitors[0].(map[string]any), "name")
 	require.Equal(t, "user-system-2", monitors[0].(map[string]any)["system"])
 	require.Equal(t, float64(80), monitors[0].(map[string]any)["latency_ms"])
 }
@@ -1075,6 +1190,41 @@ func TestMcpListAlertEvents(t *testing.T) {
 	superSession := mcpClient(t, server.URL, superToken)
 	data = callTool(t, superSession, "list_alert_events", nil)
 	require.Len(t, data["events"].([]any), 2)
+}
+
+// For system alerts the history value is the configured threshold (copied
+// from the alert record), so the output schema must say so; otherwise a model
+// reads an 80% CPU threshold as the measured CPU usage.
+func TestMcpListAlertEventsValueSchemaDescribesThreshold(t *testing.T) {
+	_, user, _, server, _ := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	listResult, err := session.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+	var outputSchema any
+	for _, tool := range listResult.Tools {
+		if tool.Name == "list_alert_events" {
+			outputSchema = tool.OutputSchema
+		}
+	}
+	require.NotNil(t, outputSchema)
+	raw, err := json.Marshal(outputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties struct {
+			Events struct {
+				Items struct {
+					Properties map[string]struct {
+						Description string `json:"description"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"events"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	value, ok := schema.Properties.Events.Items.Properties["value"]
+	require.True(t, ok, "events[].value should be in the output schema")
+	require.Contains(t, value.Description, "threshold")
+	require.Contains(t, value.Description, "not the measured value")
 }
 
 // getSystemIdByName returns a system's id by exact name.

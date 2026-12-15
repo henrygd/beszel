@@ -131,7 +131,7 @@ detect_architecture() {
     x86_64)
       arch="amd64"
       ;;
-    armv7l)
+    armv6l | armv7l | armv8l)
       arch="arm"
       ;;
     aarch64)
@@ -335,6 +335,14 @@ echo "Downloading and installing the Beszel Hub..."
 
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(detect_architecture)
+case "$ARCH" in
+  amd64 | arm64 | arm) ;;
+  *)
+    echo "No Beszel Hub binary is published for $OS/$ARCH (uname -m: $(uname -m))."
+    echo "Supported architectures: x86_64 (amd64), aarch64 (arm64) and armv6l/armv7l/armv8l (arm)."
+    exit 1
+    ;;
+esac
 FILE_NAME="beszel_${OS}_${ARCH}.tar.gz"
 
 TEMP_DIR=$(mktemp -d)
@@ -433,6 +441,34 @@ WorkingDirectory=$HUB_DIR
 User=beszel
 Restart=always
 RestartSec=5
+
+# Security/sandboxing settings
+# The hub only needs to write its data directory and open network sockets.
+ReadWritePaths=$HUB_DIR/beszel_data
+# The hub shares the beszel user with the agent, which may be in the docker group.
+# The hub never needs container sockets, so hide them from it.
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock -/run/podman
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+KeyringMode=private
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
