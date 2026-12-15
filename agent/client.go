@@ -33,14 +33,6 @@ const (
 	// Keep the connection alive long enough for a slow collection cycle to
 	// finish before the hub considers the agent disconnected.
 	wsDeadline = 120 * time.Second
-	// wsStaleAfter bounds how long the connection may go without any inbound
-	// frame before the client treats it as dead. It mirrors wsDeadline but is
-	// audited against the wall clock: a socket deadline is only observed by
-	// the read path, so a connection whose read or close path is wedged - the
-	// reported post-suspend state in issue #2162 - can stay open with nothing
-	// left to tear it down. The wall-clock audit sees the elapsed real time
-	// regardless of which mechanism stalled.
-	wsStaleAfter = wsDeadline
 )
 
 // errNoHubURL is returned when HUB_URL is unset. This is not a failure
@@ -79,7 +71,7 @@ type WebSocketClient struct {
 	hubVerified        bool                                // Whether the hub has been cryptographically verified
 	tlsConfig          *tls.Config                         // Optional TLS configuration with custom CA certificates
 	hubHeaders         http.Header                         // Extra request headers from HUB_HEADERS
-	lastInbound        atomic.Int64                        // Wall-clock unix nanos of the last inbound frame on the active connection
+	lastInbound        atomic.Int64                        // Unix nanos of the last frame received from the hub
 }
 
 // newWebSocketClient creates a new WebSocket client for the given agent.
@@ -297,10 +289,6 @@ func (client *WebSocketClient) Connect() (err error) {
 	if err != nil {
 		return err
 	}
-	// The completed upgrade is itself inbound traffic. Marking it inside the
-	// same critical section guarantees that any connection getConn returns
-	// already has a fresh liveness timestamp, so the staleness audit can never
-	// read a superseded connection's silence against a replacement.
 	client.connMu.Lock()
 	client.Conn = conn
 	client.hubVerified = false
@@ -316,7 +304,6 @@ func (client *WebSocketClient) Connect() (err error) {
 // It sets a deadline for the connection to prevent hanging.
 func (client *WebSocketClient) OnOpen(conn *gws.Conn) {
 	conn.SetDeadline(time.Now().Add(wsDeadline))
-	client.markInbound()
 }
 
 // OnClose handles WebSocket connection closure.
@@ -373,44 +360,20 @@ func (client *WebSocketClient) OnPing(conn *gws.Conn, message []byte) {
 	}
 }
 
-// markInbound records wall-clock receipt of a frame from the hub. The wall
-// clock is deliberate: the staleness check must measure real elapsed time so
-// silence that spans a system suspend is still counted.
 func (client *WebSocketClient) markInbound() {
 	client.lastInbound.Store(time.Now().UnixNano())
 }
 
-// inboundStale reports whether the connection has produced no inbound traffic
-// for longer than wsStaleAfter of wall-clock time.
-func (client *WebSocketClient) inboundStale() bool {
-	return time.Duration(time.Now().UnixNano()-client.lastInbound.Load()) > wsStaleAfter
-}
-
-// staleConn returns the active connection only if it has produced no inbound
-// frame for longer than wsStaleAfter of wall-clock time. The conn is captured
-// before the staleness check so a replacement installed between the two reads
-// is never force-closed on the old connection's silence.
-func (client *WebSocketClient) staleConn() (conn *gws.Conn) {
-	if conn = client.getConn(); conn != nil && client.inboundStale() {
-		return conn
+// closeIfStale closes the transport if the hub has been silent for longer than
+// wsDeadline, in case the socket deadline didn't fire after a suspend (#2162).
+// It skips the close frame, which could block on the dead connection.
+func (client *WebSocketClient) closeIfStale() {
+	conn := client.getConn()
+	if conn == nil || time.Since(time.Unix(0, client.lastInbound.Load())) <= wsDeadline {
+		return
 	}
-	return nil
-}
-
-// forceCloseConn closes conn's underlying transport directly, without a
-// WebSocket close frame. The graceful paths - WriteClose, or a
-// deadline-expired read unwinding through gws - can stall on a wedged write
-// mutex or on the very socket they are meant to tear down, so recovery must
-// not depend on them. The abrupt transport close wakes the read loop, which
-// dispatches OnClose so the normal disconnect cleanup runs.
-// A *tls.Conn is unwrapped so its Close does not first attempt a close_notify
-// write on the same wedged transport.
-func forceCloseConn(conn *gws.Conn) {
-	raw := conn.NetConn()
-	if tlsConn, ok := raw.(*tls.Conn); ok {
-		raw = tlsConn.NetConn()
-	}
-	_ = raw.Close()
+	slog.Warn("No data from hub, closing WebSocket", "host", client.hubURL.Host)
+	_ = conn.NetConn().Close()
 }
 
 // handleAuthChallenge verifies the authenticity of the hub and returns the system's fingerprint.
