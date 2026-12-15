@@ -2,6 +2,8 @@
 
 - Show Linux MD RAID health in the storage pools table (#3018)
 
+- Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
+
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
@@ -133,6 +135,8 @@
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 
 - Add sort and column settings to the Proxmox guests table, saved to user settings like other tables (#3039)
+
+- Fix the agent not reconnecting to the hub after Windows standby or hibernate (#2659)
 
 ## 0.21.2
 
