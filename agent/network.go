@@ -1,17 +1,22 @@
 package agent
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/henrygd/beszel/agent/deltatracker"
 	"github.com/henrygd/beszel/agent/utils"
 	"github.com/henrygd/beszel/internal/entities/system"
+	psutilCommon "github.com/shirou/gopsutil/v4/common"
 	psutilNet "github.com/shirou/gopsutil/v4/net"
 )
 
@@ -270,11 +275,11 @@ func skipNetworkInterface(v psutilNet.IOCountersStat, nicCfg *NicConfig) bool {
 // updateTcpConnections populates systemStats.TcpConnections with TCP socket
 // counts by state, and systemStats.TcpInterfaces with the state counts (no total) split by
 // the network interface owning each socket's local address. Listing connections
-// walks every socket (and on Linux every process fd table), so only refresh on
-// the default interval. Real-time requests reuse the last snapshot.
+// walks every socket, so only refresh on the default interval. Real-time requests
+// reuse the last snapshot.
 func (a *Agent) updateTcpConnections(cacheTimeMs uint16, systemStats *system.Stats) {
 	if cacheTimeMs == defaultDataCacheTimeMs {
-		if conns, err := psutilNet.Connections("tcp"); err == nil {
+		if conns, err := listTcpConnections(); err == nil {
 			a.tcpConnections = countTcpConnections(conns)
 			a.tcpInterfaces = countTcpConnectionsByInterface(conns, a.interfaceAddrs())
 		} else {
@@ -283,6 +288,17 @@ func (a *Agent) updateTcpConnections(cacheTimeMs uint16, systemStats *system.Sta
 	}
 	systemStats.TcpConnections = a.tcpConnections
 	systemStats.TcpInterfaces = a.tcpInterfaces
+}
+
+// listTcpConnections returns all TCP sockets. On Linux, /proc/self has the same
+// net/tcp tables but no PID dirs, so gopsutil skips scanning every process.
+func listTcpConnections() ([]psutilNet.ConnectionStat, error) {
+	if runtime.GOOS != "linux" {
+		return psutilNet.Connections("tcp")
+	}
+	procSelf := path.Join(cmp.Or(os.Getenv("HOST_PROC"), "/proc"), "self")
+	ctx := context.WithValue(context.Background(), psutilCommon.EnvKey, psutilCommon.EnvMap{psutilCommon.HostProcEnvKey: procSelf})
+	return psutilNet.ConnectionsWithoutUidsWithContext(ctx, "tcp")
 }
 
 // countTcpConnections returns [established, time_wait, total, close_wait, syn_recv, syn_sent] socket counts.
