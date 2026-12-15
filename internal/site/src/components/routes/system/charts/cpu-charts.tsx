@@ -38,7 +38,13 @@ export function CpuChart({
 			cornerEl={
 				<div className="flex gap-2">
 					{maxValSelect}
-					<CpuCoresSheet chartData={chartData} dataEmpty={dataEmpty} grid={grid} maxValues={maxValues} cpuFixed={cpuFixed} />
+					<CpuCoresSheet
+						chartData={chartData}
+						dataEmpty={dataEmpty}
+						grid={grid}
+						maxValues={maxValues}
+						cpuFixed={cpuFixed}
+					/>
 				</div>
 			}
 		>
