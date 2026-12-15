@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#2975)
+- Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#2975, #3055)
 
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
