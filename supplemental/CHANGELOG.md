@@ -52,6 +52,8 @@
 
 - Use the same filter, sorting and column settings across tables (#2901)
 
+- Use consistent icon buttons and tooltips across the web UI, and keep text selected in container logs and details when the view updates (#2569)
+
 - Sandbox the hub systemd unit and tighten the agent unit (#2887)
 
 - Fix non-admin users being able to create systems shared with other users (#2938)
