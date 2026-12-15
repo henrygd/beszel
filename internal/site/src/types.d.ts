@@ -92,6 +92,8 @@ export interface SystemInfo {
 	efs?: Record<string, number>
 	/** services [totalServices, numFailedServices] */
 	sv?: [number, number]
+	/** unix timestamp of last agent data delivery */
+	ls?: number
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
@@ -183,6 +185,10 @@ export interface SystemStats {
 	bats?: Record<string, number>
 	/** Wi-Fi RSSI (dBm) by interface */
 	wf?: Record<string, number>
+	/** tcp connection counts [established, time_wait, total, close_wait, syn_recv, syn_sent] (older agents send fewer) */
+	tcp?: [number, number, number, number?, number?, number?]
+	/** tcp connection counts by network interface [established, time_wait, close_wait, syn_recv, syn_sent] */
+	tcpi?: Record<string, [number, number, number, number?, number?]>
 	/** network interfaces [upload bytes, download bytes, total upload bytes, total download bytes] */
 	ni?: Record<string, [number, number, number, number]>
 }
@@ -468,6 +474,7 @@ export interface UserSettings {
 	colorCrit?: number
 	hourFormat?: HourFormat
 	layoutWidth?: number
+	cpuFixed?: boolean
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"

@@ -62,13 +62,15 @@ type Stats struct {
 	MaxDiskIoStats    [6]float64           `json:"diosm,omitzero" cbor:"-"`                     // max values for DiskIoStats
 	Fans              map[string]uint16    `json:"f,omitempty" cbor:"36,keyasint,omitempty"`
 	Batteries         map[string]uint8     `json:"bats,omitempty" cbor:"37,keyasint,omitempty"`
-	DiskIOTotal       [2]uint64            `json:"diot,omitzero" cbor:"38,keyasint,omitzero"` // [total read bytes, total write bytes] cumulative device counters
-	ZfsPools          map[string]*ZfsPool  `json:"z,omitempty" cbor:"39,keyasint,omitempty"`  // ZFS pool metrics, keyed by pool name
-	WiFi              map[string]int8      `json:"wf,omitempty" cbor:"40,keyasint,omitempty"` // RSSI dBm keyed by interface; unavailable readings omitted
-	MemBytes          [4]uint64            `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`  // [total, used, buff/cache, zfs arc] bytes
-	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
-	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
-	Processes         [6]uint32            `json:"ps,omitzero" cbor:"43,keyasint,omitzero"`   // [running, sleeping, idle, stopped, zombie, blocked]
+	ZfsPools          map[string]*ZfsPool  `json:"z,omitempty" cbor:"39,keyasint,omitempty"`    // ZFS pool metrics, keyed by pool name
+	DiskIOTotal       [2]uint64            `json:"diot,omitzero" cbor:"38,keyasint,omitzero"`   // [total read bytes, total write bytes] cumulative device counters
+	WiFi              map[string]int8      `json:"wf,omitempty" cbor:"40,keyasint,omitempty"`   // RSSI dBm keyed by interface; unavailable readings omitted
+	MemBytes          [4]uint64            `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`    // [total, used, buff/cache, zfs arc] bytes
+	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                      // max used memory bytes
+	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"`   // [total, used] bytes
+	TcpConnections    [6]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`    // [established, time_wait, total, close_wait, syn_recv, syn_sent]
+	TcpInterfaces     map[string][5]uint32 `json:"tcpi,omitempty" cbor:"44,keyasint,omitempty"` // [established, time_wait, close_wait, syn_recv, syn_sent] by network interface
+	Processes         [6]uint32            `json:"ps,omitzero" cbor:"45,keyasint,omitzero"`     // [running, sleeping, idle, stopped, zombie, blocked]
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
@@ -223,6 +225,8 @@ type Info struct {
 	// Containers is [runningContainers, numWithIssues], computed by the hub. Issues are
 	// unhealthy running containers plus crashed stopped ones.
 	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
+	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
+	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

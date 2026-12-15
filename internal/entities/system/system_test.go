@@ -221,7 +221,7 @@ func TestStatsStableCBORKeys(t *testing.T) {
 	require.NoError(t, err)
 	var payload map[int]cbor.RawMessage
 	require.NoError(t, cbor.Unmarshal(data, &payload))
-	for key, value := range map[int]any{36: stats.Fans, 37: stats.Batteries, 38: stats.DiskIOTotal, 39: stats.ZfsPools, 43: stats.Processes} {
+	for key, value := range map[int]any{36: stats.Fans, 37: stats.Batteries, 38: stats.DiskIOTotal, 39: stats.ZfsPools, 45: stats.Processes} {
 		expected, err := cbor.Marshal(value)
 		require.NoError(t, err)
 		assert.Equal(t, cbor.RawMessage(expected), payload[key], "CBOR key %d", key)
@@ -240,7 +240,7 @@ func TestStatsStableCBORKeys(t *testing.T) {
 
 // Older agents and stored records carry five process counts, before blocked was added.
 func TestStatsProcessesFromFiveCounts(t *testing.T) {
-	legacy, err := cbor.Marshal(map[int]any{43: [5]uint32{1, 2, 3, 4, 5}})
+	legacy, err := cbor.Marshal(map[int]any{45: [5]uint32{1, 2, 3, 4, 5}})
 	require.NoError(t, err)
 	var decoded Stats
 	require.NoError(t, cbor.Unmarshal(legacy, &decoded))

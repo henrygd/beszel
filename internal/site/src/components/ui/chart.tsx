@@ -469,7 +469,7 @@ function createXAxisData(chartTime: ChartTimes): XAxisData {
 	}
 }
 
-function xAxis(chartTime: ChartTimes, lastCreated: number) {
+function xAxis(chartTime: ChartTimes, lastCreated?: number) {
 	if (!lastCreated) {
 		return null
 	}
