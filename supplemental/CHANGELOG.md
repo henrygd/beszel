@@ -52,6 +52,8 @@
 
 - Add a Sync hover option to the system page view menu that shows the same point in time on all charts, as a crosshair only or with tooltips (#2798)
 
+- Add a setting to fix the CPU chart Y-axis at 0–100% (#1885)
+
 - Use the same filter, sorting and column settings across tables (#2901)
 
 - Use consistent icon buttons and tooltips across the web UI, and keep text selected in container logs and details when the view updates (#2569)
