@@ -12,9 +12,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// handshake runs an in-memory SSH handshake with the given key exchanges on
-// each side and reports whether it succeeded.
-func handshake(t *testing.T, clientKex, serverKex []string) error {
+// handshake runs an SSH handshake over loopback TCP with the given key exchanges
+// on each side and returns the negotiated key exchange.
+func handshake(t *testing.T, clientKex, serverKex []string) (string, error) {
 	t.Helper()
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
@@ -58,10 +58,11 @@ func handshake(t *testing.T, clientKex, serverKex []string) error {
 	if err != nil {
 		c1.Close()
 		<-serverErr
-		return err
+		return "", err
 	}
+	kex := conn.(ssh.AlgorithmsConnMetadata).Algorithms().KeyExchange
 	conn.Close()
-	return <-serverErr
+	return kex, <-serverErr
 }
 
 func TestDefaultKeyExchangesPreferHybridPQ(t *testing.T) {
@@ -70,15 +71,27 @@ func TestDefaultKeyExchangesPreferHybridPQ(t *testing.T) {
 }
 
 func TestDefaultKeyExchangesInterop(t *testing.T) {
-	pqOnly := []string{ssh.KeyExchangeMLKEM768X25519}
 	classicalOnly := []string{ssh.KeyExchangeCurve25519}
 
-	// New hub and new agent can agree on the hybrid exchange.
-	require.NoError(t, handshake(t, DefaultKeyExchanges, pqOnly))
-	require.NoError(t, handshake(t, pqOnly, DefaultKeyExchanges))
-	// Older hubs/agents that only offer curve25519 keep working.
-	require.NoError(t, handshake(t, classicalOnly, DefaultKeyExchanges))
-	require.NoError(t, handshake(t, DefaultKeyExchanges, classicalOnly))
+	tests := []struct {
+		name      string
+		clientKex []string
+		serverKex []string
+		want      string
+	}{
+		{"new hub and new agent", DefaultKeyExchanges, DefaultKeyExchanges, ssh.KeyExchangeMLKEM768X25519},
+		{"older hub and new agent", classicalOnly, DefaultKeyExchanges, ssh.KeyExchangeCurve25519},
+		{"new hub and older agent", DefaultKeyExchanges, classicalOnly, ssh.KeyExchangeCurve25519},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			kex, err := handshake(t, tt.clientKex, tt.serverKex)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, kex)
+		})
+	}
+
 	// Sanity check: the harness does fail when there is no common exchange.
-	require.Error(t, handshake(t, classicalOnly, pqOnly))
+	_, err := handshake(t, classicalOnly, []string{ssh.KeyExchangeMLKEM768X25519})
+	require.Error(t, err)
 }
