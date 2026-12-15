@@ -179,7 +179,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 				{hasZfs && <ZfsCharts systemData={systemData} />}
 
-				{hasZfs && <LazyZfsTable systemId={system.id} />}
+				{(hasZfs || maybeHasSmartData) && <LazyZfsTable systemId={system.id} />}
 
 				{maybeHasSmartData && <LazySmartTable systemId={system.id} />}
 
@@ -283,7 +283,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 							</div>
 							<ExtraFsCharts systemData={systemData} />
 							{hasZfs && <ZfsCharts systemData={systemData} />}
-							{hasZfs && <LazyZfsTable systemId={system.id} />}
+							{(hasZfs || maybeHasSmartData) && <LazyZfsTable systemId={system.id} />}
 							{maybeHasSmartData && <LazySmartTable systemId={system.id} />}
 						</>
 					)}

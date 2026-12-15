@@ -17,8 +17,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { isReadOnlyUser, pb } from "@/lib/api"
 import { cn, formatBytes, formatShortDate, hourWithSeconds, matchesTableFilter, toFixedFloat } from "@/lib/utils"
 import type { ZfsDataset, ZfsPoolRecord, ZfsVdev } from "@/types"
-import { t } from "@lingui/core/macro"
+import { plural, t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
+import { applyRaidDevices, getRaidStatus, type RaidDevice, type RaidHealth, type RaidStatus } from "./raid-status"
 import type { ColumnDef } from "@tanstack/react-table"
 import {
 	flexRender,
@@ -49,6 +50,24 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { RawCapacityLabel } from "./raw-capacity-label"
+
+function raidHealthLabel(health: RaidHealth) {
+	switch (health) {
+		case "ok":
+			return t`OK`
+		case "warning":
+			return t`Warning`
+		case "failed":
+			return t`Failed`
+		default:
+			return t`Unknown`
+	}
+}
+
+function raidSyncLabel(status: RaidStatus) {
+	const label = status.sync === "checking" ? t`Checking` : status.sync === "repairing" ? t`Repairing` : t`Rebuilding`
+	return status.progress === undefined ? label : `${label} · ${status.progress}%`
+}
 
 const ZFS_POOL_FIELDS = "id,system,name,display_name,health,size,alloc,free,raw,scrub,vdevs,details_updated,updated"
 
@@ -82,19 +101,80 @@ function formatCapacity(bytes: number): string {
 	return `${toFixedFloat(value, value >= 10 ? 1 : 2)} ${unit}`
 }
 
+type StoragePoolRow = ZfsPoolRecord & {
+	kind: "pool" | "raid"
+	raidStatus?: RaidStatus
+}
 
-function poolType(pool: ZfsPoolRecord): string {
+const healthRank = { success: 0, warning: 1, danger: 2, outline: 3 } as const
+
+/** Severity of a row's health badge, so ZFS and RAID rows sort on one scale. */
+function healthSeverity(row: StoragePoolRow): number {
+	const variant =
+		row.kind === "raid" ? (row.raidStatus?.variant ?? "outline") : healthVariant(row.health, hasVdevErrors(row.vdevs))
+	return healthRank[variant]
+}
+
+/** Formats a capacity cell; RAID rows have no used/free figures and may lack a size. */
+function capacityCell(bytes: number | undefined, raw?: boolean) {
+	if (bytes === undefined) return <span className="ms-1.5 text-muted-foreground">-</span>
+	return (
+		<span className="ms-1.5 tabular-nums">
+			{formatCapacity(bytes)}
+			{raw ? ` (${t`Raw`})` : ""}
+		</span>
+	)
+}
+
+function poolType(pool: StoragePoolRow): string {
+	if (pool.kind === "raid") return "RAID"
 	return pool.name.startsWith("b:") ? "Btrfs" : "ZFS"
 }
 
-const columns: ColumnDef<ZfsPoolRecord>[] = [
+function asPoolRow(pool: ZfsPoolRecord): StoragePoolRow {
+	return { ...pool, kind: "pool" }
+}
+
+function asRaidRow(device: RaidDevice): StoragePoolRow {
+	const status = getRaidStatus(device)
+	return {
+		id: device.id,
+		system: device.system,
+		name: device.name,
+		display_name: device.name,
+		health: status.health,
+		size: device.capacity ?? 0,
+		alloc: 0,
+		free: 0,
+		scrub: null,
+		vdevs: null,
+		datasets: null,
+		details_updated: device.updated ?? "",
+		updated: device.updated ?? "",
+		kind: "raid",
+		raidStatus: status,
+	} as StoragePoolRow
+}
+
+const columns: ColumnDef<StoragePoolRow>[] = [
 	{
 		id: "name",
 		meta: { label: () => `Pool`, Icon: DatabaseIcon },
 		enableHiding: false,
 		accessorFn: (pool) => pool.display_name || pool.name,
 		header: sortableHeader,
-		cell: ({ getValue }) => <span className="font-medium ms-1.5">{getValue() as string}</span>,
+		cell: ({ getValue, row }) => {
+			const status = row.original.raidStatus
+			const members =
+				status?.members === undefined ? undefined : plural(status.members, { one: "# disk", other: "# disks" })
+			const detail = row.original.kind === "raid" ? [status?.level, members].filter(Boolean).join(" · ") : ""
+			return (
+				<span className="ms-1.5">
+					<span className="font-medium">{getValue() as string}</span>
+					{detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
+				</span>
+			)
+		},
 	},
 	{
 		id: "type",
@@ -103,8 +183,14 @@ const columns: ColumnDef<ZfsPoolRecord>[] = [
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const type = getValue() as string
+			const typeClass =
+				type === "ZFS"
+					? "bg-blue-200 text-blue-800"
+					: type === "RAID"
+						? "bg-purple-200 text-purple-800"
+						: "bg-yellow-200 text-yellow-800"
 			return (
-				<Badge variant="outline" className={cn("border-transparent", type === "ZFS" ? "bg-blue-200 text-blue-800" : "bg-yellow-200 text-yellow-800")}>
+				<Badge variant="outline" className={cn("border-transparent", typeClass)}>
 					{type}
 				</Badge>
 			)
@@ -113,9 +199,13 @@ const columns: ColumnDef<ZfsPoolRecord>[] = [
 	{
 		accessorKey: "health",
 		meta: { label: () => t`Health`, Icon: ActivityIcon },
-		sortingFn: (a, b) => a.original.health.localeCompare(b.original.health),
+		sortingFn: (a, b) => healthSeverity(a.original) - healthSeverity(b.original),
 		header: sortableHeader,
 		cell: ({ getValue, row }) => {
+			const status = row.original.raidStatus
+			if (row.original.kind === "raid" && status) {
+				return <Badge variant={status.variant}>{raidHealthLabel(status.health)}</Badge>
+			}
 			const health = (getValue() as string) || ""
 			return <Badge variant={healthVariant(health, hasVdevErrors(row.original.vdevs))}>{health || t`Unknown`}</Badge>
 		},
@@ -123,33 +213,41 @@ const columns: ColumnDef<ZfsPoolRecord>[] = [
 	{
 		id: "size",
 		meta: { label: () => t`Capacity`, Icon: BinaryIcon },
-		accessorFn: (record) => record.size,
+		accessorFn: (record) => (record.kind === "raid" && !record.size ? undefined : record.size),
 		invertSorting: true,
+		sortUndefined: "last",
 		header: sortableHeader,
-		cell: ({ getValue, row }) => <span className="ms-1.5 tabular-nums">{formatCapacity(getValue() as number)}{row.original.raw ? ` (${t`Raw`})` : ""}</span>,
+		cell: ({ getValue, row }) => capacityCell(getValue() as number | undefined, row.original.raw),
 	},
 	{
 		id: "used",
 		meta: { label: () => t`Used`, Icon: HardDriveDownloadIcon },
-		accessorFn: (record) => record.alloc,
+		accessorFn: (record) => (record.kind === "raid" ? undefined : record.alloc),
 		invertSorting: true,
+		sortUndefined: "last",
 		header: sortableHeader,
-		cell: ({ getValue, row }) => <span className="ms-1.5 tabular-nums">{formatCapacity(getValue() as number)}{row.original.raw ? ` (${t`Raw`})` : ""}</span>,
+		cell: ({ getValue, row }) => capacityCell(getValue() as number | undefined, row.original.raw),
 	},
 	{
 		id: "free",
 		meta: { label: () => t({ message: `Free`, context: "Free space" }), Icon: HardDriveUploadIcon },
-		accessorFn: (record) => record.free,
+		accessorFn: (record) => (record.kind === "raid" ? undefined : record.free),
 		invertSorting: true,
+		sortUndefined: "last",
 		header: sortableHeader,
-		cell: ({ getValue, row }) => <span className="ms-1.5 tabular-nums">{row.original.raw ? "-" : formatCapacity(getValue() as number)}</span>,
+		cell: ({ getValue, row }) => capacityCell(row.original.raw ? undefined : (getValue() as number | undefined)),
 	},
 	{
 		id: "scrub",
 		meta: { label: () => `Scrub`, Icon: RotateCwIcon },
-		accessorFn: (record) => record.scrub?.state ?? "",
+		accessorFn: (record) => (record.kind === "raid" ? (record.raidStatus?.sync ?? "") : (record.scrub?.state ?? "")),
 		header: sortableHeader,
 		cell: ({ row }) => {
+			const status = row.original.raidStatus
+			if (row.original.kind === "raid") {
+				if (!status?.sync) return <span className="ms-1.5 text-muted-foreground">{t`None`}</span>
+				return <span className="ms-1.5 tabular-nums">{raidSyncLabel(status)}</span>
+			}
 			const scrub = row.original.scrub
 			if (!scrub?.state) return <span className="ms-1.5 text-muted-foreground">{t`None`}</span>
 			return (
@@ -243,7 +341,7 @@ const datasetColumns: ColumnDef<ZfsDataset>[] = [
 	},
 	{
 		id: "avail",
-		meta: { label: () => t({message:`Available`, context: "Disk space available"}), Icon: HardDriveUploadIcon },
+		meta: { label: () => t({ message: `Available`, context: "Disk space available" }), Icon: HardDriveUploadIcon },
 		accessorFn: (ds) => ds.avail ?? 0,
 		invertSorting: true,
 		header: sortableHeader,
@@ -384,7 +482,7 @@ function PoolSheet({
 			>
 				<SheetHeader className="mb-0 border-b">
 					<SheetTitle ref={titleRef} tabIndex={-1} className="flex items-center gap-2 outline-none">
-						{pool ? (pool.display_name || pool.name) : `Storage Pool`}
+						{pool ? pool.display_name || pool.name : `Storage Pool`}
 						{pool && <Badge variant={healthVariantValue}>{health}</Badge>}
 					</SheetTitle>
 					<SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -394,7 +492,8 @@ function PoolSheet({
 							<>
 								<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
 								<span>
-									<Trans>Used</Trans>: {formatCapacity(pool.alloc)}{pool.raw ? ` (${t`Raw`})` : ""}
+									<Trans>Used</Trans>: {formatCapacity(pool.alloc)}
+									{pool.raw ? ` (${t`Raw`})` : ""}
 								</span>
 							</>
 						) : null}
@@ -451,8 +550,11 @@ function PoolSheet({
 	)
 }
 
+const raidFields = "id,system,name,state,type,attributes,capacity,updated"
+
 export default function ZfsTable({ systemId }: { systemId?: string }) {
 	const [zfsPools, setZfsPools] = useState<ZfsPoolRecord[]>()
+	const [raidDevices, setRaidDevices] = useState<RaidDevice[]>()
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
 	const tableSettings = useTableSettings({
@@ -476,7 +578,11 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 				fields: ZFS_POOL_FIELDS,
 			})
 			.then((records) => !disposed && setZfsPools(records))
-			.catch((error) => console.error("Failed to fetch ZFS pools:", error))
+			.catch((error) => {
+				console.error("Failed to fetch ZFS pools:", error)
+				// still mark the list as loaded so RAID rows can show
+				if (!disposed) setZfsPools([])
+			})
 
 		// subscribe to realtime updates
 		const pbOptions = systemId ? { filter: `system="${systemId}"` } : undefined
@@ -522,6 +628,59 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 		}
 	}, [systemId])
 
+	useEffect(() => {
+		const controller = new AbortController()
+		let active = true
+		let unsubscribe: (() => Promise<void>) | undefined
+		pb.collection<RaidDevice>("smart_devices")
+			.getFullList({
+				filter: systemId
+					? pb.filter("system = {:system} && type = {:type}", { system: systemId, type: "mdraid" })
+					: pb.filter("type = {:type}", { type: "mdraid" }),
+				fields: raidFields,
+				sort: "name",
+				signal: controller.signal,
+				// the SMART table fetches smart_devices at the same time; without this the
+				// SDK auto-cancels one of the two requests and the RAID rows never load
+				requestKey: null,
+			})
+			.then((rows) => {
+				if (active) setRaidDevices(rows)
+			})
+			.catch((error: { isAbort?: boolean }) => {
+				if (active && !error.isAbort) setRaidDevices([])
+			})
+		;(async () => {
+			try {
+				const unsubscribeThis = await pb.collection<RaidDevice>("smart_devices").subscribe(
+					"*",
+					(event) => {
+						setRaidDevices((current) =>
+							applyRaidDevices(current ?? [], event.action, event.record, systemId ?? event.record.system)
+						)
+					},
+					{
+						filter: systemId
+							? pb.filter("system = {:system} && type = {:type}", { system: systemId, type: "mdraid" })
+							: pb.filter("type = {:type}", { type: "mdraid" }),
+					}
+				)
+				if (!active) {
+					await unsubscribeThis()
+					return
+				}
+				unsubscribe = unsubscribeThis
+			} catch (error) {
+				console.error("Failed to subscribe to RAID updates:", error)
+			}
+		})()
+		return () => {
+			active = false
+			controller.abort()
+			unsubscribe?.()
+		}
+	}, [systemId])
+
 	const refreshSystem = useCallback(async (systemId: string) => {
 		try {
 			await pb.send("/api/beszel/zfs/refresh", {
@@ -546,7 +705,7 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 		[refreshSystem]
 	)
 
-	const actionColumn = useMemo<ColumnDef<ZfsPoolRecord>>(
+	const actionColumn = useMemo<ColumnDef<StoragePoolRow>>(
 		() => ({
 			id: "actions",
 			enableSorting: false,
@@ -558,6 +717,7 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 			),
 			cell: ({ row }) => {
 				const pool = row.original
+				if (pool.kind === "raid") return null
 				const isRowRefreshing = refreshingId === pool.id
 
 				return (
@@ -601,8 +761,14 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 		return isReadOnlyUser() ? columns : [...columns, actionColumn]
 	}, [actionColumn])
 
+	const pools = useMemo(() => {
+		const rows = (zfsPools ?? []).map(asPoolRow)
+		const arrays = (raidDevices ?? []).map(asRaidRow)
+		return [...rows, ...arrays]
+	}, [zfsPools, raidDevices])
+
 	const table = useReactTable({
-		data: zfsPools || ([] as ZfsPoolRecord[]),
+		data: pools,
 		columns: tableColumns,
 		getCoreRowModel: getCoreRowModel(),
 		getSortedRowModel: getSortedRowModel(),
@@ -624,17 +790,25 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 		},
 		globalFilterFn: (row, _columnId, filterValue) => {
 			const pool = row.original
-			return matchesTableFilter(filterValue, pool.display_name, pool.name, poolType(pool), pool.health)
+			return matchesTableFilter(
+				filterValue,
+				pool.display_name,
+				pool.name,
+				poolType(pool),
+				pool.kind === "raid" && pool.raidStatus ? raidHealthLabel(pool.raidStatus.health) : pool.health,
+				pool.raidStatus?.level,
+				pool.raidStatus?.sync
+			)
 		},
 	})
 	const rows = table.getRowModel().rows
 
-	// Hide the table on system pages if there's no data
-	if (systemId && !zfsPools?.length && !globalFilter) {
+	// Hide the table on system pages until both lists have loaded, and when both are empty.
+	if (systemId && (zfsPools === undefined || raidDevices === undefined || (!pools.length && !globalFilter))) {
 		return null
 	}
 
-	const openSheet = (pool: ZfsPoolRecord) => {
+	const openSheet = (pool: StoragePoolRow) => {
 		setActivePoolId(pool.id)
 		setSheetOpen(true)
 	}
@@ -646,9 +820,11 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 					<div className="grid md:flex gap-x-5 gap-y-3 w-full items-end">
 						<div className="px-2 sm:px-1">
 							<CardTitle className="mb-2">Storage Pools</CardTitle>
-							<CardDescription className="flex">
-								<Trans>Click on a pool to view vdev and dataset details.</Trans>
-							</CardDescription>
+							{zfsPools && zfsPools.length > 0 && (
+								<CardDescription className="flex">
+									<Trans>Click on a pool to view vdev and dataset details.</Trans>
+								</CardDescription>
+							)}
 						</div>
 						<div className="flex gap-2 ms-auto w-full md:w-auto">
 							<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
@@ -674,8 +850,11 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 								<TableRow
 									key={row.id}
 									data-state={row.getIsSelected() && "selected"}
-									className="cursor-pointer"
-									onClick={() => openSheet(row.original)}
+									className={row.original.kind === "raid" ? undefined : "cursor-pointer"}
+									onClick={() => {
+										if (row.original.kind === "raid") return
+										openSheet(row.original)
+									}}
 								>
 									{row.getVisibleCells().map((cell) => (
 										<TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
