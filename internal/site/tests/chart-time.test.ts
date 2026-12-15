@@ -93,6 +93,18 @@ describe("displayed chart snapshot", () => {
 		expect(primed.axis).toMatchObject({ props: { domain: [start + 500 - 86_400_000, start + 500] } })
 	})
 
+	test("a hidden tab doesn't draw a first plot until the page is shown", () => {
+		setSystemTime(start)
+		const input = { data: [sample], points: [networkIn()], maxToggled: false, chartTime: "1m" as const }
+		const hidden = getChartSnapshot(null, input, false, false)
+		expect(hidden.data).toEqual([])
+		expect(getChartSnapshot(hidden, input, false, false)).toBe(hidden)
+		// Not intersecting yet, since there was no plot to observe while hidden.
+		const shown = getChartSnapshot(hidden, input, false, true)
+		expect(shown.data).toBe(input.data)
+		expect(getChartSnapshot(shown, { ...input, data: [sample, sample] }, true, false)).toBe(shown)
+	})
+
 	test("offscreen charts keep their plotted snapshot until the next visible render", () => {
 		setSystemTime(start)
 		const input = {
