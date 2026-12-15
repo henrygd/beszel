@@ -1,4 +1,3 @@
-/** biome-ignore-all lint/security/noDangerouslySetInnerHtml: html comes directly from docker via agent */
 import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import {
@@ -34,6 +33,7 @@ import { type ContainerHealth, ContainerHealthLabels } from "@/lib/enums"
 import { cn, matchesTableFilter } from "@/lib/utils"
 import { Sheet, SheetTitle, SheetHeader, SheetContent, SheetDescription } from "../ui/sheet"
 import { FullscreenContentDialog } from "@/components/ui/fullscreen-content-dialog"
+import { HighlightedHtml } from "@/components/ui/highlighted-html"
 import { $allSystemsById, $userSettings } from "@/lib/stores"
 import { GroupIcon, LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
 import { Separator } from "../ui/separator"
@@ -397,7 +397,7 @@ function ContainerSheet({
 				onOpenChange={setInfoFullscreenOpen}
 				title={`${container.name} info`}
 			>
-				<div dangerouslySetInnerHTML={{ __html: infoDisplay }} />
+				<HighlightedHtml html={infoDisplay} />
 			</FullscreenContentDialog>
 			<Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
 				<SheetContent className="w-full sm:max-w-220 p-2">
@@ -449,7 +449,7 @@ function ContainerSheet({
 								!infoDisplay && "animate-pulse"
 							)}
 						>
-							<div dangerouslySetInnerHTML={{ __html: infoDisplay }} />
+							<HighlightedHtml html={infoDisplay} />
 						</div>
 					</div>
 				</SheetContent>
