@@ -12,7 +12,8 @@ import { ChartCard } from "../chart-card"
 
 /** TCP states charted, in display order. `index` is the slot in the system-wide
  * [established, time_wait, total, close_wait, syn_recv, syn_sent] tuple, `ifaceIndex` the slot in the
- * per-interface [established, time_wait, close_wait, syn_recv, syn_sent] tuple. Total is shown in tooltips only. */
+ * per-interface [established, time_wait, close_wait, syn_recv, syn_sent] tuple. The tuple's total isn't shown, as it
+ * includes uncharted states like listen. */
 function tcpStates() {
 	return [
 		{
@@ -76,9 +77,7 @@ export function TcpConnectionsChart({
 				contentFormatter={(item) => formatCount(item.value)}
 				tickFormatter={formatCount}
 				legend={true}
-				// total includes sockets in other states (e.g. listen), so it comes from the record rather than a sum
 				showTotal={true}
-				getTotal={(data: SystemStatsRecord) => data?.stats?.tcp?.[2]}
 				dataPoints={tcpStates().map(({ label, color, index }) => ({
 					label,
 					color,
