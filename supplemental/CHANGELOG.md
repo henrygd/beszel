@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add scheduled speedtests from agents using the Ookla speedtest CLI, with history charts and comparison across servers and systems (#2430)
+
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
 - Skip unreadable dnf repositories when listing package updates (#3014)

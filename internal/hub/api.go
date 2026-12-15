@@ -225,6 +225,10 @@ func (h *Hub) registerApiRoutes(se *core.ServeEvent) error {
 	apiAuth.GET("/package-updates", h.getPackageUpdates)
 	// get live details for a Proxmox VE guest
 	apiAuth.GET("/proxmox/guest", h.getProxmoxGuest)
+	// list Ookla speedtest servers for the speedtest server picker
+	apiAuth.GET("/speedtest/servers", h.getSpeedtestServers)
+	// run a speedtest now
+	apiAuth.POST("/speedtest/run", h.runSpeedtest).BindFunc(excludeReadOnlyRole)
 	// /containers routes
 	if enabled, _ := utils.GetEnv("CONTAINER_DETAILS"); enabled != "false" {
 		// get container logs

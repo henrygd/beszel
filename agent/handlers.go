@@ -9,6 +9,7 @@ import (
 	"github.com/henrygd/beszel/internal/common"
 	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/henrygd/beszel/internal/entities/smart"
+	"github.com/henrygd/beszel/internal/entities/speedtest"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/lxzan/gws"
 
@@ -58,6 +59,7 @@ func NewHandlerRegistry() *HandlerRegistry {
 	registry.Register(common.GetSystemdInfo, &GetSystemdInfoHandler{})
 	registry.Register(common.GetSystemdLogs, &GetSystemdLogsHandler{})
 	registry.Register(common.SyncNetworkMonitors, &SyncNetworkMonitorsHandler{})
+	registry.Register(common.SyncSpeedtests, &SyncSpeedtestsHandler{})
 	registry.Register(common.GetZfsData, &GetZfsDataHandler{})
 	registry.Register(common.GetPackageUpdates, &GetPackageUpdatesHandler{})
 	registry.Register(common.GetProxmoxGuestDetails, &GetProxmoxGuestDetailsHandler{})
@@ -321,4 +323,21 @@ func (h *GetProxmoxGuestDetailsHandler) Handle(hctx *HandlerContext) error {
 		return proxmoxUserError(err)
 	}
 	return hctx.SendResponse(details, hctx.RequestID)
+}
+
+////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////
+
+// SyncSpeedtestsHandler handles speedtest configuration sync from hub
+type SyncSpeedtestsHandler struct{}
+
+func (h *SyncSpeedtestsHandler) Handle(hctx *HandlerContext) error {
+	var req speedtest.SyncRequest
+	if err := cbor.Unmarshal(hctx.Request.Data, &req); err != nil {
+		return err
+	}
+	if err := hctx.Agent.speedtestManager.HandleSyncRequest(req); err != nil {
+		return err
+	}
+	return hctx.SendResponse(struct{}{}, hctx.RequestID)
 }

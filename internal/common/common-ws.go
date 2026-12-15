@@ -32,6 +32,8 @@ const (
 	GetSystemdLogs
 	// Request live details for a Proxmox VE guest from the agent.
 	GetProxmoxGuestDetails
+	// Sync speedtest configuration to agent
+	SyncSpeedtests
 	// Add new actions here...
 )
 

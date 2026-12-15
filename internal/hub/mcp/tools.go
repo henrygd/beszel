@@ -90,6 +90,11 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 		Description: "List network endpoint monitors (ping/tcp/http/dns) with latest latency and loss. " +
 			"Omit system to list monitors of all visible systems; sort by latency or loss to find the worst endpoints.",
 	}, h.listNetworkMonitors)
+	mcpsdk.AddTool(server, &mcpsdk.Tool{
+		Name: "list_speedtests",
+		Description: "List scheduled internet speed tests with the server, schedule and latest download, upload, ping and packet loss. " +
+			"Omit system to list speedtests of all visible systems.",
+	}, h.listSpeedtests)
 }
 
 // ---------------------------------------------------------------------------
@@ -1448,6 +1453,98 @@ type networkMonitorList struct {
 	Count     int              `json:"count"`
 	Truncated bool             `json:"truncated,omitzero"` // more monitors exist beyond the limit
 	Monitors  []networkMonitor `json:"monitors"`
+}
+
+// ---------------------------------------------------------------------------
+// list_speedtests
+
+type listSpeedtestsParams struct {
+	scopeParams
+	Sort string `json:"sort,omitzero" jsonschema:"one of server, download, upload or ping (default server; the others sort highest first)"`
+}
+
+var speedtestSorts = sortOptions{
+	{"server", "server_name,server_id"},
+	{"download", "-download,server_name"},
+	{"upload", "-upload,server_name"},
+	{"ping", "-ping,server_name"},
+}
+
+// listSpeedtests returns the speedtests, for one system or across all visible
+// systems, with the result of their latest run.
+func (h *mcphub) listSpeedtests(ctx context.Context, req *mcpsdk.CallToolRequest, params listSpeedtestsParams) (*mcpsdk.CallToolResult, speedtestList, error) {
+	auth, err := h.authRecord(ctx)
+	if err != nil {
+		return nil, speedtestList{}, err
+	}
+	sort, err := speedtestSorts.resolve(params.Sort, "server")
+	if err != nil {
+		return nil, speedtestList{}, err
+	}
+	scope, err := h.systemScope(auth, params.System)
+	if err != nil {
+		return nil, speedtestList{}, err
+	}
+	records, hasMore, err := h.findLimited("speedtests", scope.and(), sort, params.limit(), scope.params)
+	if err != nil {
+		return nil, speedtestList{}, err
+	}
+	names := scope.systemNames(h, records)
+	result := speedtestList{System: scope.system, Count: len(records), Truncated: hasMore,
+		Speedtests: make([]speedtestItem, 0, len(records))}
+	for _, record := range records {
+		item := speedtestItem{
+			System:     names[record.GetString("system")],
+			ServerID:   record.GetInt("server_id"),
+			ServerName: record.GetString("server_name"),
+			Location:   record.GetString("server_location"),
+			Interface:  record.GetString("interface"),
+			Schedule:   record.GetString("schedule"),
+			Enabled:    record.GetBool("enabled"),
+			ISP:        record.GetString("isp"),
+			Error:      record.GetString("error"),
+		}
+		if lastRun := record.GetInt("last_run"); lastRun > 0 {
+			item.LastRun = time.UnixMilli(int64(lastRun)).UTC().Format(time.RFC3339)
+		}
+		// Measurements are empty before the first run and after a failed one.
+		if download := record.GetFloat("download"); download > 0 {
+			upload, ping, jitter := record.GetFloat("upload")*8/1e6, record.GetFloat("ping"), record.GetFloat("jitter")
+			download = download * 8 / 1e6
+			item.Download, item.Upload, item.Ping, item.Jitter = &download, &upload, &ping, &jitter
+			// -1 means the server doesn't report packet loss.
+			if loss := record.GetFloat("loss"); loss >= 0 {
+				item.Loss = &loss
+			}
+		}
+		result.Speedtests = append(result.Speedtests, item)
+	}
+	return nil, result, nil
+}
+
+type speedtestItem struct {
+	System     string   `json:"system,omitempty"`    // system name (only when listing across systems)
+	ServerID   int      `json:"server_id,omitzero"`  // Ookla server id; missing when a server is picked automatically
+	ServerName string   `json:"server,omitempty"`    // for automatic selection, the server of the latest run
+	Location   string   `json:"location,omitempty"`  // server location
+	Interface  string   `json:"interface,omitempty"` // missing when using the default route
+	Schedule   string   `json:"schedule"`            // cron expression in the agent's local time
+	Enabled    bool     `json:"enabled"`
+	Download   *float64 `json:"download_mbps,omitzero"` // megabits/sec
+	Upload     *float64 `json:"upload_mbps,omitzero"`   // megabits/sec
+	Ping       *float64 `json:"ping_ms,omitzero"`
+	Jitter     *float64 `json:"jitter_ms,omitzero"`
+	Loss       *float64 `json:"loss_pct,omitzero"` // missing when the server doesn't report it
+	ISP        string   `json:"isp,omitempty"`
+	Error      string   `json:"error,omitempty"`    // set when the latest run failed
+	LastRun    string   `json:"last_run,omitempty"` // RFC3339
+}
+
+type speedtestList struct {
+	System     string          `json:"system,omitempty"` // set when filtered to one system
+	Count      int             `json:"count"`
+	Truncated  bool            `json:"truncated,omitzero"` // more speedtests exist beyond the limit
+	Speedtests []speedtestItem `json:"speedtests"`
 }
 
 // ---------------------------------------------------------------------------
