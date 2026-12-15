@@ -17,11 +17,13 @@ export default memo(function CpuCoresSheet({
 	dataEmpty,
 	grid,
 	maxValues,
+	cpuFixed,
 }: {
 	chartData: ChartData
 	dataEmpty: boolean
 	grid: boolean
 	maxValues: boolean
+	cpuFixed?: boolean
 }) {
 	const [cpuCoresOpen, setCpuCoresOpen] = useState(false)
 	const hasOpened = useRef(false)
@@ -184,7 +186,7 @@ export default memo(function CpuCoresSheet({
 									color: `hsl(${226 + (((i * 360) / Math.max(1, numCores)) % 360)}, var(--chart-saturation), var(--chart-lightness))`,
 									opacity: 0.1,
 								}))}
-								domain={[0, highestCpuCorePct]}
+								domain={cpuFixed ? [0, 100] : [0, highestCpuCorePct]}
 								tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 								contentFormatter={({ value }) => `${value}%`}
 								itemSorter={(a, b) => b.value - a.value}
@@ -205,7 +207,7 @@ export default memo(function CpuCoresSheet({
 							<AreaChartDefault
 								chartData={chartData}
 								maxToggled={maxValues}
-								domain={[0, highestCpuCorePct]}
+								domain={cpuFixed ? [0, 100] : [0, highestCpuCorePct]}
 								dataPoints={[
 									{
 										label: t`Usage`,

@@ -135,6 +135,22 @@ const DropdownMenuRadioItem = React.forwardRef<
 ))
 DropdownMenuRadioItem.displayName = DropdownMenuPrimitive.RadioItem.displayName
 
+/** Radio item styled as a segment, for a DropdownMenuRadioGroup laid out as a row */
+const DropdownMenuSegmentItem = React.forwardRef<
+	React.ComponentRef<typeof DropdownMenuPrimitive.RadioItem>,
+	React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioItem>
+>(({ className, ...props }, ref) => (
+	<DropdownMenuPrimitive.RadioItem
+		ref={ref}
+		className={cn(
+			"flex flex-1 cursor-pointer select-none items-center justify-center rounded-sm px-2 py-1 text-center text-sm text-muted-foreground outline-hidden transition-colors focus:text-foreground focus:ring-1 focus:ring-ring/60 data-[state=checked]:bg-background data-[state=checked]:text-foreground data-[state=checked]:shadow-xs data-disabled:pointer-events-none data-disabled:opacity-50",
+			className
+		)}
+		{...props}
+	/>
+))
+DropdownMenuSegmentItem.displayName = "DropdownMenuSegmentItem"
+
 const DropdownMenuLabel = React.forwardRef<
 	React.ComponentRef<typeof DropdownMenuPrimitive.Label>,
 	React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Label> & {
@@ -169,6 +185,7 @@ export {
 	DropdownMenuItem,
 	DropdownMenuCheckboxItem,
 	DropdownMenuRadioItem,
+	DropdownMenuSegmentItem,
 	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
