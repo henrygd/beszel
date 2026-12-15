@@ -3,6 +3,7 @@ import type { NetworkMonitorRecord } from "@/types"
 import {
 	getMonitorCompareState,
 	getMonitorIdentityKey,
+	getMonitorLabel,
 	getMonitorProtocolLabel,
 	getMonitorTarget,
 	MAX_COMPARE_MONITORS,
@@ -48,13 +49,22 @@ test("formats tcp targets with their port", () => {
 		"example.com/health"
 	)
 	expect(getMonitorTarget({ target: "http://example.com", protocol: "http", port: 0 })).toBe("example.com")
+	expect(getMonitorTarget({ target: "example.com", protocol: "icmp", port: 0, ipVersion: 6 })).toBe(
+		"example.com (IPv6)"
+	)
+	expect(getMonitorTarget({ target: "::1", protocol: "tcp", port: 22, ipVersion: 6 })).toBe("[::1]:22 (IPv6)")
+	expect(getMonitorTarget({ target: "https://example.com", protocol: "http", port: 0, ipVersion: 4 })).toBe(
+		"example.com (IPv4)"
+	)
 })
 
-test("identity ignores the system but not protocol, port or server", () => {
+test("identity ignores the system but not protocol, port, server or IP version", () => {
 	expect(getMonitorIdentityKey(a1)).toBe(getMonitorIdentityKey(b1))
 	expect(getMonitorIdentityKey(a1)).not.toBe(getMonitorIdentityKey({ ...a1, protocol: "http" }))
 	expect(getMonitorIdentityKey(a1)).not.toBe(getMonitorIdentityKey({ ...a1, port: 80 }))
 	expect(getMonitorIdentityKey(a1)).not.toBe(getMonitorIdentityKey({ ...a1, server: "1.1.1.1" }))
+	expect(getMonitorIdentityKey(a1)).toBe(getMonitorIdentityKey({ ...a1, ipVersion: 0 }))
+	expect(getMonitorIdentityKey(a1)).not.toBe(getMonitorIdentityKey({ ...a1, ipVersion: 6 }))
 })
 
 test("with nothing selected only the opened monitor is charted", () => {
@@ -77,6 +87,15 @@ test("comparing targets charts them on the opened system, labelled by target", (
 	expect(ids(s.compareMonitors)).toEqual(["a1", "a2"])
 	expect(s.getLabel(a1)).toBe("one.example")
 	expect(s.getLabel(a2)).toBe("two.example")
+})
+
+test("named monitors are labelled by name instead of target", () => {
+	expect(getMonitorLabel({ target: "example.com", protocol: "tcp", port: 443 })).toBe("example.com:443")
+	expect(getMonitorLabel({ name: "API", target: "example.com", protocol: "tcp", port: 443 })).toBe("API")
+	const named = { ...a2, name: "Two" }
+	const s = state(a1, [a1, named], [], ["a2"])
+	expect(s.getLabel(a1)).toBe("one.example")
+	expect(s.getLabel(named)).toBe("Two")
 })
 
 test("comparing systems charts the opened target on them, labelled by system", () => {
