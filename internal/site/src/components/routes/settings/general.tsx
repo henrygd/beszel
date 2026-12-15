@@ -31,8 +31,6 @@ export default function SettingsProfilePage({ userSettings }: { userSettings: Us
 		setIsLoading(true)
 		const formData = new FormData(e.target as HTMLFormElement)
 		const data = Object.fromEntries(formData) as Partial<UserSettings>
-		// form values are strings, but this setting is stored as a boolean
-		data.cpuFixed = formData.get("cpuFixed") === "true"
 		await saveSettings(data)
 		// apply the saved default time period to the active charts
 		$chartTime.set(getUserChartTime())
@@ -160,26 +158,6 @@ export default function SettingsProfilePage({ userSettings }: { userSettings: Us
 											{value}
 										</SelectItem>
 									))}
-								</SelectContent>
-							</Select>
-						</div>
-						<div className="grid gap-2">
-							<Label className="block" htmlFor="cpuFixed">
-								<Trans>CPU Y-axis scale</Trans>
-							</Label>
-							<Select
-								name="cpuFixed"
-								key={String(userSettings.cpuFixed)}
-								defaultValue={userSettings.cpuFixed ? "true" : "false"}
-							>
-								<SelectTrigger id="cpuFixed">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="false">
-										<Trans>Dynamic</Trans>
-									</SelectItem>
-									<SelectItem value="true">0–100%</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
