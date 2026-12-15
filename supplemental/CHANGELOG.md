@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
+
 ## 0.21.2
 
 - Add an actions menu with alert settings to the system detail page (#2803)

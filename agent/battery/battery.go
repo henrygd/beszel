@@ -2,11 +2,12 @@
 package battery
 
 import (
+	"bytes"
 	"errors"
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"unicode"
 )
 
 const (
@@ -73,29 +74,13 @@ func Primary(batteries []Battery) (Battery, bool) {
 	return ordered[0], true
 }
 
-// sanitizeXML drops bytes that cannot appear in a well-formed XML 1.0
-// document: C0 control characters other than tab, LF and CR, the
-// noncharacters U+FFFE and U+FFFF, and byte sequences that are not valid
-// UTF-8. ioreg can emit such bytes inside device-reported strings, which
-// would otherwise fail the entire plist decode.
-// https://github.com/henrygd/beszel/issues/3016
+// sanitizeXML blanks out characters that would fail the plist decode. Chargers
+// can report a serial with raw control characters or invalid UTF-8 (#3016).
 func sanitizeXML(b []byte) []byte {
-	out := make([]byte, 0, len(b))
-	for i := 0; i < len(b); {
-		if c := b[i]; c < utf8.RuneSelf {
-			if c >= 0x20 || c == '\t' || c == '\n' || c == '\r' {
-				out = append(out, c)
-			}
-			i++
-			continue
+	return bytes.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
 		}
-		r, size := utf8.DecodeRune(b[i:])
-		if (r == utf8.RuneError && size == 1) || r == 0xFFFE || r == 0xFFFF {
-			i += size
-			continue
-		}
-		out = append(out, b[i:i+size]...)
-		i += size
-	}
-	return out
+		return ' '
+	}, b)
 }
