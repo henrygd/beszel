@@ -70,7 +70,7 @@ const ToastClose = React.forwardRef<
 		label={t`Dismiss`}
 		tooltipClassName="z-[110]"
 		className={cn(
-			"absolute right-2 top-2 group-[.destructive]:text-red-300 hover:group-[.destructive]:bg-white/10 hover:group-[.destructive]:text-red-50 focus:group-[.destructive]:ring-red-400 focus:group-[.destructive]:ring-offset-red-600",
+			"absolute right-2 top-2 size-6 group-[.destructive]:text-red-300 hover:group-[.destructive]:bg-white/10 hover:group-[.destructive]:text-red-50 focus:group-[.destructive]:ring-red-400 focus:group-[.destructive]:ring-offset-red-600",
 			className
 		)}
 		asChild
