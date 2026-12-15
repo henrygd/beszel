@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
+
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
