@@ -70,6 +70,7 @@ type Stats struct {
 	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"`   // [total, used] bytes
 	TcpConnections    [6]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`    // [established, time_wait, total, close_wait, syn_recv, syn_sent]
 	TcpInterfaces     map[string][5]uint32 `json:"tcpi,omitempty" cbor:"44,keyasint,omitempty"` // [established, time_wait, close_wait, syn_recv, syn_sent] by network interface
+	Processes         [6]uint32            `json:"ps,omitzero" cbor:"45,keyasint,omitzero"`     // [running, sleeping, idle, stopped, zombie, blocked]
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
