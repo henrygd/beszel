@@ -37,7 +37,7 @@ import { HighlightedHtml } from "@/components/ui/highlighted-html"
 import { $allSystemsById, $userSettings } from "@/lib/stores"
 import { GroupIcon, LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
 import { Separator } from "../ui/separator"
-import { isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
+import { isInGroup, mapGroupedRows, soloGroupingValue } from "@/components/ui/table-grouping"
 import { $router, Link } from "../router"
 import { listenKeys } from "nanostores"
 import { useStore } from "@nanostores/react"
@@ -47,6 +47,8 @@ import { IconButton } from "@/components/ui/icon-button"
 import { getLogTimestampDecorations } from "@/lib/logs"
 
 const syntaxTheme = "github-dark-dimmed"
+
+const serviceKey = (container: ContainerRecord) => `${container.stack}\u0000${container.service}`
 
 export default function ContainersTable({ systemId }: { systemId?: string }) {
 	const [data, setData] = useState<ContainerRecord[] | undefined>(undefined)
@@ -64,15 +66,43 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 	// Leave out the ports and stack columns if no container has them
 	const hasPorts = !!data?.some((container) => container.ports)
 	const hasStack = !!data?.some((container) => container.stack)
+	const hasService = !!data?.some((container) => container.service)
+
+	// Services that run more than once, as Swarm replicas do. A service with a single container,
+	// the usual Compose case, is left as a plain row under its stack instead of a group of one.
+	const replicatedServices = useMemo(() => {
+		const counts = new Map<string, number>()
+		for (const container of data ?? []) {
+			if (container.service) {
+				const key = serviceKey(container)
+				counts.set(key, (counts.get(key) ?? 0) + 1)
+			}
+		}
+		return new Set([...counts].filter(([, count]) => count > 1).map(([key]) => key))
+	}, [data])
+
 	const columns = useMemo(
 		() =>
-			containerChartCols.filter((col) => {
-				if (systemId && col.id === "system") return false
-				if (!hasPorts && col.id === "ports") return false
-				if (!hasStack && col.id === "stack") return false
-				return true
-			}),
-		[systemId, hasPorts, hasStack]
+			containerChartCols
+				.filter((col) => {
+					if (systemId && col.id === "system") return false
+					if (!hasPorts && col.id === "ports") return false
+					if (!hasStack && col.id === "stack") return false
+					if (!hasService && col.id === "service") return false
+					return true
+				})
+				.map((col) =>
+					col.id === "service"
+						? {
+								...col,
+								getGroupingValue: (record: ContainerRecord) =>
+									replicatedServices.has(serviceKey(record))
+										? (record.service as string)
+										: soloGroupingValue("", record.id),
+							}
+						: col
+				),
+		[systemId, hasPorts, hasStack, hasService, replicatedServices]
 	)
 
 	const { containerGroupByStack } = useStore($userSettings, { keys: ["containerGroupByStack"] })
@@ -89,7 +119,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			return pb
 				.collection<ContainerRecord>("containers")
 				.getList(0, 2000, {
-					fields: "id,name,image,updatable,ports,stack,cpu,memory,net,health,status,system,updated",
+					fields: "id,name,image,updatable,ports,stack,service,cpu,memory,net,health,status,system,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 					requestKey: `containers-${systemId ?? "all"}`,
 				})
@@ -164,7 +194,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			columnVisibility: tableSettings.columnVisibility,
 			rowSelection,
 			globalFilter,
-			grouping: groupByStack ? ["stack"] : [],
+			grouping: groupByStack ? (hasService ? ["stack", "service"] : ["stack"]) : [],
 			expanded,
 			pagination,
 		},
@@ -180,6 +210,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 				container.id,
 				container.name,
 				container.stack,
+				container.service,
 				ContainerHealthLabels[container.health as ContainerHealth],
 				container.status,
 				container.image,

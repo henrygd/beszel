@@ -438,6 +438,7 @@ export interface ContainerRecord extends RecordModel {
 	updatable?: boolean
 	ports: string
 	stack?: string
+	service?: string
 	cpu: number
 	memory: number
 	net: number

@@ -142,8 +142,8 @@ func TestDecodeContainerListLabels(t *testing.T) {
 }
 
 func TestDecodeContainerListStack(t *testing.T) {
-	swarm := `[{"Id":"1","Names":["/a"],"Labels":{"com.docker.stack.namespace":"swarm","com.docker.compose.project":"compose"}}]`
-	compose := `[{"Id":"2","Names":["/b"],"Labels":{"com.docker.compose.project":"compose","k":"v"}}]`
+	swarm := `[{"Id":"1","Names":["/a"],"Labels":{"com.docker.stack.namespace":"swarm","com.docker.swarm.service.name":"swarm_web","com.docker.compose.project":"compose","com.docker.compose.service":"frontend"}}]`
+	compose := `[{"Id":"2","Names":["/b"],"Labels":{"com.docker.compose.project":"compose","com.docker.compose.service":"web","k":"v"}}]`
 	none := `[{"Id":"3","Names":["/c"],"Labels":{"k":"v"}}]`
 
 	for _, template := range []string{"", "k"} {
@@ -154,12 +154,18 @@ func TestDecodeContainerListStack(t *testing.T) {
 				require.NoError(t, err)
 				dm.nameTemplate = tmpl
 			}
-			// swarm wins over compose
-			assert.Equal(t, "swarm", decodeList(t, dm, swarm)[0].StackLabels.Stack())
-			// compose alone, and the swarm label does not carry over
-			assert.Equal(t, "compose", decodeList(t, dm, compose)[0].StackLabels.Stack())
-			// no stack labels, and the compose label does not carry over
-			assert.Equal(t, "", decodeList(t, dm, none)[0].StackLabels.Stack())
+			// swarm wins over compose, and the stack prefix is dropped from the service
+			swarmLabels := decodeList(t, dm, swarm)[0].StackLabels
+			assert.Equal(t, "swarm", swarmLabels.Stack())
+			assert.Equal(t, "web", swarmLabels.Service())
+			// compose alone, and the swarm labels do not carry over
+			composeLabels := decodeList(t, dm, compose)[0].StackLabels
+			assert.Equal(t, "compose", composeLabels.Stack())
+			assert.Equal(t, "web", composeLabels.Service())
+			// no stack labels, and the compose labels do not carry over
+			noneLabels := decodeList(t, dm, none)[0].StackLabels
+			assert.Equal(t, "", noneLabels.Stack())
+			assert.Equal(t, "", noneLabels.Service())
 		})
 	}
 

@@ -5,6 +5,7 @@ import type { ContainerRecord } from "@/types"
 import { ContainerHealth, ContainerHealthLabels } from "@/lib/enums"
 import {
 	BoxesIcon,
+	BoxIcon,
 	CircleArrowUpIcon,
 	ClockIcon,
 	ContainerIcon,
@@ -80,8 +81,13 @@ const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
 }
 
 // Stack rows sort by stack name, containers by their own name
-const rowName = (row: Row<ContainerRecord>) =>
-	row.getIsGrouped() && row.original.stack ? row.original.stack : row.original.name
+const rowName = (row: Row<ContainerRecord>) => {
+	if (!row.getIsGrouped()) {
+		return row.original.name
+	}
+	const group = row.groupingColumnId === "service" ? row.original.service : row.original.stack
+	return group || row.original.name
+}
 
 export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
@@ -103,7 +109,13 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 				</span>
 			)
 		},
-		aggregatedCell: ({ row }) => <GroupNameCell row={row} label={row.original.stack} className="ms-1 w-52" />,
+		aggregatedCell: ({ row }) => (
+			<GroupNameCell
+				row={row}
+				label={row.groupingColumnId === "service" ? row.original.service : row.original.stack}
+				className="ms-1 w-52"
+			/>
+		),
 	},
 	{
 		id: "system",
@@ -151,6 +163,28 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 			}
 			return a.original.name.localeCompare(b.original.name)
 		},
+		header: sortableHeader,
+		cell: ({ getValue }) => {
+			const val = getValue() as string | undefined
+			if (!val) {
+				return <div className="ms-1.5 text-muted-foreground">-</div>
+			}
+			return (
+				<span className="ms-1.5 max-w-40 block truncate" title={val}>
+					{val}
+				</span>
+			)
+		},
+	},
+	{
+		id: "service",
+		meta: { label: () => t({ message: "Service", context: "Docker service" }), Icon: BoxIcon },
+		accessorFn: (record) => record.service || undefined,
+		// Containers without a service get a group of their own, which the table draws as a plain row
+		getGroupingValue: (record) => soloGroupingValue(record.service, record.id),
+		sortingFn: (a, b) =>
+			(a.original.service ?? "").localeCompare(b.original.service ?? "") ||
+			a.original.name.localeCompare(b.original.name),
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const val = getValue() as string | undefined

@@ -213,6 +213,8 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 			stats.Status = statusText
 			stats.Health = container.DockerHealthNone
 			stats.Image = ctr.Image
+			stats.Stack = ctr.StackLabels.Stack()
+			stats.Service = ctr.StackLabels.Service()
 			stats.UpdateAvailable = updateAvailable
 			stats.Cpu = 0
 			stats.Mem = 0
@@ -591,6 +593,7 @@ func (dm *dockerManager) updateContainerStats(ctr *container.ApiInfo, cacheTimeM
 
 	stats.Image = ctr.Image
 	stats.Stack = ctr.StackLabels.Stack()
+	stats.Service = ctr.StackLabels.Service()
 	stats.UpdateAvailable = updateAvailable
 
 	if len(ctr.Ports) > 0 {
@@ -900,7 +903,9 @@ func (dm *dockerManager) decodeContainerList(resp *http.Response) error {
 		// The label map shadows StackLabels in this decode, so fill it from the map
 		ctr.ApiInfo.StackLabels = container.StackLabels{
 			SwarmStack:     ctr.Labels[container.SwarmStackLabel],
+			SwarmService:   ctr.Labels[container.SwarmServiceLabel],
 			ComposeProject: ctr.Labels[container.ComposeProjectLabel],
+			ComposeService: ctr.Labels[container.ComposeServiceLabel],
 		}
 		dm.apiContainerList = append(dm.apiContainerList, &ctr.ApiInfo)
 	}

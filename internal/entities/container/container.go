@@ -48,13 +48,17 @@ type ApiInfo struct {
 
 const (
 	SwarmStackLabel     = "com.docker.stack.namespace"
+	SwarmServiceLabel   = "com.docker.swarm.service.name"
 	ComposeProjectLabel = "com.docker.compose.project"
+	ComposeServiceLabel = "com.docker.compose.service"
 )
 
-// Labels that name a container's stack
+// Labels that name a container's stack and service
 type StackLabels struct {
 	SwarmStack     string `json:"com.docker.stack.namespace"`
+	SwarmService   string `json:"com.docker.swarm.service.name"`
 	ComposeProject string `json:"com.docker.compose.project"`
+	ComposeService string `json:"com.docker.compose.service"`
 }
 
 // Stack returns the Swarm stack, falling back to the Compose project.
@@ -63,6 +67,18 @@ func (l StackLabels) Stack() string {
 		return l.SwarmStack
 	}
 	return l.ComposeProject
+}
+
+// Service returns the Swarm service, falling back to the Compose service.
+// Swarm prefixes the service with its stack (shop_web), which is dropped here.
+func (l StackLabels) Service() string {
+	if l.SwarmService == "" {
+		return l.ComposeService
+	}
+	if rest, ok := strings.CutPrefix(l.SwarmService, l.SwarmStack+"_"); ok && l.SwarmStack != "" && rest != "" {
+		return rest
+	}
+	return l.SwarmService
 }
 
 // Docker container resources from /containers/{id}/stats
@@ -250,6 +266,7 @@ type Stats struct {
 	Ports           string       `json:"-" cbor:"10,keyasint"`
 	UpdateAvailable bool         `json:"u,omitzero" cbor:"11,keyasint,omitzero"`
 	Stack           string       `json:"-" cbor:"12,keyasint,omitzero"`
+	Service         string       `json:"-" cbor:"13,keyasint,omitzero"`
 	// PrevCpu     [2]uint64    `json:"-"`
 	CpuSystem    uint64       `json:"-"`
 	CpuContainer uint64       `json:"-"`
