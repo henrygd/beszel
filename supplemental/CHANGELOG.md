@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add a TCP connections chart (established, time wait, total) on Linux (#2796)
+
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
 - Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)

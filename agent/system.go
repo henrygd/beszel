@@ -218,8 +218,8 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	// network stats (per cache interval)
 	a.updateNetworkStats(cacheTimeMs, &systemStats)
 
-	// tcp connection counts by state
-	a.updateTcpConnections(cacheTimeMs, &systemStats)
+	// tcp connection counts (cheap kernel counters, so read on every call)
+	systemStats.TcpConnections = getTcpConnections()
 
 	// temperatures
 	// TODO: maybe refactor to methods on systemStats

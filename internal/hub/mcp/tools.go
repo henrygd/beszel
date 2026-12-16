@@ -40,7 +40,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery and Wi-Fi signal) for one system, looked up by name or id.",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -140,6 +140,14 @@ type systemCurrent struct {
 	Filesystems  map[string]fsSummary      `json:"filesystems,omitempty"`  // mount point -> usage
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
+	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
+}
+
+// tcpConnections holds TCP socket counts reported by Linux agents.
+type tcpConnections struct {
+	Established uint32 `json:"established"` // includes CLOSE_WAIT
+	TimeWait    uint32 `json:"time_wait"`
+	Total       uint32 `json:"total"` // all TCP sockets, including listeners and TIME_WAIT
 }
 
 type fsSummary struct {
@@ -395,6 +403,13 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if s.SwapBytes != [2]uint64{} {
 		current.Swap = &s.SwapBytes
 	}
+	if s.TcpConnections != [3]uint32{} {
+		current.Tcp = &tcpConnections{
+			Established: s.TcpConnections[0],
+			TimeWait:    s.TcpConnections[1],
+			Total:       s.TcpConnections[2],
+		}
+	}
 	if len(s.ExtraFs) > 0 {
 		filesystems := make(map[string]fsSummary, len(s.ExtraFs))
 		for name, fs := range s.ExtraFs {
@@ -413,7 +428,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil {
+		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
 		return nil, nil
 	}
 	return current, nil

@@ -183,10 +183,8 @@ export interface SystemStats {
 	bats?: Record<string, number>
 	/** Wi-Fi RSSI (dBm) by interface */
 	wf?: Record<string, number>
-	/** tcp connection counts [established, time_wait, total, close_wait, syn_recv, syn_sent] (older agents send fewer) */
-	tcp?: [number, number, number, number?, number?, number?]
-	/** tcp connection counts by network interface [established, time_wait, close_wait, syn_recv, syn_sent] */
-	tcpi?: Record<string, [number, number, number, number?, number?]>
+	/** tcp socket counts [established (incl. close_wait), time_wait, total] (Linux only) */
+	tcp?: [number, number, number]
 	/** network interfaces [upload bytes, download bytes, total upload bytes, total download bytes] */
 	ni?: Record<string, [number, number, number, number]>
 }
