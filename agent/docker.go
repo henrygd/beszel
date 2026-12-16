@@ -213,6 +213,7 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 			stats.Status = statusText
 			stats.Health = container.DockerHealthNone
 			stats.Image = ctr.Image
+			stats.Stack = ctr.StackLabels.Stack()
 			stats.UpdateAvailable = updateAvailable
 			stats.Cpu = 0
 			stats.Mem = 0
