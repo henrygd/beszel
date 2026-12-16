@@ -747,7 +747,7 @@ if [ "$UNINSTALL" = true ]; then
       fi
       rm -f /opt/etc/init.d/S99beszel-agent
     fi
-    rm -f /opt/etc/cron.daily/beszel-agent
+    rm -f /opt/etc/cron.daily/beszel-agent-update
     if [ -L /opt/bin/beszel-agent ] && [ "$(readlink /opt/bin/beszel-agent)" = "$BIN_PATH" ]; then
       rm -f /opt/bin/beszel-agent
     fi
@@ -1351,7 +1351,8 @@ EOF
       opkg install cron || fail "Could not install Entware cron."
     fi
     [ -d /opt/etc/cron.daily ] || fail "Entware cron.daily directory is unavailable."
-    cat > /opt/etc/cron.daily/beszel-agent <<EOF
+    # Don't name this beszel-agent: pidof and killall would match it as the agent.
+    cat > /opt/etc/cron.daily/beszel-agent-update <<EOF
 #!/bin/sh
 if [ -z "\${SSL_CERT_FILE:-}" ] && [ -s /opt/etc/ssl/certs/ca-certificates.crt ]; then
   SSL_CERT_FILE=/opt/etc/ssl/certs/ca-certificates.crt
@@ -1359,11 +1360,11 @@ if [ -z "\${SSL_CERT_FILE:-}" ] && [ -s /opt/etc/ssl/certs/ca-certificates.crt ]
 fi
 DATA_DIR="$AGENT_DIR/data" "$BIN_PATH" update >/dev/null 2>&1
 EOF
-    chmod 755 /opt/etc/cron.daily/beszel-agent
+    chmod 755 /opt/etc/cron.daily/beszel-agent-update
     /opt/etc/init.d/S10cron start || fail "Could not start Entware cron."
     echo "Daily updates have been enabled via Entware cron."
     ;;
-  *) rm -f /opt/etc/cron.daily/beszel-agent ;;
+  *) rm -f /opt/etc/cron.daily/beszel-agent-update ;;
   esac
 
 elif is_freebsd; then

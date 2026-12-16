@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
+	"strings"
 
 	"github.com/henrygd/beszel/internal/ghupdate"
 )
@@ -49,8 +51,14 @@ func (w *openWRTRestarter) Restart() error {
 type entwareRestarter struct{}
 
 func (e *entwareRestarter) Restart() error {
-	const service = "/opt/etc/init.d/S99beszel-agent"
-	if err := exec.Command(service, "check").Run(); err != nil {
+	// The init script's check is a plain pidof, which also matches this updater,
+	// so look for another beszel-agent process instead. pidof exits with an error
+	// when nothing matches.
+	pids, err := exec.Command("pidof", "beszel-agent").Output()
+	if _, noMatch := err.(*exec.ExitError); err != nil && !noMatch {
+		return err
+	}
+	if !hasOtherPid(string(pids), os.Getpid()) {
 		return nil
 	}
 	// Entware's rc.func stops every process named beszel-agent. Running restart
@@ -61,6 +69,16 @@ func (e *entwareRestarter) Restart() error {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// hasOtherPid reports whether pidof output lists a process other than self.
+func hasOtherPid(pidofOutput string, self int) bool {
+	for _, pid := range strings.Fields(pidofOutput) {
+		if pid != strconv.Itoa(self) {
+			return true
+		}
+	}
+	return false
 }
 
 type freeBSDRestarter struct{ cmd string }
