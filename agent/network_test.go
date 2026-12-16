@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"net/netip"
 	"testing"
 	"time"
 
@@ -327,21 +328,6 @@ func TestLoadAndTickNetBaseline(t *testing.T) {
 	assert.False(t, ni2.Time.IsZero())
 }
 
-func TestComputeBytesPerSecond(t *testing.T) {
-	a := &Agent{}
-
-	// No elapsed -> zero rate
-	bytesUp, bytesDown := a.computeBytesPerSecond(0, 2000, 3000, system.NetIoStats{BytesSent: 1000, BytesRecv: 1000})
-	assert.Equal(t, uint64(0), bytesUp)
-	assert.Equal(t, uint64(0), bytesDown)
-
-	// With elapsed -> per-second calculation
-	bytesUp, bytesDown = a.computeBytesPerSecond(500, 6000, 11000, system.NetIoStats{BytesSent: 1000, BytesRecv: 1000})
-	// (6000-1000)*1000/500 = 10000; (11000-1000)*1000/500 = 20000
-	assert.Equal(t, uint64(10000), bytesUp)
-	assert.Equal(t, uint64(20000), bytesDown)
-}
-
 func TestSumAndTrackPerNicDeltas(t *testing.T) {
 	a := &Agent{
 		netInterfaces:             map[string]bool{"eth0": false, "wlan0": false},
@@ -354,16 +340,17 @@ func TestSumAndTrackPerNicDeltas(t *testing.T) {
 	stats1 := &system.Stats{}
 	a.ensureNetworkInterfacesMap(stats1)
 	tx1, rx1 := a.sumAndTrackPerNicDeltas(cache, 0, net1, stats1)
-	assert.Equal(t, uint64(1000), tx1)
-	assert.Equal(t, uint64(2000), rx1)
+	// No elapsed time yet -> zero rate
+	assert.Equal(t, uint64(0), tx1)
+	assert.Equal(t, uint64(0), rx1)
 
 	// Second cycle with elapsed, larger counters -> deltas computed inside
 	net2 := []psutilNet.IOCountersStat{{Name: "eth0", BytesSent: 4000, BytesRecv: 9000}}
 	stats := &system.Stats{}
 	a.ensureNetworkInterfacesMap(stats)
 	tx2, rx2 := a.sumAndTrackPerNicDeltas(cache, 1000, net2, stats)
-	assert.Equal(t, uint64(4000), tx2)
-	assert.Equal(t, uint64(9000), rx2)
+	assert.Equal(t, uint64(3000), tx2)
+	assert.Equal(t, uint64(7000), rx2)
 	// Up/Down deltas per second should be (4000-1000)/1s = 3000 and (9000-2000)/1s = 7000
 	ni, ok := stats.NetworkInterfaces["eth0"]
 	assert.True(t, ok)
@@ -408,13 +395,39 @@ func TestSumAndTrackPerNicDeltasHandlesCounterReset(t *testing.T) {
 	assert.Equal(t, uint64(1_500), niReset[1], "download delta should match new counter value after reset")
 }
 
+func TestSumAndTrackPerNicDeltasInterfaceDisappears(t *testing.T) {
+	a := &Agent{
+		netInterfaces:             map[string]bool{"eth0": false, "wpan0": false},
+		netInterfaceDeltaTrackers: make(map[uint16]*deltatracker.DeltaTracker[string, uint64]),
+	}
+	cache := uint16(60000)
+
+	before := []psutilNet.IOCountersStat{
+		{Name: "eth0", BytesSent: 10_000_000, BytesRecv: 50_000_000},
+		{Name: "wpan0", BytesSent: 40_000, BytesRecv: 300_000},
+	}
+	statsBefore := &system.Stats{}
+	a.ensureNetworkInterfacesMap(statsBefore)
+	_, _ = a.sumAndTrackPerNicDeltas(cache, 0, before, statsBefore)
+
+	// wpan0 is gone and eth0 grew less than wpan0's counters, so the summed counters drop
+	after := []psutilNet.IOCountersStat{
+		{Name: "eth0", BytesSent: 10_030_000, BytesRecv: 50_060_000},
+	}
+	statsAfter := &system.Stats{}
+	a.ensureNetworkInterfacesMap(statsAfter)
+	tx, rx := a.sumAndTrackPerNicDeltas(cache, 60_000, after, statsAfter)
+
+	assert.Equal(t, uint64(500), tx, "total should only reflect eth0 growth, not underflow")
+	assert.Equal(t, uint64(1_000), rx, "total should only reflect eth0 growth, not underflow")
+	assert.NotContains(t, statsAfter.NetworkInterfaces, "wpan0")
+}
+
 func TestApplyNetworkTotals(t *testing.T) {
 	tests := []struct {
 		name                  string
 		bytesSentPerSecond    uint64
 		bytesRecvPerSecond    uint64
-		totalBytesSent        uint64
-		totalBytesRecv        uint64
 		expectReset           bool
 		expectedBandwidthSent uint64
 		expectedBandwidthRecv uint64
@@ -423,8 +436,6 @@ func TestApplyNetworkTotals(t *testing.T) {
 			name:                  "Valid network stats - normal values",
 			bytesSentPerSecond:    1000000, // 1 MB/s
 			bytesRecvPerSecond:    2000000, // 2 MB/s
-			totalBytesSent:        10000000,
-			totalBytesRecv:        20000000,
 			expectReset:           false,
 			expectedBandwidthSent: 1000000,
 			expectedBandwidthRecv: 2000000,
@@ -433,32 +444,24 @@ func TestApplyNetworkTotals(t *testing.T) {
 			name:               "Invalid network stats - sent exceeds threshold",
 			bytesSentPerSecond: 11000000000, // ~10.5 GB/s > 10 GB/s threshold
 			bytesRecvPerSecond: 1000000,     // 1 MB/s
-			totalBytesSent:     10000000,
-			totalBytesRecv:     20000000,
 			expectReset:        true,
 		},
 		{
 			name:               "Invalid network stats - recv exceeds threshold",
 			bytesSentPerSecond: 1000000,     // 1 MB/s
 			bytesRecvPerSecond: 11000000000, // ~10.5 GB/s > 10 GB/s threshold
-			totalBytesSent:     10000000,
-			totalBytesRecv:     20000000,
 			expectReset:        true,
 		},
 		{
 			name:               "Invalid network stats - both exceed threshold",
 			bytesSentPerSecond: 12000000000, // ~11.4 GB/s
 			bytesRecvPerSecond: 13000000000, // ~12.4 GB/s
-			totalBytesSent:     10000000,
-			totalBytesRecv:     20000000,
 			expectReset:        true,
 		},
 		{
 			name:                  "Zero values",
 			bytesSentPerSecond:    0,
 			bytesRecvPerSecond:    0,
-			totalBytesSent:        0,
-			totalBytesRecv:        0,
 			expectReset:           false,
 			expectedBandwidthSent: 0,
 			expectedBandwidthRecv: 0,
@@ -478,7 +481,12 @@ func TestApplyNetworkTotals(t *testing.T) {
 			netIO := []psutilNet.IOCountersStat{
 				{Name: "eth0", BytesSent: 1000, BytesRecv: 2000},
 			}
-			systemStats := &system.Stats{}
+			// per-NIC rates are recorded before applyNetworkTotals validates the totals
+			systemStats := &system.Stats{
+				NetworkInterfaces: map[string][4]uint64{
+					"eth0": {tt.bytesSentPerSecond, tt.bytesRecvPerSecond, 1000, 2000},
+				},
+			}
 			nis := system.NetIoStats{}
 
 			a.applyNetworkTotals(
@@ -486,8 +494,6 @@ func TestApplyNetworkTotals(t *testing.T) {
 				netIO,
 				systemStats,
 				nis,
-				tt.totalBytesSent,
-				tt.totalBytesRecv,
 				tt.bytesSentPerSecond,
 				tt.bytesRecvPerSecond,
 			)
@@ -498,18 +504,72 @@ func TestApplyNetworkTotals(t *testing.T) {
 				assert.NotContains(t, a.netInterfaceDeltaTrackers, cacheTimeMs, "tracker should be cleared on reset")
 				assert.Zero(t, systemStats.Bandwidth[0])
 				assert.Zero(t, systemStats.Bandwidth[1])
+				assert.Equal(t, [4]uint64{0, 0, 1000, 2000}, systemStats.NetworkInterfaces["eth0"], "per-NIC rates should be zeroed, counters kept")
 			} else {
 				// Should have applied stats
 				assert.Equal(t, tt.expectedBandwidthSent, systemStats.Bandwidth[0])
 				assert.Equal(t, tt.expectedBandwidthRecv, systemStats.Bandwidth[1])
-
-				// Should have updated NetIoStats
-				updatedNis := a.netIoStats[cacheTimeMs]
-				assert.Equal(t, tt.totalBytesSent, updatedNis.BytesSent)
-				assert.Equal(t, tt.totalBytesRecv, updatedNis.BytesRecv)
+				assert.Contains(t, a.netIoStats, cacheTimeMs, "baseline should be stored")
+				assert.Equal(t, [4]uint64{tt.bytesSentPerSecond, tt.bytesRecvPerSecond, 1000, 2000}, systemStats.NetworkInterfaces["eth0"])
 			}
 		})
 	}
+}
+
+func TestCountTcpConnections(t *testing.T) {
+	conns := []psutilNet.ConnectionStat{
+		{Status: "ESTABLISHED"},
+		{Status: "ESTABLISHED"},
+		{Status: "TIME_WAIT"},
+		{Status: "LISTEN"},
+		{Status: "CLOSE_WAIT"},
+		{Status: "SYN_RECV"},
+		{Status: "SYN_RECEIVED"}, // windows spelling
+		{Status: "SYN_SENT"},
+		{Status: "FIN_WAIT2"},
+	}
+	assert.Equal(t, [6]uint32{2, 1, 9, 1, 2, 1}, countTcpConnections(conns))
+	assert.Equal(t, [6]uint32{}, countTcpConnections(nil))
+}
+
+// TestUpdateTcpConnectionsRealtimeReusesSnapshot verifies that non-default
+// intervals don't list connections and reuse the last default-interval counts.
+func TestUpdateTcpConnectionsRealtimeReusesSnapshot(t *testing.T) {
+	a := &Agent{
+		tcpConnections: [6]uint32{7, 3, 12, 2, 1, 1},
+		tcpInterfaces:  map[string][5]uint32{"eth0": {5, 1, 2, 1, 0}},
+	}
+	var stats system.Stats
+	a.updateTcpConnections(1000, &stats)
+	assert.Equal(t, [6]uint32{7, 3, 12, 2, 1, 1}, stats.TcpConnections)
+	assert.Equal(t, map[string][5]uint32{"eth0": {5, 1, 2, 1, 0}}, stats.TcpInterfaces)
+}
+
+func TestCountTcpConnectionsByInterface(t *testing.T) {
+	addrs := map[netip.Addr]string{
+		netip.MustParseAddr("192.168.1.10"): "eth0",
+		netip.MustParseAddr("2001:db8::10"): "eth0",
+		netip.MustParseAddr("10.0.0.5"):     "wlan0",
+	}
+	conns := []psutilNet.ConnectionStat{
+		{Status: "ESTABLISHED", Laddr: psutilNet.Addr{IP: "192.168.1.10"}},
+		{Status: "TIME_WAIT", Laddr: psutilNet.Addr{IP: "2001:db8::10"}},
+		// IPv4-mapped address on a dual-stack socket
+		{Status: "ESTABLISHED", Laddr: psutilNet.Addr{IP: "::ffff:192.168.1.10"}},
+		{Status: "CLOSE_WAIT", Laddr: psutilNet.Addr{IP: "10.0.0.5"}},
+		{Status: "SYN_RECV", Laddr: psutilNet.Addr{IP: "192.168.1.10"}},
+		{Status: "SYN_SENT", Laddr: psutilNet.Addr{IP: "10.0.0.5"}},
+		// wildcard listener, loopback and unparsable addresses are not attributed
+		{Status: "LISTEN", Laddr: psutilNet.Addr{IP: "0.0.0.0"}},
+		{Status: "ESTABLISHED", Laddr: psutilNet.Addr{IP: "127.0.0.1"}},
+		{Status: "ESTABLISHED", Laddr: psutilNet.Addr{IP: ""}},
+	}
+	assert.Equal(t, map[string][5]uint32{
+		"eth0":  {2, 1, 0, 1, 0},
+		"wlan0": {0, 0, 1, 0, 1},
+	}, countTcpConnectionsByInterface(conns, addrs))
+	assert.Nil(t, countTcpConnectionsByInterface(conns, nil))
+	assert.Nil(t, countTcpConnectionsByInterface(conns[6:], addrs))
 }
 
 func TestSumAndTrackPerNicDeltasKeepsCountersWhenMacReadFails(t *testing.T) {
@@ -525,8 +585,6 @@ func TestSumAndTrackPerNicDeltasKeepsCountersWhenMacReadFails(t *testing.T) {
 	stats := &system.Stats{}
 	a.ensureNetworkInterfacesMap(stats)
 
-	tx, rx := a.sumAndTrackPerNicDeltas(1, 0, netIO, stats)
-	assert.Equal(t, uint64(400), tx)
-	assert.Equal(t, uint64(600), rx)
+	_, _ = a.sumAndTrackPerNicDeltas(1, 0, netIO, stats)
 	assert.Equal(t, [4]uint64{0, 0, 300, 400}, stats.NetworkInterfaces["missing0"])
 }

@@ -1,15 +1,22 @@
 package agent
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/netip"
+	"os"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/henrygd/beszel/agent/deltatracker"
 	"github.com/henrygd/beszel/agent/utils"
 	"github.com/henrygd/beszel/internal/entities/system"
+	psutilCommon "github.com/shirou/gopsutil/v4/common"
 	psutilNet "github.com/shirou/gopsutil/v4/net"
 )
 
@@ -84,9 +91,8 @@ func (a *Agent) updateNetworkStats(cacheTimeMs uint16, systemStats *system.Stats
 
 	if netIO, err := psutilNet.IOCounters(true); err == nil {
 		nis, msElapsed := a.loadAndTickNetBaseline(cacheTimeMs)
-		totalBytesSent, totalBytesRecv := a.sumAndTrackPerNicDeltas(cacheTimeMs, msElapsed, netIO, systemStats)
-		bytesSentPerSecond, bytesRecvPerSecond := a.computeBytesPerSecond(msElapsed, totalBytesSent, totalBytesRecv, nis)
-		a.applyNetworkTotals(cacheTimeMs, netIO, systemStats, nis, totalBytesSent, totalBytesRecv, bytesSentPerSecond, bytesRecvPerSecond)
+		bytesSentPerSecond, bytesRecvPerSecond := a.sumAndTrackPerNicDeltas(cacheTimeMs, msElapsed, netIO, systemStats)
+		a.applyNetworkTotals(cacheTimeMs, netIO, systemStats, nis, bytesSentPerSecond, bytesRecvPerSecond)
 	}
 }
 
@@ -154,8 +160,10 @@ func (a *Agent) loadAndTickNetBaseline(cacheTimeMs uint16) (netIoStat system.Net
 	return netIoStat, msElapsed
 }
 
-// sumAndTrackPerNicDeltas accumulates totals and records per-NIC up/down deltas into systemStats
-func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, netIO []psutilNet.IOCountersStat, systemStats *system.Stats) (totalBytesSent, totalBytesRecv uint64) {
+// sumAndTrackPerNicDeltas records per-NIC up/down deltas into systemStats and returns their summed rates.
+// Summing per-NIC deltas (rather than diffing summed counters) keeps the total from underflowing
+// when a tracked interface disappears or its counters reset.
+func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, netIO []psutilNet.IOCountersStat, systemStats *system.Stats) (bytesSentPerSecond, bytesRecvPerSecond uint64) {
 	tracker := a.netInterfaceDeltaTrackers[cacheTimeMs]
 	if tracker == nil {
 		tracker = deltatracker.NewDeltaTracker[string, uint64]()
@@ -171,9 +179,6 @@ func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, ne
 		if useMacCounters {
 			correctNvethernetCounters(&v)
 		}
-		totalBytesSent += v.BytesSent
-		totalBytesRecv += v.BytesRecv
-
 		var upDelta, downDelta uint64
 		upKey, downKey := fmt.Sprintf("%sup", v.Name), fmt.Sprintf("%sdown", v.Name)
 		tracker.Set(upKey, v.BytesSent)
@@ -199,17 +204,10 @@ func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, ne
 			}
 		}
 		systemStats.NetworkInterfaces[v.Name] = [4]uint64{upDelta, downDelta, v.BytesSent, v.BytesRecv}
+		bytesSentPerSecond += upDelta
+		bytesRecvPerSecond += downDelta
 	}
 
-	return totalBytesSent, totalBytesRecv
-}
-
-// computeBytesPerSecond calculates per-second totals from elapsed time and totals
-func (a *Agent) computeBytesPerSecond(msElapsed, totalBytesSent, totalBytesRecv uint64, nis system.NetIoStats) (bytesSentPerSecond, bytesRecvPerSecond uint64) {
-	if msElapsed > 0 {
-		bytesSentPerSecond = (totalBytesSent - nis.BytesSent) * 1000 / msElapsed
-		bytesRecvPerSecond = (totalBytesRecv - nis.BytesRecv) * 1000 / msElapsed
-	}
 	return bytesSentPerSecond, bytesRecvPerSecond
 }
 
@@ -219,7 +217,6 @@ func (a *Agent) applyNetworkTotals(
 	netIO []psutilNet.IOCountersStat,
 	systemStats *system.Stats,
 	nis system.NetIoStats,
-	totalBytesSent, totalBytesRecv uint64,
 	bytesSentPerSecond, bytesRecvPerSecond uint64,
 ) {
 	if bytesSentPerSecond > 10_000_000_000 || bytesRecvPerSecond > 10_000_000_000 {
@@ -234,12 +231,16 @@ func (a *Agent) applyNetworkTotals(
 		delete(a.netIoStats, cacheTimeMs)
 		delete(a.netInterfaceDeltaTrackers, cacheTimeMs)
 		systemStats.Bandwidth[0], systemStats.Bandwidth[1] = 0, 0
+		// per-NIC rates were recorded before validation and are just as invalid;
+		// keep the cumulative counters
+		for name, ni := range systemStats.NetworkInterfaces {
+			ni[0], ni[1] = 0, 0
+			systemStats.NetworkInterfaces[name] = ni
+		}
 		return
 	}
 
 	systemStats.Bandwidth[0], systemStats.Bandwidth[1] = bytesSentPerSecond, bytesRecvPerSecond
-	nis.BytesSent = totalBytesSent
-	nis.BytesRecv = totalBytesRecv
 	a.netIoStats[cacheTimeMs] = nis
 }
 
@@ -269,4 +270,120 @@ func skipNetworkInterface(v psutilNet.IOCountersStat, nicCfg *NicConfig) bool {
 	default:
 		return false
 	}
+}
+
+// updateTcpConnections populates systemStats.TcpConnections with TCP socket
+// counts by state, and systemStats.TcpInterfaces with the state counts (no total) split by
+// the network interface owning each socket's local address. Listing connections
+// walks every socket, so only refresh on the default interval. Real-time requests
+// reuse the last snapshot.
+func (a *Agent) updateTcpConnections(cacheTimeMs uint16, systemStats *system.Stats) {
+	if cacheTimeMs == defaultDataCacheTimeMs {
+		if conns, err := listTcpConnections(); err == nil {
+			a.tcpConnections = countTcpConnections(conns)
+			a.tcpInterfaces = countTcpConnectionsByInterface(conns, a.interfaceAddrs())
+		} else {
+			slog.Debug("Error getting tcp connections", "err", err)
+		}
+	}
+	systemStats.TcpConnections = a.tcpConnections
+	systemStats.TcpInterfaces = a.tcpInterfaces
+}
+
+// listTcpConnections returns all TCP sockets. On Linux, /proc/self has the same
+// net/tcp tables but no PID dirs, so gopsutil skips scanning every process.
+func listTcpConnections() ([]psutilNet.ConnectionStat, error) {
+	if runtime.GOOS != "linux" {
+		return psutilNet.Connections("tcp")
+	}
+	procSelf := path.Join(cmp.Or(os.Getenv("HOST_PROC"), "/proc"), "self")
+	ctx := context.WithValue(context.Background(), psutilCommon.EnvKey, psutilCommon.EnvMap{psutilCommon.HostProcEnvKey: procSelf})
+	return psutilNet.ConnectionsWithoutUidsWithContext(ctx, "tcp")
+}
+
+// countTcpConnections returns [established, time_wait, total, close_wait, syn_recv, syn_sent] socket counts.
+func countTcpConnections(conns []psutilNet.ConnectionStat) [6]uint32 {
+	var counts [6]uint32
+	for _, conn := range conns {
+		// state slots map to the system tuple, skipping the total at index 2
+		if slot := tcpStateSlot(conn.Status); slot >= 0 {
+			counts[[5]int{0, 1, 3, 4, 5}[slot]]++
+		}
+	}
+	counts[2] = uint32(len(conns))
+	return counts
+}
+
+// tcpStateSlot returns the [established, time_wait, close_wait, syn_recv, syn_sent] slot for status, or -1 for other states.
+// SYN_RECEIVED is the Windows spelling of SYN_RECV.
+func tcpStateSlot(status string) int {
+	switch status {
+	case "ESTABLISHED":
+		return 0
+	case "TIME_WAIT":
+		return 1
+	case "CLOSE_WAIT":
+		return 2
+	case "SYN_RECV", "SYN_RECEIVED":
+		return 3
+	case "SYN_SENT":
+		return 4
+	}
+	return -1
+}
+
+// countTcpConnectionsByInterface attributes each socket to the interface owning its
+// local address, as [established, time_wait, close_wait, syn_recv, syn_sent]. Sockets in other states, or on
+// wildcard or untracked addresses (e.g. 0.0.0.0 listeners, loopback, docker bridges), are skipped.
+func countTcpConnectionsByInterface(conns []psutilNet.ConnectionStat, addrs map[netip.Addr]string) map[string][5]uint32 {
+	if len(addrs) == 0 {
+		return nil
+	}
+	counts := make(map[string][5]uint32)
+	for _, conn := range conns {
+		slot := tcpStateSlot(conn.Status)
+		if slot < 0 {
+			continue
+		}
+		ip, err := netip.ParseAddr(conn.Laddr.IP)
+		if err != nil {
+			continue
+		}
+		name, ok := addrs[ip.Unmap().WithZone("")]
+		if !ok {
+			continue
+		}
+		c := counts[name]
+		c[slot]++
+		counts[name] = c
+	}
+	if len(counts) == 0 {
+		return nil
+	}
+	return counts
+}
+
+// interfaceAddrs maps the addresses of tracked network interfaces to their names.
+func (a *Agent) interfaceAddrs() map[netip.Addr]string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		slog.Debug("Error getting network interfaces", "err", err)
+		return nil
+	}
+	addrs := make(map[netip.Addr]string)
+	for _, iface := range ifaces {
+		if _, ok := a.netInterfaces[iface.Name]; !ok {
+			continue
+		}
+		ifaceAddrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range ifaceAddrs {
+			if prefix, err := netip.ParsePrefix(addr.String()); err == nil {
+				addrs[prefix.Addr().Unmap()] = iface.Name
+			}
+		}
+	}
+	return addrs
 }

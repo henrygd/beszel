@@ -3,7 +3,9 @@
 package systems
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/entities/zfs"
 	"github.com/henrygd/beszel/internal/hub/expirymap"
+	"github.com/henrygd/beszel/internal/hub/ws"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -95,15 +98,95 @@ func TestResetFailedZfsFetchState(t *testing.T) {
 	assert.True(t, ok, "expected successful zfs fetch state to be preserved")
 }
 
+type syncSignalHandler struct {
+	done chan struct{}
+}
+
+func (h syncSignalHandler) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelWarn
+}
+
+func (h syncSignalHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "failed to sync monitors to agent" {
+		select {
+		case h.done <- struct{}{}:
+		default:
+		}
+	}
+	return nil
+}
+func (h syncSignalHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h syncSignalHandler) WithGroup(string) slog.Handler      { return h }
+
+type syncSignalHub struct {
+	stubHub
+	logger *slog.Logger
+}
+
+func (h syncSignalHub) Logger() *slog.Logger { return h.logger }
+
+func TestAddWebSocketSystemResetsFailedZfsFetchState(t *testing.T) {
+	t.Setenv("BESZEL_HUB_DISABLE_SSH", "true")
+
+	sys, app := newTestSystemWithHub(t)
+	record, err := app.FindRecordById("systems", sys.Id)
+	require.NoError(t, err)
+	// Suppress unrelated system-stat requests while exercising reconnects.
+	record.Set("status", paused)
+	require.NoError(t, app.SaveNoValidate(record))
+
+	syncDone := make(chan struct{}, 2)
+	sm := NewSystemManager(syncSignalHub{
+		stubHub: stubHub{app},
+		logger:  slog.New(syncSignalHandler{done: syncDone}),
+	})
+	t.Cleanup(func() {
+		sm.cancel()
+		sm.RemoveAllSystems()
+	})
+
+	version := semver.MustParse("0.20.0")
+	reconnect := func() *System {
+		t.Helper()
+		require.NoError(t, sm.AddWebSocketSystem(sys.Id, version, ws.NewWsConnection(nil, version)))
+		// Wait for the background syncPendingNetworkMonitors goroutine to finish before continuing or tearing down.
+		select {
+		case <-syncDone:
+		case <-time.After(3 * time.Second):
+			t.Fatal("background monitor sync did not finish")
+		}
+		activeSys, err := sm.GetSystem(sys.Id)
+		require.NoError(t, err)
+		return activeSys
+	}
+
+	// Failed ZFS cooldown should be cleared on WebSocket reconnect.
+	sm.zfsFetchMap.Set(sys.Id, zfsFetchState{LastAttempt: time.Now().UnixMilli(), Successful: false}, time.Hour)
+	activeSys := reconnect()
+	_, ok := sm.zfsFetchMap.GetOk(sys.Id)
+	assert.False(t, ok, "expected failed zfs fetch state to be cleared on websocket reconnect")
+	assert.True(t, activeSys.shouldFetchZfs(), "expected reconnected system to retry zfs fetch immediately")
+
+	// Successful ZFS cooldown should be preserved on WebSocket reconnect.
+	activeSys.recordZfsFetchResult(nil, 2)
+	assert.False(t, activeSys.shouldFetchZfs(), "expected zfs fetch to be throttled after a successful fetch")
+	activeSys = reconnect()
+	state, ok := sm.zfsFetchMap.GetOk(sys.Id)
+	assert.True(t, ok, "expected successful zfs fetch state to be preserved on websocket reconnect")
+	assert.True(t, state.Successful, "expected successful zfs fetch flag to remain true")
+	assert.False(t, activeSys.shouldFetchZfs(), "expected successful zfs cooldown to remain active after reconnect")
+}
+
 func TestSaveZfsPoolsCompleteEmptyPrunesFinalPool(t *testing.T) {
 	sys, app := newTestSystemWithHub(t)
 	require.NoError(t, sys.saveZfsPools(&zfs.ZfsData{
 		Complete: true,
-		Pools:    []*zfs.PoolDetail{{Name: "tank", Health: "ONLINE"}},
+		Pools:    []*zfs.PoolDetail{{Name: "tank", Health: "ONLINE", Status: "One or more devices has experienced an unrecoverable error."}},
 	}))
 	records, err := app.FindRecordsByFilter("zfs_pools", "system={:system}", "", 0, 0, map[string]any{"system": sys.Id})
 	require.NoError(t, err)
 	require.Len(t, records, 1)
+	assert.Equal(t, "One or more devices has experienced an unrecoverable error.", records[0].GetString("status"))
 	assert.False(t, records[0].GetDateTime("details_updated").Time().IsZero())
 
 	require.NoError(t, sys.saveZfsPools(&zfs.ZfsData{Complete: true}))

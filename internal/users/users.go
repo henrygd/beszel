@@ -6,10 +6,11 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/henrygd/beszel/internal/hub/utils"
 	"github.com/henrygd/beszel/internal/migrations"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 type UserManager struct {
@@ -24,13 +25,27 @@ func NewUserManager(app core.App) *UserManager {
 	}
 }
 
+// oauthDefaultRole returns the role for new OAuth users from OAUTH_DEFAULT_USER_ROLE.
+// Only "user" and "readonly" are accepted; anything else (including "admin") falls back to "user".
+func oauthDefaultRole(app core.App) string {
+	role, _ := utils.GetEnv("OAUTH_DEFAULT_USER_ROLE")
+	switch role {
+	case "readonly":
+		return role
+	case "", "user":
+	default:
+		app.Logger().Warn("Invalid OAUTH_DEFAULT_USER_ROLE, using \"user\"", "value", role)
+	}
+	return "user"
+}
+
 // InitializeOAuthUserRole prevents self-registration from assigning a privileged role.
 func (um *UserManager) InitializeOAuthUserRole(e *core.RecordAuthWithOAuth2RequestEvent) error {
 	if e.IsNewRecord {
 		if e.CreateData == nil {
 			e.CreateData = make(map[string]any)
 		}
-		e.CreateData["role"] = "user"
+		e.CreateData["role"] = oauthDefaultRole(e.App)
 	}
 	return e.Next()
 }
@@ -46,7 +61,7 @@ func (um *UserManager) InitializeUserRole(e *core.RecordEvent) error {
 // Initialize user settings with defaults if not set
 func (um *UserManager) InitializeUserSettings(e *core.RecordEvent) error {
 	record := e.Record
-	// intialize settings with defaults (zero values can be ignored)
+	// initialize settings with defaults (zero values can be ignored)
 	settings := struct {
 		ChartTime string   `json:"chartTime"`
 		Emails    []string `json:"emails"`
@@ -83,6 +98,12 @@ func (um *UserManager) CreateFirstUser(e *core.RequestEvent) error {
 	}
 	if data.Email == "" || data.Password == "" {
 		return e.JSON(http.StatusBadRequest, map[string]string{"err": "Bad request"})
+	}
+	// bcrypt (used by the password field) rejects passwords longer than 72
+	// bytes; PocketBase's field validation counts characters, so a multibyte
+	// password can pass it and then fail hashing with a confusing error.
+	if len(data.Password) > 72 {
+		return e.JSON(http.StatusBadRequest, map[string]string{"err": "Password must be less than 72 bytes."})
 	}
 
 	err := um.app.RunInTransaction(func(txApp core.App) error {

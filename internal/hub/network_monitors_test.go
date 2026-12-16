@@ -1,3 +1,5 @@
+//go:build testing
+
 package hub
 
 import (
@@ -7,9 +9,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/entities/monitor"
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -229,6 +231,45 @@ func TestGenerateMonitorID(t *testing.T) {
 	}
 }
 
+func TestGenerateMonitorIDIPVersion(t *testing.T) {
+	config := monitor.Config{Protocol: "http", Target: "https://example.com"}
+	auto := generateMonitorID("sys123", config)
+	config.IPVersion = monitor.IPVersion4
+	v4 := generateMonitorID("sys123", config)
+	config.IPVersion = monitor.IPVersion6
+	v6 := generateMonitorID("sys123", config)
+
+	assert.NotEqual(t, auto, v4)
+	assert.NotEqual(t, auto, v6)
+	assert.NotEqual(t, v4, v6)
+}
+
+func TestNetworkMonitorRejectsInvalidIPVersion(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	bindNetworkMonitorsEvents(hub)
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Paused", "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+
+	for _, ipVersion := range []int{4, 6} {
+		_, err = createTestRecord(hub, "network_monitors", map[string]any{
+			"system": system.Id, "target": "example.com", "protocol": "icmp", "interval": 60, "ipVersion": ipVersion,
+		})
+		require.NoError(t, err, "IP version %d", ipVersion)
+	}
+	for _, ipVersion := range []int{5, 260, -1} {
+		_, err = createTestRecord(hub, "network_monitors", map[string]any{
+			"system": system.Id, "target": "example.com", "protocol": "icmp", "interval": 60, "ipVersion": ipVersion,
+		})
+		require.ErrorContains(t, err, "invalid IP version", "IP version %d", ipVersion)
+	}
+}
+
 func TestNetworkMonitorShortIDRequests(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPatch} {
 		t.Run(method, func(t *testing.T) {
@@ -282,6 +323,107 @@ func TestNetworkMonitorShortIDRequests(t *testing.T) {
 	}
 }
 
+func TestNetworkMonitorNameEditsPreserveHistory(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Example", "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+	// A display-only edit should also work for imported monitors with an existing ID.
+	record, err := createTestRecord(hub, "network_monitors", map[string]any{
+		"id": "imported01", "system": system.Id, "target": "http://LOCALHOST:80/health",
+		"protocol": "http", "interval": 60, "enabled": true,
+	})
+	require.NoError(t, err)
+	sample, err := createTestRecord(hub, "network_monitor_stats", map[string]any{
+		"system": system.Id, "monitor": record.Id, "type": "1m", "created": 1234567890000, "total_count": 1,
+	})
+	require.NoError(t, err)
+	bindNetworkMonitorsEvents(hub)
+	token, err := user.NewAuthToken()
+	require.NoError(t, err)
+	router, err := apis.NewRouter(hub)
+	require.NoError(t, err)
+	handler, err := router.BuildMux()
+	require.NoError(t, err)
+	for _, name := range []string{"Health check", "API health", ""} {
+		data, err := json.Marshal(map[string]string{"name": name})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+record.Id, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		saved, err := hub.FindRecordById("network_monitors", record.Id)
+		require.NoError(t, err)
+		assert.Equal(t, name, saved.GetString("name"))
+		assert.Equal(t, record.GetString("target"), saved.GetString("target"))
+	}
+	savedSample, err := hub.FindRecordById("network_monitor_stats", sample.Id)
+	require.NoError(t, err)
+	assert.Equal(t, record.Id, savedSample.GetString("monitor"))
+}
+
+func TestNetworkMonitorNameUniquePerSystem(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	bindNetworkMonitorsEvents(hub)
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	var systems []*core.Record
+	for _, id := range []string{"000000000000001", "000000000000002"} {
+		system, err := createTestRecord(hub, "systems", map[string]any{
+			"id": id, "name": id, "host": "localhost", "port": "45876", "status": "paused", "users": []string{user.Id},
+		})
+		require.NoError(t, err)
+		systems = append(systems, system)
+	}
+	create := func(system *core.Record, name, target string) (*core.Record, error) {
+		return createTestRecord(hub, "network_monitors", map[string]any{
+			"system": system.Id, "name": name, "target": target, "protocol": "icmp", "interval": 60,
+		})
+	}
+
+	gateway, err := create(systems[0], "Gateway", "gateway.example.com")
+	require.NoError(t, err)
+	// The same target on another system can share the name.
+	_, err = create(systems[1], "Gateway", "gateway.example.com")
+	require.NoError(t, err)
+	// Unnamed monitors don't conflict.
+	_, err = create(systems[0], "", "one.example.com")
+	require.NoError(t, err)
+	_, err = create(systems[0], "", "two.example.com")
+	require.NoError(t, err)
+	_, err = create(systems[0], "Gateway", "other.example.com")
+	require.Error(t, err)
+
+	// Changing the target gives the monitor a new ID, which must keep its name.
+	data, err := json.Marshal(map[string]any{"target": "router.example.com"})
+	require.NoError(t, err)
+	token, err := user.NewAuthToken()
+	require.NoError(t, err)
+	router, err := apis.NewRouter(hub)
+	require.NoError(t, err)
+	handler, err := router.BuildMux()
+	require.NoError(t, err)
+	request := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+gateway.Id, bytes.NewReader(data))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	record, err := hub.FindFirstRecordByFilter("network_monitors", "system = {:system} && name = 'Gateway'", map[string]any{"system": systems[0].Id})
+	require.NoError(t, err)
+	assert.NotEqual(t, gateway.Id, record.Id)
+	assert.Equal(t, "router.example.com", record.GetString("target"))
+}
+
 func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 	hub, testApp, err := createTestHub(t)
 	require.NoError(t, err)
@@ -289,34 +431,40 @@ func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 
 	collection, err := hub.FindCachedCollectionByNameOrId("network_monitors")
 	require.NoError(t, err)
-	assert.Nil(t, collection.Fields.GetByName("name"))
-
 	oldRecord := core.NewRecord(collection)
 	oldRecord.Load(map[string]any{
-		"system":   "sys123",
-		"target":   "https://example.com",
-		"protocol": "http",
-		"port":     443,
-		"server":   "1.1.1.1",
-		"interval": 60,
-		"enabled":  true,
-		"res":      1200,
-		"resAvg1h": 1300,
-		"resMin1h": 900,
-		"resMax1h": 1600,
-		"loss1h":   5,
-		"certInfo": map[string]any{"expires": 1800000000000},
-		"updated":  "2026-04-29 12:00:00.000Z",
+		"system":        "sys123",
+		"name":          "Example",
+		"target":        "https://example.com",
+		"protocol":      "http",
+		"port":          443,
+		"server":        "1.1.1.1",
+		"interval":      60,
+		"enabled":       true,
+		"skipTlsVerify": true,
+		"ipVersion":     6,
+		"statusCodes":   "200-299,401",
+		"res":           1200,
+		"resAvg1h":      1300,
+		"resMin1h":      900,
+		"resMax1h":      1600,
+		"loss1h":        5,
+		"certInfo":      map[string]any{"expires": 1800000000000},
+		"updated":       "2026-04-29 12:00:00.000Z",
 	})
 
 	newRecord := copyMonitorToNewRecord(oldRecord, "next12345")
 
 	assert.Equal(t, "next12345", newRecord.Id)
+	assert.Equal(t, "Example", newRecord.GetString("name"))
 	assert.Equal(t, "https://example.com", newRecord.GetString("target"))
 	assert.Equal(t, "http", newRecord.GetString("protocol"))
 	assert.Equal(t, 443, newRecord.GetInt("port"))
 	assert.Equal(t, "1.1.1.1", newRecord.GetString("server"))
 	assert.True(t, newRecord.GetBool("enabled"))
+	assert.True(t, newRecord.GetBool("skipTlsVerify"))
+	assert.Equal(t, 6, newRecord.GetInt("ipVersion"))
+	assert.Equal(t, "200-299,401", newRecord.GetString("statusCodes"))
 	assert.Contains(t, []string{"", "null"}, newRecord.GetString("certInfo"))
 	assert.Zero(t, newRecord.GetFloat("res"))
 	assert.Zero(t, newRecord.GetFloat("resAvg1h"))
@@ -324,4 +472,142 @@ func TestCopyMonitorToNewRecordDropsResultFields(t *testing.T) {
 	assert.Zero(t, newRecord.GetFloat("resMax1h"))
 	assert.Zero(t, newRecord.GetFloat("loss1h"))
 	assert.Equal(t, "", newRecord.GetString("updated"))
+}
+
+func TestUpdateNetworkMonitorSystemAuthorization(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	require.NoError(t, setCollectionAuthSettings(hub))
+	bindNetworkMonitorsEvents(hub)
+
+	alice, err := createTestUser(hub)
+	require.NoError(t, err)
+	bob, err := createTestRecord(hub, "users", map[string]any{
+		"email":    "bob@example.com",
+		"password": "password123",
+	})
+	require.NoError(t, err)
+
+	aliceSystemA, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "AliceSystemA", "host": "localhost", "port": "45876",
+		"status": "paused", "users": []string{alice.Id},
+	})
+	require.NoError(t, err)
+	aliceSystemC, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "AliceSystemC", "host": "localhost", "port": "45877",
+		"status": "paused", "users": []string{alice.Id},
+	})
+	require.NoError(t, err)
+	bobSystemB, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "BobSystemB", "host": "localhost", "port": "45878",
+		"status": "paused", "users": []string{bob.Id},
+	})
+	require.NoError(t, err)
+
+	monitorRecord, err := createTestRecord(hub, "network_monitors", map[string]any{
+		"system": aliceSystemA.Id, "target": "1.1.1.1", "protocol": "icmp",
+		"interval": 60, "enabled": true,
+	})
+	require.NoError(t, err)
+
+	aliceToken, err := alice.NewAuthToken()
+	require.NoError(t, err)
+	router, err := apis.NewRouter(hub)
+	require.NoError(t, err)
+	handler, err := router.BuildMux()
+	require.NoError(t, err)
+
+	// 1. Alice cannot move her monitor to Bob's system B
+	patchBobBody, err := json.Marshal(map[string]any{
+		"system":   bobSystemB.Id,
+		"target":   "http://127.0.0.1:12345/probe",
+		"protocol": "http",
+		"interval": 60,
+		"enabled":  true,
+	})
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+monitorRecord.Id, bytes.NewReader(patchBobBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", aliceToken)
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, req)
+	assert.Equal(t, http.StatusForbidden, resp.Code, resp.Body.String())
+
+	records, err := hub.FindAllRecords("network_monitors")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, monitorRecord.Id, records[0].Id)
+	assert.Equal(t, aliceSystemA.Id, records[0].GetString("system"))
+
+	// 2. Alice can move her monitor to her own system C
+	patchAliceBody, err := json.Marshal(map[string]any{
+		"system":   aliceSystemC.Id,
+		"target":   "1.1.1.1",
+		"protocol": "icmp",
+		"interval": 60,
+		"enabled":  true,
+	})
+	require.NoError(t, err)
+	req2 := httptest.NewRequest(http.MethodPatch, "/api/collections/network_monitors/records/"+monitorRecord.Id, bytes.NewReader(patchAliceBody))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Authorization", aliceToken)
+	resp2 := httptest.NewRecorder()
+	handler.ServeHTTP(resp2, req2)
+	assert.Equal(t, http.StatusOK, resp2.Code, resp2.Body.String())
+
+	records, err = hub.FindAllRecords("network_monitors")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.Equal(t, aliceSystemC.Id, records[0].GetString("system"))
+}
+
+func TestNetworkMonitorStatusCodesValidation(t *testing.T) {
+	hub, testApp, err := createTestHub(t)
+	require.NoError(t, err)
+	defer cleanupTestHub(hub, testApp)
+	bindNetworkMonitorsEvents(hub)
+
+	user, err := createTestUser(hub)
+	require.NoError(t, err)
+	system, err := createTestRecord(hub, "systems", map[string]any{
+		"name": "Status codes", "host": "localhost", "port": "45876",
+		"status": "paused", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+	collection, err := hub.FindCachedCollectionByNameOrId("network_monitors")
+	require.NoError(t, err)
+
+	tests := map[string]bool{
+		"":             true,
+		"200":          true,
+		"200-299":      true,
+		"200-299,401":  true,
+		"100-599":      true,
+		"200, 401":     false,
+		"200-":         false,
+		"600":          false,
+		"20":           false,
+		"ok":           false,
+		"200-299,":     false,
+		"200-299;401":  false,
+		"200-299-401":  false,
+		"200,401,abcd": false,
+		"299-200":      false,
+		"200,401-400":  false,
+		"200-200":      true,
+	}
+	for statusCodes, valid := range tests {
+		record := core.NewRecord(collection)
+		record.Load(map[string]any{
+			"system": system.Id, "target": "https://example.com/" + statusCodes, "protocol": "http",
+			"interval": 60, "statusCodes": statusCodes,
+		})
+		err := hub.Save(record)
+		if valid {
+			assert.NoError(t, err, "status codes %q", statusCodes)
+		} else {
+			assert.Error(t, err, "status codes %q", statusCodes)
+		}
+	}
 }
