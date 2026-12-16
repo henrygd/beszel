@@ -39,8 +39,10 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors.",
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
-		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
+		Name: "get_system",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal, TCP connections, swap and memory pressure) for one system, looked up by name or id. " +
+			"memory_pressure_pct is the share of time that [some, all] tasks were stalled waiting for memory. " +
+			"oom_kills only covers the latest minute; use get_system_stats for earlier ones. Memory details that the agent doesn't report are omitted.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -49,7 +51,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"The range covers hours ending at until (default now), so a past incident can be inspected with e.g. hours=2 and until set shortly after it; " +
 			"by default the finest resolution still holding the start of the range is used. " +
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
-			"each with the time of the record holding it (the peak falls within the interval ending at that time).",
+			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
+			"oom_kills counts processes killed by the kernel's out-of-memory killer, per interval in samples and over the whole range in the summary, where it is omitted if the agent doesn't report it.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
@@ -141,6 +144,12 @@ type systemCurrent struct {
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
 	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
+	// memory details, omitted when the agent doesn't report them
+	SwapIO      *[2]uint64 `json:"swap_io_bps,omitempty"`          // [in, out]
+	MemPressure []float64  `json:"memory_pressure_pct,omitempty"`  // [some, full] % of time stalled
+	OomKills    *uint32    `json:"oom_kills,omitempty"`            // during the latest interval
+	Slab        *[2]uint64 `json:"slab_bytes,omitempty"`           // kernel slab [reclaimable, unreclaimable]
+	MajorFaults *float64   `json:"major_faults_per_sec,omitempty"` // page faults read from disk
 }
 
 // tcpConnections holds TCP socket counts reported by Linux agents.
@@ -207,6 +216,7 @@ type statsSummary struct {
 	AvgDiskIO        *[2]float64 `json:"avg_disk_io_bps,omitzero"`    // [read, write]
 	MaxDiskIO        *[2]float64 `json:"max_disk_io_bps,omitzero"`    // [read, write]
 	MaxDiskIOTime    [2]string   `json:"max_disk_io_time,omitzero"`   // [read, write] RFC3339, empty if zero
+	OomKills         *uint32     `json:"oom_kills,omitempty"`         // total, omitted if not reported
 }
 
 type statsSample struct {
@@ -218,6 +228,7 @@ type statsSample struct {
 	NetRecv   uint64  `json:"net_recv_bps,omitzero"`
 	DiskRead  uint64  `json:"disk_read_bps,omitzero"`
 	DiskWrite uint64  `json:"disk_write_bps,omitzero"`
+	OomKills  uint32  `json:"oom_kills,omitzero"` // during the interval
 }
 
 type alertSummary struct {
@@ -390,7 +401,13 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if err := record.UnmarshalJSONField("stats", &s); err != nil {
 		return nil, err
 	}
-	current := &systemCurrent{}
+	current := &systemCurrent{
+		SwapIO:      s.SwapIO,
+		MemPressure: s.MemPressure,
+		OomKills:    s.MemOomKills,
+		Slab:        s.MemSlab,
+		MajorFaults: s.MemMajorFaults,
+	}
 	if len(s.Temperatures) > 0 {
 		current.Temperatures = s.Temperatures
 	}
@@ -428,7 +445,8 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
+		current.Fans == nil && current.Swap == nil && current.Tcp == nil && current.SwapIO == nil && current.MemPressure == nil &&
+		current.OomKills == nil && current.Slab == nil && current.MajorFaults == nil {
 		return nil, nil
 	}
 	return current, nil
@@ -641,6 +659,9 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		Time: recordTime,
 		Cpu:  s.Cpu, Mem: s.MemPct, Disk: s.DiskPct,
 	}
+	if s.MemOomKills != nil {
+		sample.OomKills = *s.MemOomKills
+	}
 	switch {
 	case s.Bandwidth[0] > 0 || s.Bandwidth[1] > 0:
 		sample.NetSent, sample.NetRecv = s.Bandwidth[0], s.Bandwidth[1]
@@ -697,6 +718,12 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		summary.AvgMem += s.MemPct
 		if peak := max(s.MemPct, peakMemPct(s)); summary.MaxMemTime == "" || peak > summary.MaxMem {
 			summary.MaxMem, summary.MaxMemTime = peak, item.time
+		}
+		if s.MemOomKills != nil {
+			if summary.OomKills == nil {
+				summary.OomKills = new(uint32)
+			}
+			*summary.OomKills += *s.MemOomKills
 		}
 		summary.AvgDisk += s.DiskPct
 		summary.MaxDisk = max(summary.MaxDisk, s.DiskPct)
