@@ -68,6 +68,7 @@ type Stats struct {
 	MemBytes          [4]uint64            `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`  // [total, used, buff/cache, zfs arc] bytes
 	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
 	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
+	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`  // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
@@ -222,6 +223,8 @@ type Info struct {
 	// Containers is [runningContainers, numWithIssues], computed by the hub. Issues are
 	// unhealthy running containers plus crashed stopped ones.
 	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
+	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
+	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

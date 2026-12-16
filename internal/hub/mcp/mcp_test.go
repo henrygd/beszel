@@ -953,6 +953,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 		"t":    map[string]float64{"cpu": 45.5, "nvme": 38},
 		"g":    map[string]any{"nvidia0": map[string]any{"n": "RTX", "u": 30, "mu": 1024, "mt": 8192}},
 		"swap": [2]uint64{1073741824, 536870912},
+		"tcp":  [3]uint32{120, 35, 190},
 		"f":    map[string]uint16{"fan1": 1200},
 		"efs":  map[string]any{"mnt/data": map[string]any{"d": 100, "du": 20, "rb": 4096, "wb": 2048}},
 		"bat":  [2]uint8{80, 1},
@@ -967,6 +968,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	require.Equal(t, float64(30), gpus["u"])
 	require.Equal(t, []any{float64(1073741824), float64(536870912)}, current["swap_bytes"])
 	require.Equal(t, map[string]any{"fan1": float64(1200)}, current["fans"])
+	require.Equal(t, map[string]any{"established": float64(120), "time_wait": float64(35), "total": float64(190)}, current["tcp_connections"])
 	filesystems := current["filesystems"].(map[string]any)["mnt/data"].(map[string]any)
 	require.Equal(t, float64(4096), filesystems["read_bps"])
 	require.Equal(t, float64(2048), filesystems["write_bps"])
@@ -1190,6 +1192,41 @@ func TestMcpListAlertEvents(t *testing.T) {
 	superSession := mcpClient(t, server.URL, superToken)
 	data = callTool(t, superSession, "list_alert_events", nil)
 	require.Len(t, data["events"].([]any), 2)
+}
+
+// For system alerts the history value is the configured threshold (copied
+// from the alert record), so the output schema must say so; otherwise a model
+// reads an 80% CPU threshold as the measured CPU usage.
+func TestMcpListAlertEventsValueSchemaDescribesThreshold(t *testing.T) {
+	_, user, _, server, _ := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	listResult, err := session.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+	var outputSchema any
+	for _, tool := range listResult.Tools {
+		if tool.Name == "list_alert_events" {
+			outputSchema = tool.OutputSchema
+		}
+	}
+	require.NotNil(t, outputSchema)
+	raw, err := json.Marshal(outputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties struct {
+			Events struct {
+				Items struct {
+					Properties map[string]struct {
+						Description string `json:"description"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"events"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	value, ok := schema.Properties.Events.Items.Properties["value"]
+	require.True(t, ok, "events[].value should be in the output schema")
+	require.Contains(t, value.Description, "threshold")
+	require.Contains(t, value.Description, "not the measured value")
 }
 
 // getSystemIdByName returns a system's id by exact name.

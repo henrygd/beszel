@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useMemo } from "react"
 import { Area, AreaChart, CartesianGrid, YAxis } from "recharts"
 import {
 	ChartContainer,
@@ -7,13 +7,14 @@ import {
 	ChartTooltip,
 	ChartTooltipContent,
 	fixedDomainTicks,
-	xAxis,
 } from "@/components/ui/chart"
 import { chartMargin, cn, formatShortDate } from "@/lib/utils"
 import type { ChartData, SystemStatsRecord } from "@/types"
 import { hasChartValues, useYAxisWidth } from "./hooks"
 import { ChartNoValues } from "./chart-no-values"
+import { useChartSnapshot } from "./chart-snapshot"
 import { isolatedDot } from "./isolated-dot"
+import { useChartSync } from "./sync"
 import type { AxisDomain } from "recharts/types/util/types"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 
@@ -72,28 +73,28 @@ export default function AreaChartDefault({
 }) {
 	const { yAxisWidth, updateYAxisWidth } = useYAxisWidth()
 	const { isIntersecting, ref } = useIntersectionObserver({ freeze: false })
-	const sourceData = customData ?? chartData.systemStats ?? []
-	const [displayData, setDisplayData] = useState(sourceData)
-	const [displayMaxToggled, setDisplayMaxToggled] = useState(maxToggled)
+	const chartSync = useChartSync(isIntersecting)
+	const {
+		data: displayData,
+		points: displayPoints,
+		maxToggled: displayMaxToggled,
+		axis: XAxis,
+	} = useChartSnapshot(
+		{ data: customData ?? chartData.systemStats ?? [], points: dataPoints, maxToggled, chartTime: chartData.chartTime },
+		isIntersecting
+	)
 
-	// Reduce chart redraws by only updating while visible or when chart time changes
-	useEffect(() => {
-		const shouldPrimeData = sourceData.length && !displayData.length
-		const sourceChanged = sourceData !== displayData
-		const shouldUpdate = shouldPrimeData || (sourceChanged && isIntersecting)
-		if (shouldUpdate) {
-			setDisplayData(sourceData)
-		}
-		if (isIntersecting && maxToggled !== displayMaxToggled) {
-			setDisplayMaxToggled(maxToggled)
-		}
-	}, [displayData, displayMaxToggled, isIntersecting, maxToggled, sourceData])
-
-	// Use a stable key derived from data point identities and visual properties
-	const areasKey = dataPoints?.map((d) => `${d.label}:${d.opacity}`).join("\0")
+	// Use a stable key derived from data point identities and visual properties.
+	const areasKey = useMemo(
+		() =>
+			displayPoints
+				?.map((d) => `${d.label}:${d.color}:${d.opacity}:${d.strokeOpacity}:${d.stackId}:${d.order}:${d.activeDot}`)
+				.join("\0"),
+		[displayPoints]
+	)
 
 	const Areas = useMemo(() => {
-		return dataPoints?.map((dataPoint, i) => {
+		return displayPoints?.map((dataPoint, i) => {
 			let { color } = dataPoint
 			if (typeof color === "number") {
 				color = `var(--chart-${color})`
@@ -118,13 +119,14 @@ export default function AreaChartDefault({
 		})
 	}, [areasKey, displayMaxToggled])
 
-	const XAxis = xAxis(chartData.chartTime, displayData.at(-1)?.created)
+	// Compare the domain by value, since callers pass a new array on every render
+	const domainKey = String(domain)
 
 	return useMemo(() => {
 		if (displayData.length === 0) {
 			return null
 		}
-		if (!hasChartValues(displayData, dataPoints)) {
+		if (!hasChartValues(displayData, displayPoints)) {
 			return <ChartNoValues ref={ref} />
 		}
 		// if (logRender) {
@@ -133,7 +135,7 @@ export default function AreaChartDefault({
 		return (
 			<ChartContainer
 				ref={ref}
-				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", {
+				className={cn("h-full w-full absolute aspect-auto bg-card opacity-0 transition-opacity", chartSync.className, {
 					"opacity-100": yAxisWidth || hideYAxis,
 					"ps-4": hideYAxis,
 				})}
@@ -144,6 +146,7 @@ export default function AreaChartDefault({
 					data={displayData}
 					margin={hideYAxis ? { ...chartMargin, left: 5 } : chartMargin}
 					{...chartProps}
+					{...chartSync.syncProps}
 				>
 					<CartesianGrid vertical={false} />
 					{!hideYAxis && (
@@ -181,5 +184,5 @@ export default function AreaChartDefault({
 				</AreaChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, filter, hiddenKeys, Areas, XAxis])
+	}, [displayData, yAxisWidth, filter, hiddenKeys, Areas, XAxis, chartSync, domainKey])
 }

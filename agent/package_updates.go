@@ -276,10 +276,26 @@ func newDnfCheck(dataDir string) packageUpdatesCheck {
 
 // checkDnf uses the system metadata cache only (-C), so it never downloads metadata.
 // check-update lists only available versions, so installed versions come from rpm.
+// --security is a check-update option and must follow the command: dnf5 rejects
+// it before check-update.
 func checkDnf(ctx context.Context, env []string) (packageUpdatesResult, error) {
-	out, err := runPackageCommandEnv(ctx, env, []int{100}, "dnf", "-q", "-C", "check-update")
+	dnfArgs := []string{"-q", "-C"}
+	out, err := runPackageCommandEnv(ctx, env, []int{100}, "dnf", append(dnfArgs, "check-update")...)
 	if err != nil {
-		return packageUpdatesResult{}, err
+		// One unreadable repo (CloudLinux ELS tokens are root-only) fails the whole
+		// list (#2928), so retry and skip the repos that cannot be loaded.
+		dnfArgs = append(dnfArgs, "--setopt=skip_if_unavailable=True")
+		var retryErr error
+		out, retryErr = runPackageCommandEnv(ctx, env, []int{100}, "dnf", append(dnfArgs, "check-update")...)
+		if retryErr != nil {
+			return packageUpdatesResult{}, err
+		}
+		// If every repo was skipped, check-update also prints nothing and exits 0,
+		// which would read as "no updates". Only trust it if some repo loaded.
+		if len(parseDnfCheckUpdate(out)) == 0 && !dnfHasAvailablePackages(ctx, env, dnfArgs) {
+			return packageUpdatesResult{}, err
+		}
+		slog.Warn("dnf skipped repos it could not load; their updates are not counted", "err", err)
 	}
 	packages := parseDnfCheckUpdate(out)
 	result := packageUpdatesResult{packages: packages}
@@ -297,7 +313,7 @@ func checkDnf(ctx context.Context, env []string) (packageUpdatesResult, error) {
 		}
 	}
 
-	out, err = runPackageCommandEnv(ctx, env, []int{100}, "dnf", "-q", "-C", "check-update", "--security")
+	out, err = runPackageCommandEnv(ctx, env, []int{100}, "dnf", append(dnfArgs, "check-update", "--security")...)
 	if err == nil {
 		// --security lists the lowest version that fixes an advisory, which may be
 		// older than the version check-update offers, so match on name.arch only
@@ -319,6 +335,14 @@ func checkDnf(ctx context.Context, env []string) (packageUpdatesResult, error) {
 		result.counts = append(result.counts, countSecurity(packages))
 	}
 	return result, nil
+}
+
+// dnfHasAvailablePackages reports whether any enabled repo loaded from the cache.
+// repoquery --available lists every package in the loaded repos, so it is empty
+// only when nothing loaded.
+func dnfHasAvailablePackages(ctx context.Context, env []string, dnfArgs []string) bool {
+	out, err := runPackageCommandEnv(ctx, env, nil, "dnf", append(dnfArgs, "repoquery", "--available")...)
+	return err == nil && strings.TrimSpace(out) != ""
 }
 
 // newZypperCheck lists package updates. Security updates come from patches, which
