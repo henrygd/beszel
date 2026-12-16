@@ -748,7 +748,7 @@ if [ "$UNINSTALL" = true ]; then
       rm -f /opt/etc/init.d/S99beszel-agent
     fi
     rm -f /opt/etc/cron.daily/beszel-agent-update
-    if [ -L /opt/bin/beszel-agent ] && [ "$(readlink /opt/bin/beszel-agent)" = "$BIN_PATH" ]; then
+    if grep -qsF "exec \"$BIN_PATH\"" /opt/bin/beszel-agent; then
       rm -f /opt/bin/beszel-agent
     fi
 
@@ -1335,7 +1335,24 @@ EOF
   agent_service restart || fail "Could not start the Entware agent."
   sleep 2
   agent_service check || fail "The Entware agent did not stay running."
-  ln -sfn "$BIN_PATH" /opt/bin/beszel-agent || fail "Could not create the Entware command link."
+
+  # Commands such as update and fingerprint need the service's data directory and
+  # CA bundle. The service's other settings aren't exported, so running this
+  # without a command doesn't start a second agent.
+  # Remove the old file first: writing to a symlink would overwrite the binary.
+  rm -f /opt/bin/beszel-agent
+  cat > /opt/bin/beszel-agent <<EOF || fail "Could not create the Entware command."
+#!/bin/sh
+DATA_DIR="$AGENT_DIR/data"
+[ -r "$AGENT_DIR/env" ] && . "$AGENT_DIR/env"
+if [ -z "\${SSL_CERT_FILE:-}" ] && [ -s /opt/etc/ssl/certs/ca-certificates.crt ]; then
+  SSL_CERT_FILE=/opt/etc/ssl/certs/ca-certificates.crt
+fi
+export DATA_DIR
+[ -z "\${SSL_CERT_FILE:-}" ] || export SSL_CERT_FILE
+exec "$BIN_PATH" "\$@"
+EOF
+  chmod 755 /opt/bin/beszel-agent
 
   if [ "$AUTO_UPDATE_FLAG" = true ]; then
     AUTO_UPDATE=y
@@ -1354,11 +1371,7 @@ EOF
     # Don't name this beszel-agent: pidof and killall would match it as the agent.
     cat > /opt/etc/cron.daily/beszel-agent-update <<EOF
 #!/bin/sh
-if [ -z "\${SSL_CERT_FILE:-}" ] && [ -s /opt/etc/ssl/certs/ca-certificates.crt ]; then
-  SSL_CERT_FILE=/opt/etc/ssl/certs/ca-certificates.crt
-  export SSL_CERT_FILE
-fi
-DATA_DIR="$AGENT_DIR/data" "$BIN_PATH" update >/dev/null 2>&1
+/opt/bin/beszel-agent update >/dev/null 2>&1
 EOF
     chmod 755 /opt/etc/cron.daily/beszel-agent-update
     /opt/etc/init.d/S10cron start || fail "Could not start Entware cron."
