@@ -343,6 +343,7 @@ func TestGetDockerStatsReportsStackForStoppedContainers(t *testing.T) {
 			dm := newDockerManagerForVersionTest(server)
 			dm.dockerVersionChecked = true
 			dm.imageUpdatesDisabled = true
+			dm.includeStopped = true
 			if template != "" {
 				tmpl, err := parseContainerNameTemplate(template)
 				require.NoError(t, err)

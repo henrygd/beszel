@@ -69,6 +69,7 @@ type dockerManager struct {
 	excludeContainers    []string                    // Patterns to exclude containers by name
 	nameTemplate         *containerNameTemplate      // Optional template to build container names from labels
 	usingPodman          bool                        // Whether the Docker Engine API is running on Podman
+	includeStopped       bool                        // Whether to report stopped containers (DOCKER_STOPPED_CONTAINERS=true)
 
 	registryClient       *http.Client                  // Client for registry requests; nil uses a client with a 10-second timeout
 	imageUpdatesDisabled bool                          // Whether image update checks are disabled by configuration
@@ -138,10 +139,14 @@ func (dm *dockerManager) shouldExcludeContainer(name string) bool {
 	return false
 }
 
-// Returns stats for all containers with cache-time-aware delta tracking.
-// Stopped/exited containers are included.
+// Returns stats for running containers with cache-time-aware delta tracking.
+// Stopped containers are included only when DOCKER_STOPPED_CONTAINERS=true.
 func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats, error) {
-	resp, err := dm.client.Get("http://localhost/containers/json?all=1")
+	listUrl := "http://localhost/containers/json"
+	if dm.includeStopped {
+		listUrl += "?all=1"
+	}
+	resp, err := dm.client.Get(listUrl)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +201,7 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 		}
 
 		// Non-running containers: populate basic info without fetching stats
-		if ctr.State != "running" {
+		if dm.includeStopped && ctr.State != "running" {
 			statusText, _ := parseDockerStatus(ctr.Status)
 			updateAvailable := dm.cachedImageUpdate(ctr.Image)
 			displayName := ctr.DisplayName
@@ -763,6 +768,12 @@ func newDockerManager(agent *Agent) *dockerManager {
 		}
 	}
 
+	includeStopped := false
+	if value, _ := utils.GetEnv("DOCKER_STOPPED_CONTAINERS"); value == "true" {
+		includeStopped = true
+		slog.Info("DOCKER_STOPPED_CONTAINERS", "enabled", true)
+	}
+
 	manager := &dockerManager{
 		agent: agent,
 		client: &http.Client{
@@ -774,6 +785,7 @@ func newDockerManager(agent *Agent) *dockerManager {
 		apiContainerList:     []*container.ApiInfo{},
 		excludeContainers:    excludeContainers,
 		nameTemplate:         nameTemplate,
+		includeStopped:       includeStopped,
 		imageUpdatesDisabled: dockerImageCheck == "false",
 
 		// Initialize cache-time-aware tracking structures
