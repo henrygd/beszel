@@ -2,7 +2,7 @@
 
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)
 
-- Run the Windows agent service from a protected directory and restrict its registry key to administrators
+- Run the Windows agent service from a protected directory and restrict its registry key to administrators (#3057)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
