@@ -139,19 +139,15 @@ export interface SystemStats {
 	s?: number
 	/** @deprecated swap used (gb) - records before 0.21.1 */
 	su?: number
-	/** swap in rate (bytes/sec) */
-	si?: number
-	/** swap out rate (bytes/sec) */
-	so?: number
-	/** memory pressure, % of interval stalled [some, full] */
+	/** swap I/O [in, out] (bytes/sec), missing if the agent doesn't report it */
+	swio?: [number, number]
+	/** memory pressure, % of interval stalled [some, full], missing if not reported */
 	mpr?: [number, number]
-	/** OOM kill event count delta */
+	/** OOM kills during the interval, missing if not reported */
 	moom?: number
-	/** reclaimable slab memory (gb) */
-	msr?: number
-	/** unreclaimable slab memory (gb) */
-	msu?: number
-	/** major page fault rate (faults/sec) */
+	/** kernel slab memory [reclaimable, unreclaimable] (bytes), missing if not reported */
+	slab?: [number, number]
+	/** major page faults per second, missing if not reported */
 	mpf?: number
 	/** disk size (gb) */
 	d: number

@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro"
 import { MoreHorizontalIcon } from "lucide-react"
-import { memo, useRef, useState } from "react"
+import { memo, useRef } from "react"
 import AreaChartDefault from "@/components/charts/area-chart"
 import ChartTimeSelect from "@/components/charts/chart-time-select"
 import { Button } from "@/components/ui/button"
@@ -11,13 +11,25 @@ import { Unit } from "@/lib/enums"
 import { ChartCard } from "./chart-card"
 import type { SystemData } from "./use-system-data"
 
-export default memo(function SwapSheet({ systemData }: { systemData: SystemData }) {
+export default memo(function SwapSheet({
+	systemData,
+	open,
+	setOpen,
+}: {
+	systemData: SystemData
+	open: boolean
+	setOpen: (open: boolean) => void
+}) {
 	const { chartData, grid, dataEmpty } = systemData
-	const [open, setOpen] = useState(false)
 	const hasOpened = useRef(false)
 
 	if (open && !hasOpened.current) {
 		hasOpened.current = true
+	}
+
+	// keep an open sheet mounted when the selected time range has no data
+	if (!open && !chartData.systemStats.some(({ stats }) => stats?.swio)) {
+		return null
 	}
 
 	const bytesFormatter = (value: number) => {
@@ -64,14 +76,14 @@ export default memo(function SwapSheet({ systemData }: { systemData: SystemData 
 							dataPoints={[
 								{
 									label: t`Swap Out`,
-									dataKey: ({ stats }) => stats?.so ?? 0,
+									dataKey: ({ stats }) => stats?.swio?.[1],
 									color: 3,
 									opacity: 0.4,
 									stackId: 0,
 								},
 								{
 									label: t`Swap In`,
-									dataKey: ({ stats }) => stats?.si ?? 0,
+									dataKey: ({ stats }) => stats?.swio?.[0],
 									color: 2,
 									opacity: 0.4,
 									stackId: 0,

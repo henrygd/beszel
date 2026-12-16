@@ -23,18 +23,21 @@ export default memo(function MemorySheet({ systemData }: { systemData: SystemDat
 		hasOpened.current = true
 	}
 
-	const hasSlabData = chartData.systemStats?.some((r) => (r.stats?.msr ?? 0) + (r.stats?.msu ?? 0) > 0)
-	if (!hasSlabData) {
+	// keep an open sheet mounted when the selected time range has no data
+	const hasData = chartData.systemStats.some(
+		({ stats }) => stats && (stats.slab || stats.mpr || "mpf" in stats || "moom" in stats)
+	)
+	if (!hasData && !open) {
 		return null
 	}
 
 	const memFormatter = (value: number) => {
-		const { value: v, unit } = formatBytes(value * 1024, false, Unit.Bytes, true)
+		const { value: v, unit } = formatBytes(value, false, Unit.Bytes)
 		return `${decimalString(v, v >= 100 ? 1 : 2)} ${unit}`
 	}
 	const memTickFormatter = (value: number) => {
-		const { value: v, unit } = formatBytes(value * 1024, false, Unit.Bytes, true)
-		return `${toFixedFloat(v, value >= 10 ? 0 : 1)} ${unit}`
+		const { value: v, unit } = formatBytes(value, false, Unit.Bytes)
+		return `${toFixedFloat(v, v >= 10 ? 0 : 1)} ${unit}`
 	}
 
 	return (
@@ -71,14 +74,14 @@ export default memo(function MemorySheet({ systemData }: { systemData: SystemDat
 							dataPoints={[
 								{
 									label: t`Reclaimable`,
-									dataKey: ({ stats }) => stats?.msr ?? null,
+									dataKey: ({ stats }) => stats?.slab?.[0],
 									color: 1,
 									opacity: 0.4,
 									stackId: 0,
 								},
 								{
 									label: t`Unreclaimable`,
-									dataKey: ({ stats }) => stats?.msu ?? null,
+									dataKey: ({ stats }) => stats?.slab?.[1],
 									color: 5,
 									opacity: 0.4,
 									stackId: 0,
@@ -131,7 +134,7 @@ export default memo(function MemorySheet({ systemData }: { systemData: SystemDat
 							dataPoints={[
 								{
 									label: t`Major Faults`,
-									dataKey: ({ stats }) => stats?.mpf ?? 0,
+									dataKey: ({ stats }) => stats?.mpf,
 									color: 2,
 									opacity: 0.4,
 								},
@@ -154,7 +157,7 @@ export default memo(function MemorySheet({ systemData }: { systemData: SystemDat
 							dataPoints={[
 								{
 									label: t`OOM Kills`,
-									dataKey: ({ stats }) => stats?.moom ?? 0,
+									dataKey: ({ stats }) => stats?.moom,
 									color: 5,
 									opacity: 0.5,
 								},

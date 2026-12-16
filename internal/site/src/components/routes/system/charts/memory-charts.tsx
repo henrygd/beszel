@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro"
+import { useState } from "react"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
 import { Unit } from "@/lib/enums"
@@ -189,13 +190,15 @@ export function SwapChart({
 	dataEmpty: boolean
 	systemData?: SystemData
 }) {
+	const [sheetOpen, setSheetOpen] = useState(false)
 	const lastStats = chartData.systemStats.at(-1)?.stats
 	const totalSwap = lastStats?.swap?.[0] ?? gbToBytes(lastStats?.s) ?? 0
-	// show even when swap is unused, but hide if the system has no swap configured
-	if (totalSwap <= 0) {
+	// show even when swap is unused, but hide if the system has no swap configured.
+	// Stay mounted while the sheet is open, as the selected time range may have no data.
+	if (totalSwap <= 0 && !sheetOpen) {
 		return null
 	}
-	const cornerEl = systemData ? <SwapSheet systemData={systemData} /> : null
+	const cornerEl = systemData ? <SwapSheet systemData={systemData} open={sheetOpen} setOpen={setSheetOpen} /> : null
 	return (
 		<ChartCard
 			empty={dataEmpty}
