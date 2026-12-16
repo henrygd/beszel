@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Run the Windows agent service from a protected directory and restrict its registry key to administrators
+- Run the Windows agent service from a protected directory and restrict its registry key to administrators (#3057)
 
 ## 0.22.0
 
