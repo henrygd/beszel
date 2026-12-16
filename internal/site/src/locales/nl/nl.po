@@ -8,7 +8,7 @@ msgstr ""
 "Language: nl\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-11-22 21:20\n"
+"PO-Revision-Date: 2026-12-16 14:01\n"
 "Last-Translator: \n"
 "Language-Team: Dutch\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
@@ -1340,7 +1340,7 @@ msgstr "Hoofd-PID"
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Major"
-msgstr ""
+msgstr "Grote"
 
 #: src/components/routes/settings/layout.tsx
 msgid "Manage display and notification preferences."
@@ -1395,7 +1395,7 @@ msgstr "Min. 1 u"
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Minor"
-msgstr ""
+msgstr "Kleine"
 
 #. Device model
 #: src/components/routes/system/smart-table.tsx
@@ -1647,7 +1647,7 @@ msgstr "Verleden"
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Patch"
-msgstr ""
+msgstr "Correctie"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/system-actions-button.tsx
@@ -2177,7 +2177,7 @@ msgstr "Doel"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "target[,protocol[,port[,interval[,server]]]]"
-msgstr ""
+msgstr "target[,protocol[,port[,interval[,server]]]]"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Tasks"
@@ -2453,7 +2453,7 @@ msgstr "Elke 10 minuten bijgewerkt."
 #: src/components/routes/system.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Updates"
-msgstr ""
+msgstr "Updates"
 
 #: src/components/routes/system/network-sheet.tsx
 msgid "Upload"
