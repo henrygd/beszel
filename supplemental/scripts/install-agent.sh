@@ -112,7 +112,7 @@ configured_address() {
     address_file=/etc/init.d/beszel-agent
   elif is_entware; then
     [ -f "$AGENT_DIR/env" ] || return 0
-    (. "$AGENT_DIR/env"; printf '%s\n' "$PORT")
+    (. "$AGENT_DIR/env"; printf '%s\n' "${LISTEN:-$PORT}")
     return
   elif is_freebsd; then
     address_file="$AGENT_DIR/env"
@@ -1319,8 +1319,11 @@ PREARGS=""
 DATA_DIR="$AGENT_DIR/data"
 FILESYSTEM=/opt
 PATH="$BIN_DIR:/opt/sbin:/opt/bin:\$PATH"
+# Export everything in the env file, including settings added by the user.
+set -a
 . "$AGENT_DIR/env"
-export PORT KEY TOKEN HUB_URL DATA_DIR FILESYSTEM
+set +a
+export DATA_DIR FILESYSTEM
 if [ -z "\${SSL_CERT_FILE:-}" ] && [ -s /opt/etc/ssl/certs/ca-certificates.crt ]; then
   SSL_CERT_FILE=/opt/etc/ssl/certs/ca-certificates.crt
   export SSL_CERT_FILE
