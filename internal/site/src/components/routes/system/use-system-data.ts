@@ -175,9 +175,20 @@ export function useSystemData(id: string) {
 		}
 	}, [system.id])
 
+	// Share chart config computation for all container charts
+	const containerChartConfigs = useContainerChartConfigs(containerData)
+	const pveChartConfigs = useContainerChartConfigs(pveData)
+
+	// Container names in the charts. Stacks only need to be refetched when this set changes,
+	// not on every system update.
+	const containerNamesKey = useMemo(
+		() => Object.keys(containerChartConfigs.cpu).sort().join("\n"),
+		[containerChartConfigs]
+	)
+
 	// fetch container stacks for the chart stack filter (stacks are not kept in the stats history)
 	useEffect(() => {
-		if (!system.id) {
+		if (!system.id || !containerNamesKey) {
 			return
 		}
 		let cancelled = false
@@ -202,7 +213,7 @@ export function useSystemData(id: string) {
 		return () => {
 			cancelled = true
 		}
-	}, [system])
+	}, [system.id, containerNamesKey])
 
 	// subscribe to realtime metrics if chart time is 1m
 	useEffect(() => {
@@ -279,10 +290,6 @@ export function useSystemData(id: string) {
 			agentVersion,
 		}
 	}, [systemStats, containerData, direction])
-
-	// Share chart config computation for all container charts
-	const containerChartConfigs = useContainerChartConfigs(containerData)
-	const pveChartConfigs = useContainerChartConfigs(pveData)
 
 	// get stats when system "changes." (Not just system to system,
 	// also when new info comes in via systemManager realtime connection, indicating an update)
