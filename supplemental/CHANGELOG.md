@@ -46,7 +46,7 @@
 
 - Add a swap I/O chart on Linux, show the swap chart if swap was used at any point in the chart range, and add a view option to always show it (#2015)
 
-- Run the Windows agent service from a protected directory and restrict its registry key to administrators
+- Run the Windows agent service from a protected directory and restrict its registry key to administrators (#3057)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
