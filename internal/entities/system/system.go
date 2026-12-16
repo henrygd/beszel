@@ -62,20 +62,19 @@ type Stats struct {
 	MaxDiskIoStats    [6]float64           `json:"diosm,omitzero" cbor:"-"`                     // max values for DiskIoStats
 	Fans              map[string]uint16    `json:"f,omitempty" cbor:"36,keyasint,omitempty"`
 	Batteries         map[string]uint8     `json:"bats,omitempty" cbor:"37,keyasint,omitempty"`
-	ZfsPools          map[string]*ZfsPool  `json:"z,omitempty" cbor:"39,keyasint,omitempty"`   // ZFS pool metrics, keyed by pool name
-	DiskIOTotal       [2]uint64            `json:"diot,omitzero" cbor:"38,keyasint,omitzero"`  // [total read bytes, total write bytes] cumulative device counters
-	WiFi              map[string]int8      `json:"wf,omitempty" cbor:"40,keyasint,omitempty"`  // RSSI dBm keyed by interface; unavailable readings omitted
-	MemBytes          [4]uint64            `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`   // [total, used, buff/cache, zfs arc] bytes
-	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                     // max used memory bytes
-	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"`  // [total, used] bytes
-	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`   // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
-	SwapIn            float64              `json:"si,omitzero" cbor:"45,keyasint,omitzero"`    // swap in rate (bytes/sec)
-	SwapOut           float64              `json:"so,omitzero" cbor:"46,keyasint,omitzero"`    // swap out rate (bytes/sec)
-	MemPressure       []float64            `json:"mpr,omitempty" cbor:"47,keyasint,omitempty"` // PSI % of interval stalled [some, full]
-	MemOomKills       uint32               `json:"moom,omitzero" cbor:"48,keyasint,omitzero"`  // OOM kill event count delta
-	MemSlabReclaim    float64              `json:"msr,omitzero" cbor:"49,keyasint,omitzero"`   // reclaimable slab memory (GB)
-	MemSlabUnreclaim  float64              `json:"msu,omitzero" cbor:"50,keyasint,omitzero"`   // unreclaimable slab memory (GB)
-	MemMajorFaults    float64              `json:"mpf,omitzero" cbor:"51,keyasint,omitzero"`   // major page fault rate (faults/sec)
+	ZfsPools          map[string]*ZfsPool  `json:"z,omitempty" cbor:"39,keyasint,omitempty"`  // ZFS pool metrics, keyed by pool name
+	DiskIOTotal       [2]uint64            `json:"diot,omitzero" cbor:"38,keyasint,omitzero"` // [total read bytes, total write bytes] cumulative device counters
+	WiFi              map[string]int8      `json:"wf,omitempty" cbor:"40,keyasint,omitempty"` // RSSI dBm keyed by interface; unavailable readings omitted
+	MemBytes          [4]uint64            `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`  // [total, used, buff/cache, zfs arc] bytes
+	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
+	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
+	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`  // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
+	// The fields below are nil when the agent doesn't report them (older agent, other OS, missing kernel support). Zero is a real reading.
+	SwapIO         *[2]uint64 `json:"swio,omitempty" cbor:"45,keyasint,omitempty"` // [swap in, swap out] bytes/sec
+	MemPressure    []float64  `json:"mpr,omitempty" cbor:"46,keyasint,omitempty"`  // PSI % of interval stalled [some, full]
+	MemOomKills    *uint32    `json:"moom,omitempty" cbor:"47,keyasint,omitempty"` // OOM kills during the interval
+	MemSlab        *[2]uint64 `json:"slab,omitempty" cbor:"48,keyasint,omitempty"` // kernel slab [reclaimable, unreclaimable] bytes
+	MemMajorFaults *float64   `json:"mpf,omitempty" cbor:"49,keyasint,omitempty"`  // major page faults/sec
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.

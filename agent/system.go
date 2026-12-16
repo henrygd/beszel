@@ -206,7 +206,7 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	a.updateMemoryStats(&systemStats)
 
 	// swap I/O, major faults, OOM kills, and memory pressure (Linux only)
-	a.updateMemExtras(cacheTimeMs, &systemStats)
+	a.memTracker.update(cacheTimeMs, a.forceUseCgroup, &systemStats)
 
 	// disk usage
 	a.updateDiskUsage(&systemStats)
