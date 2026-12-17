@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)
+
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
