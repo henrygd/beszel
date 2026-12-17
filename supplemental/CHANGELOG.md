@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Detect OpenBSD as its own operating system instead of Linux (#2964)
+
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)

@@ -101,7 +101,7 @@ export default function InfoBar({
 				hide: hostname === system.host || hostname === system.name,
 			},
 			{ value: secondsToUptimeString(system.info.u), Icon: ClockArrowUp, label: t`Uptime`, hide: !system.info.u },
-			osInfo[os as keyof typeof osInfo] ?? osInfo[Os.Linux],
+			osInfo[os] ?? osInfo[Os.Linux],
 			{
 				// 0 means the agent did not report a socket count
 				value: sockets > 1 ? `${sockets}x ${cpuModel}` : cpuModel,

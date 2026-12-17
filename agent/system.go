@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -66,8 +65,8 @@ func (a *Agent) refreshSystemDetails() {
 		// the release alone repeats the OS name; uname -v adds the kernel config and
 		// build number, which changes with kernel syspatches (GENERIC.MP#12).
 		// If uname -v fails, Kernel stays the bare release (e.g. 8.0): expected and harmless.
-		if out, err := exec.Command("uname", "-v").Output(); err == nil && len(bytes.TrimSpace(out)) > 0 {
-			a.systemDetails.Kernel = strings.TrimSpace(a.systemDetails.Kernel + " " + string(bytes.TrimSpace(out)))
+		if out, err := exec.Command("uname", "-v").Output(); err == nil {
+			a.systemDetails.Kernel = strings.TrimSpace(a.systemDetails.Kernel + " " + string(out))
 		}
 	} else if platform == "freebsd" {
 		a.systemDetails.Os = system.Freebsd
