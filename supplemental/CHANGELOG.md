@@ -4,7 +4,7 @@
 
 - Add a network errors and discards chart, with a breakdown per interface (#2436)
 
-- Add a TCP connections chart (established, time wait, total) on Linux (#2796)
+- Add a TCP connections chart (established, time wait) on Linux (#2796)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
