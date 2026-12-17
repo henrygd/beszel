@@ -14,6 +14,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/henrygd/beszel"
@@ -70,6 +71,7 @@ type WebSocketClient struct {
 	hubVerified        bool                                // Whether the hub has been cryptographically verified
 	tlsConfig          *tls.Config                         // Optional TLS configuration with custom CA certificates
 	hubHeaders         http.Header                         // Extra request headers from HUB_HEADERS
+	lastInbound        atomic.Int64                        // Unix nanos of the last frame received from the hub
 }
 
 // newWebSocketClient creates a new WebSocket client for the given agent.
@@ -290,6 +292,7 @@ func (client *WebSocketClient) Connect() (err error) {
 	client.connMu.Lock()
 	client.Conn = conn
 	client.hubVerified = false
+	client.markInbound()
 	client.connMu.Unlock()
 
 	go conn.ReadLoop()
@@ -328,6 +331,7 @@ func (client *WebSocketClient) OnMessage(conn *gws.Conn, message *gws.Message) {
 		return
 	}
 	conn.SetDeadline(time.Now().Add(wsDeadline))
+	client.markInbound()
 
 	if message.Opcode != gws.OpcodeBinary {
 		return
@@ -351,6 +355,25 @@ func (client *WebSocketClient) OnMessage(conn *gws.Conn, message *gws.Message) {
 func (client *WebSocketClient) OnPing(conn *gws.Conn, message []byte) {
 	conn.SetDeadline(time.Now().Add(wsDeadline))
 	conn.WritePong(message)
+	if client.getConn() == conn {
+		client.markInbound()
+	}
+}
+
+func (client *WebSocketClient) markInbound() {
+	client.lastInbound.Store(time.Now().UnixNano())
+}
+
+// closeIfStale closes the transport if the hub has been silent for longer than
+// wsDeadline, in case the socket deadline didn't fire after a suspend (#2162).
+// It skips the close frame, which could block on the dead connection.
+func (client *WebSocketClient) closeIfStale() {
+	conn := client.getConn()
+	if conn == nil || time.Since(time.Unix(0, client.lastInbound.Load())) <= wsDeadline {
+		return
+	}
+	slog.Warn("No data from hub, closing WebSocket", "host", client.hubURL.Host)
+	_ = conn.NetConn().Close()
 }
 
 // handleAuthChallenge verifies the authenticity of the hub and returns the system's fingerprint.

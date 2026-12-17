@@ -39,6 +39,7 @@ type Agent struct {
 	netInterfaces             map[string]bool                                       // Valid network interfaces; true if byte counters come from MAC stats (Jetson nvethernet)
 	netIoStats                map[uint16]system.NetIoStats                          // Keeps track of bandwidth usage per cache interval
 	netInterfaceDeltaTrackers map[uint16]*deltatracker.DeltaTracker[string, uint64] // Per-cache-time NIC delta trackers
+	netErrorCounters          map[uint16]map[string][4]uint64                       // Previous NIC error and discard counters per cache interval
 	dockerManager             *dockerManager                                        // Manages Docker API requests
 	proxmoxManager            *proxmoxManager                                       // Manages Proxmox VE API requests
 	sensorConfig              *SensorConfig                                         // Sensors config

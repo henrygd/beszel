@@ -40,7 +40,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery and Wi-Fi signal) for one system, looked up by name or id.",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -49,7 +49,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"The range covers hours ending at until (default now), so a past incident can be inspected with e.g. hours=2 and until set shortly after it; " +
 			"by default the finest resolution still holding the start of the range is used. " +
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
-			"each with the time of the record holding it (the peak falls within the interval ending at that time).",
+			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
+			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
@@ -140,6 +141,14 @@ type systemCurrent struct {
 	Filesystems  map[string]fsSummary      `json:"filesystems,omitempty"`  // mount point -> usage
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
+	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
+}
+
+// tcpConnections holds TCP socket counts reported by Linux agents.
+type tcpConnections struct {
+	Established uint32 `json:"established"` // includes CLOSE_WAIT
+	TimeWait    uint32 `json:"time_wait"`
+	Total       uint32 `json:"total"` // all TCP sockets, including listeners and TIME_WAIT
 }
 
 type fsSummary struct {
@@ -208,6 +217,8 @@ type statsSample struct {
 	Disk      float64 `json:"disk_pct"`
 	NetSent   uint64  `json:"net_sent_bps,omitzero"`
 	NetRecv   uint64  `json:"net_recv_bps,omitzero"`
+	NetErrors uint64  `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
+	NetDrops  uint64  `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
 	DiskRead  uint64  `json:"disk_read_bps,omitzero"`
 	DiskWrite uint64  `json:"disk_write_bps,omitzero"`
 }
@@ -395,6 +406,13 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if s.SwapBytes != [2]uint64{} {
 		current.Swap = &s.SwapBytes
 	}
+	if s.TcpConnections != [3]uint32{} {
+		current.Tcp = &tcpConnections{
+			Established: s.TcpConnections[0],
+			TimeWait:    s.TcpConnections[1],
+			Total:       s.TcpConnections[2],
+		}
+	}
 	if len(s.ExtraFs) > 0 {
 		filesystems := make(map[string]fsSummary, len(s.ExtraFs))
 		for name, fs := range s.ExtraFs {
@@ -413,7 +431,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil {
+		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
 		return nil, nil
 	}
 	return current, nil
@@ -641,6 +659,10 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		// deprecated MB/s fields
 		sample.DiskRead = uint64(s.DiskReadPs * 1024 * 1024)
 		sample.DiskWrite = uint64(s.DiskWritePs * 1024 * 1024)
+	}
+	for _, counts := range s.NetworkInterfaceErrors {
+		sample.NetErrors += counts[0] + counts[1]
+		sample.NetDrops += counts[2] + counts[3]
 	}
 	return sample
 }
@@ -1095,8 +1117,8 @@ type alertEvent struct {
 	System      string   `json:"system"` // system id; see systems map
 	Name        string   `json:"name"`   // alert name (CPU, Memory, StatusFailedServices, ...)
 	MonitorName string   `json:"monitor_name,omitempty"`
-	Value       *float64 `json:"value,omitempty"` // observed value that triggered the alert
-	TriggeredAt string   `json:"triggered_at"`    // RFC3339
+	Value       *float64 `json:"value,omitempty" jsonschema:"for system alerts (CPU, Memory, Disk, Temperature, ...) the configured alert threshold, not the measured value; for NetworkMonitorLoss the observed packet loss % and for NetworkMonitorCert the days left until the certificate expires (negative once expired)"`
+	TriggeredAt string   `json:"triggered_at"` // RFC3339
 	ResolvedAt  string   `json:"resolved_at,omitempty"`
 }
 
