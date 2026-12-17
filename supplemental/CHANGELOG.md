@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add a TCP connections chart (established, time wait, total) on Linux (#2796)
+
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
 - Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
@@ -8,9 +10,11 @@
 
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
+- Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3063)
+
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
-- Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
+- Add opt-in reporting of stopped, exited, and paused Docker containers with `DOCKER_STOPPED_CONTAINERS=true`, with a status dot for each container's state (#1886)
 
 - Add a Containers column to the systems overview (#2125)
 
