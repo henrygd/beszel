@@ -517,7 +517,13 @@ func TestApplyNetworkTotals(t *testing.T) {
 			netIO := []psutilNet.IOCountersStat{
 				{Name: "eth0", BytesSent: 1000, BytesRecv: 2000},
 			}
-			systemStats := &system.Stats{}
+			// per-NIC rates are recorded before applyNetworkTotals validates the totals
+			systemStats := &system.Stats{
+				NetworkInterfaces: map[string][4]uint64{
+					"eth0": {tt.bytesSentPerSecond, tt.bytesRecvPerSecond, 1000, 2000},
+				},
+				NetworkInterfacePackets: map[string][6]float64{"eth0": {1, 2, 3, 4, 5, 6}},
+			}
 			nis := system.NetIoStats{}
 
 			a.applyNetworkTotals(
@@ -535,11 +541,15 @@ func TestApplyNetworkTotals(t *testing.T) {
 				assert.NotContains(t, a.netInterfaceDeltaTrackers, cacheTimeMs, "tracker should be cleared on reset")
 				assert.Zero(t, systemStats.Bandwidth[0])
 				assert.Zero(t, systemStats.Bandwidth[1])
+				assert.Equal(t, [4]uint64{0, 0, 1000, 2000}, systemStats.NetworkInterfaces["eth0"], "per-NIC rates should be zeroed, counters kept")
+				assert.Equal(t, [6]float64{}, systemStats.NetworkInterfacePackets["eth0"], "packet rates should be zeroed")
 			} else {
 				// Should have applied stats
 				assert.Equal(t, tt.expectedBandwidthSent, systemStats.Bandwidth[0])
 				assert.Equal(t, tt.expectedBandwidthRecv, systemStats.Bandwidth[1])
 				assert.Contains(t, a.netIoStats, cacheTimeMs, "baseline should be stored")
+				assert.Equal(t, [4]uint64{tt.bytesSentPerSecond, tt.bytesRecvPerSecond, 1000, 2000}, systemStats.NetworkInterfaces["eth0"])
+				assert.Equal(t, [6]float64{1, 2, 3, 4, 5, 6}, systemStats.NetworkInterfacePackets["eth0"])
 			}
 		})
 	}
