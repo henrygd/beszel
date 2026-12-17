@@ -102,17 +102,21 @@ Changes to the data the agent sends, or to how the hub and agent connect, must k
 
 Data from the agent uses integer CBOR keys, for example `cbor:"0,keyasint"` in [internal/entities/system/system.go](internal/entities/system/system.go). Hubs and agents on other versions would read the wrong field if a key changed, so add new fields with the next unused number and `omitempty`.
 
+Missing is not zero. If zero is a real reading, use a pointer (or a slice that stays nil) with `omitempty`, so the hub and web UI can tell "zero" from "not reported" by an older agent or another platform.
+
 New or changed data usually touches all of these:
 
 1. The struct in [internal/entities](internal/entities).
 2. The agent code that fills it.
 3. The hub code that stores it, plus a new migration if a collection changes.
-4. The MCP tools in [internal/hub/mcp](internal/hub/mcp) and `mcp_test.go`. The MCP server exposes Beszel data to AI clients, so keep it in step with new metrics, fields, collections, units or record types.
-5. The web UI types in `internal/site/src/types.d.ts` and the component that shows the data.
+4. The averaging in [internal/records](internal/records), or the data is missing from longer chart ranges. Average rates and levels over only the records that have them, and sum event counts such as OOM kills.
+5. The MCP tools in [internal/hub/mcp](internal/hub/mcp) and `mcp_test.go`. The MCP server exposes Beszel data to AI clients, so keep it in step with new metrics, fields, collections, units or record types.
+6. The web UI types in `internal/site/src/types.d.ts` and the component that shows the data.
 
 ### Agent
 
 - The agent runs on users' machines, often small ones, and collects on every tick. Keep it cheap: avoid extra allocations, subprocesses and polling in hot paths, and cache what doesn't change between ticks. If a change adds cost to the agent, say so in the PR and explain why the benefit is worth it.
+- **Benchmark new metrics.** A PR that adds a metric must include before and after benchmarks of the collection code in its description: time, bytes and allocations per operation (`go test -bench . -benchmem`, with the same build tags as the tests). Compare with the `main` commit you branched from, and name the hardware and OS.
 - It runs on Linux, macOS, Windows and FreeBSD. Put OS-specific code in the matching file (for example `cpu_linux.go`), with a stub for other platforms following the pattern next to it.
 - Use fixtures in `agent/test-data` for hardware you don't have.
 
@@ -136,7 +140,7 @@ Run these before opening a PR and make sure they pass:
 ```sh
 # Go
 make test   # go test -tags='testing no_ui' ./...
-make lint   # golangci-lint run
+golangci-lint run --new-from-merge-base=main   # only issues your change adds; `make lint` also lists existing ones
 
 # Agent, if you changed it
 GOOS=linux go vet ./agent/...
@@ -145,7 +149,7 @@ GOOS=freebsd go vet ./agent/...
 make build-agent OS=windows   # needs the .NET SDK; if you can't, say so in the PR
 
 # Frontend (from internal/site)
+bun run build   # first, because the tests need the compiled locales it generates
 bun test
-bunx biome check .
-bun run build
+bunx biome check <files you changed>   # checking everything also lists existing errors
 ```
