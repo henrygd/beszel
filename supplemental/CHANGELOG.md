@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
+
 - Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
 
 - Add a network errors and discards chart, with a breakdown per interface (#2436)
