@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 
@@ -57,6 +58,16 @@ func (a *Agent) refreshSystemDetails() {
 		a.systemDetails.Os = system.Windows
 		a.systemDetails.OsName = strings.Replace(platform, "Microsoft ", "", 1)
 		a.systemDetails.Kernel = version
+	} else if platform == "openbsd" {
+		a.systemDetails.Os = system.OpenBSD
+		a.systemDetails.OsName = strings.TrimSpace("OpenBSD " + version)
+		a.systemDetails.Kernel, _ = host.KernelVersion()
+		// the release alone repeats the OS name; uname -v adds the kernel config and
+		// build number, which changes with kernel syspatches (GENERIC.MP#12).
+		// If uname -v fails, Kernel stays the bare release (e.g. 8.0): expected and harmless.
+		if out, err := exec.Command("uname", "-v").Output(); err == nil {
+			a.systemDetails.Kernel = strings.TrimSpace(a.systemDetails.Kernel + " " + string(out))
+		}
 	} else if platform == "freebsd" {
 		a.systemDetails.Os = system.Freebsd
 		a.systemDetails.Kernel, _ = host.KernelVersion()

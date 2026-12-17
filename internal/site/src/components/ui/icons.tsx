@@ -50,6 +50,26 @@ export function FreeBsdIcon(props: SVGProps<SVGSVGElement>) {
 	)
 }
 
+// Pufferfish line icon for OpenBSD, drawn for Beszel in the lucide style (stroke based, 24x24)
+export function OpenBsdIcon(props: SVGProps<SVGSVGElement>) {
+	return (
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="2"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			{...props}
+		>
+			<path d="M17 10c-1.2-2.4-3.6-4-6.5-4C6.4 6 3 9 3 12.5S6.4 19 10.5 19c2.9 0 5.3-1.6 6.5-4l4 2.5v-10z" />
+			<path d="M7 6.8 6 4.5M10.5 6V3.5M14 6.8l1-2.3M7 18.2 6 20.5M14 18.2l1 2.3" />
+			<circle cx="8" cy="11" r="1" fill="currentColor" stroke="none" />
+		</svg>
+	)
+}
+
 // ion icons (MIT) https://github.com/ionic-team/ionicons/blob/main/LICENSE
 export function DockerIcon(props: SVGProps<SVGSVGElement>) {
 	return (
