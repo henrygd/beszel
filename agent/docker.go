@@ -981,11 +981,26 @@ func (dm *dockerManager) getContainerInfo(ctx context.Context, containerID strin
 	if err := json.NewDecoder(resp.Body).Decode(&containerInfo); err != nil {
 		return nil, err
 	}
+	if name, _ := containerInfo["Name"].(string); dm.shouldExcludeContainer(strings.TrimPrefix(name, "/")) {
+		return nil, errContainerExcluded
+	}
 	if config, ok := containerInfo["Config"].(map[string]any); ok {
 		delete(config, "Env")
 	}
 
 	return json.Marshal(containerInfo)
+}
+
+var errContainerExcluded = errors.New("container is excluded")
+
+// ensureContainerNotExcluded looks up the container name and rejects containers matching
+// EXCLUDE_CONTAINERS. It only queries Docker when exclusion patterns are configured.
+func (dm *dockerManager) ensureContainerNotExcluded(ctx context.Context, containerID string) error {
+	if len(dm.excludeContainers) == 0 {
+		return nil
+	}
+	_, err := dm.getContainerInfo(ctx, containerID)
+	return err
 }
 
 // getLogs fetches the logs for a container
@@ -995,6 +1010,9 @@ func (dm *dockerManager) getLogs(ctx context.Context, containerID string) (strin
 		"stdout":     []string{"1"},
 		"stderr":     []string{"1"},
 		"tail":       []string{fmt.Sprintf("%d", dockerLogsTail)},
+	}
+	if err := dm.ensureContainerNotExcluded(ctx, containerID); err != nil {
+		return "", err
 	}
 	endpoint, err := buildDockerContainerEndpoint(containerID, "logs", query)
 	if err != nil {

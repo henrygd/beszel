@@ -221,6 +221,47 @@ func TestContainerDetailsRequestsUseExpectedDockerPaths(t *testing.T) {
 	})
 }
 
+func TestContainerDetailsRejectExcludedContainers(t *testing.T) {
+	var paths []string
+	dm := &dockerManager{
+		client: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			paths = append(paths, req.URL.EscapedPath())
+			body := "secret log line\n"
+			if strings.HasSuffix(req.URL.Path, "/json") {
+				name := "/visible"
+				if strings.Contains(req.URL.Path, "/0123456789ab/") {
+					name = "/secret-db"
+				}
+				body = `{"Name":"` + name + `","Config":{}}`
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Status:     "200 OK",
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(body)),
+				Request:    req,
+			}, nil
+		})},
+		excludeContainers: []string{"secret-*"},
+	}
+
+	_, err := dm.getContainerInfo(context.Background(), "0123456789ab")
+	require.ErrorIs(t, err, errContainerExcluded)
+
+	paths = nil
+	_, err = dm.getLogs(context.Background(), "0123456789ab")
+	require.ErrorIs(t, err, errContainerExcluded)
+	assert.NotContains(t, paths, "/containers/0123456789ab/logs", "logs must not be fetched for excluded containers")
+
+	info, err := dm.getContainerInfo(context.Background(), "abcdef123456")
+	require.NoError(t, err)
+	assert.Contains(t, string(info), "visible")
+
+	logs, err := dm.getLogs(context.Background(), "abcdef123456")
+	require.NoError(t, err)
+	assert.Equal(t, "secret log line\n", logs)
+}
+
 func TestGetPodmanContainerHealth(t *testing.T) {
 	called := false
 	dm := &dockerManager{
