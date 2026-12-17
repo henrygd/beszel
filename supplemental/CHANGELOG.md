@@ -50,6 +50,8 @@
 
 - Add Wi-Fi collection for OpenWrt access point interfaces (#2507)
 
+- Add agent installation and updates on Keenetic routers running Entware (#2413)
+
 - Show the number of active alerts on the favicon (#2779)
 
 - Show chart legends without hovering (#2424)
