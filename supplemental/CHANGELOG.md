@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Keep package update counts visible across an agent restart
+- Keep package update counts visible across an agent restart (#3061)
 
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)
 
