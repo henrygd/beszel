@@ -357,6 +357,62 @@ func TestSumAndTrackPerNicDeltas(t *testing.T) {
 	assert.Equal(t, uint64(7000), ni[1])
 }
 
+func TestUpdateNicErrorCounts(t *testing.T) {
+	const realtime = uint16(1000)
+	sample := func(a *Agent, cacheTimeMs uint16, msElapsed uint64, errOut, errIn, dropOut, dropIn uint64) map[string][4]uint64 {
+		stats := &system.Stats{}
+		a.updateNicErrorCounts(cacheTimeMs, msElapsed, []psutilNet.IOCountersStat{
+			{Name: "eth0", Errout: errOut, Errin: errIn, Dropout: dropOut, Dropin: dropIn},
+			{Name: "untracked0", Errout: 99},
+		}, stats)
+		return stats.NetworkInterfaceErrors
+	}
+	newAgent := func() *Agent {
+		return &Agent{
+			netInterfaces:    map[string]bool{"eth0": false},
+			netErrorCounters: make(map[uint16]map[string][4]uint64),
+		}
+	}
+
+	t.Run("counts events since the previous sample", func(t *testing.T) {
+		a := newAgent()
+		assert.Equal(t, map[string][4]uint64{"eth0": {}}, sample(a, defaultDataCacheTimeMs, 0, 5, 10, 0, 100), "first sample has no previous value")
+		assert.Equal(t, map[string][4]uint64{"eth0": {0, 3, 1, 2}}, sample(a, defaultDataCacheTimeMs, 60_000, 5, 13, 1, 102))
+		assert.Equal(t, map[string][4]uint64{"eth0": {}}, sample(a, defaultDataCacheTimeMs, 60_000, 5, 13, 1, 102))
+	})
+
+	t.Run("counter reset", func(t *testing.T) {
+		a := newAgent()
+		sample(a, defaultDataCacheTimeMs, 0, 50, 10, 0, 100)
+		assert.Equal(t, [4]uint64{2, 1, 0, 0}, sample(a, defaultDataCacheTimeMs, 60_000, 2, 11, 0, 100)["eth0"])
+	})
+
+	t.Run("intervals are tracked separately", func(t *testing.T) {
+		a := newAgent()
+		sample(a, defaultDataCacheTimeMs, 0, 0, 0, 0, 0)
+		sample(a, realtime, 0, 0, 0, 0, 3)
+		assert.Equal(t, [4]uint64{0, 0, 0, 1}, sample(a, realtime, 1000, 0, 0, 0, 4)["eth0"])
+		assert.Equal(t, [4]uint64{0, 0, 0, 5}, sample(a, defaultDataCacheTimeMs, 60_000, 0, 0, 0, 5)["eth0"])
+	})
+
+	t.Run("only realtime starts over after a long pause", func(t *testing.T) {
+		a := newAgent()
+		sample(a, defaultDataCacheTimeMs, 0, 0, 0, 0, 0)
+		sample(a, realtime, 0, 0, 0, 0, 0)
+		assert.Equal(t, [4]uint64{}, sample(a, realtime, 3_600_000, 0, 0, 0, 500)["eth0"])
+		assert.Equal(t, [4]uint64{0, 0, 0, 1}, sample(a, realtime, 1000, 0, 0, 0, 501)["eth0"])
+		assert.Equal(t, [4]uint64{0, 0, 0, 501}, sample(a, defaultDataCacheTimeMs, 3_600_000, 0, 0, 0, 501)["eth0"])
+	})
+}
+
+func BenchmarkUpdateNetworkStats(b *testing.B) {
+	a := &Agent{}
+	b.ReportAllocs()
+	for b.Loop() {
+		a.updateNetworkStats(defaultDataCacheTimeMs, &system.Stats{})
+	}
+}
+
 func TestSumAndTrackPerNicDeltasHandlesCounterReset(t *testing.T) {
 	a := &Agent{
 		netInterfaces:             map[string]bool{"eth0": false},

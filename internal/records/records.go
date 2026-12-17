@@ -397,6 +397,18 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			}
 		}
 
+		// Sum network interface errors and discards. These are event counts, so they are not averaged.
+		if len(stats.NetworkInterfaceErrors) > 0 && sum.NetworkInterfaceErrors == nil {
+			sum.NetworkInterfaceErrors = make(map[string][4]uint64, len(stats.NetworkInterfaceErrors))
+		}
+		for key, value := range stats.NetworkInterfaceErrors {
+			counts := sum.NetworkInterfaceErrors[key]
+			for i := range counts {
+				counts[i] += value[i]
+			}
+			sum.NetworkInterfaceErrors[key] = counts
+		}
+
 		// Accumulate temperatures
 		if stats.Temperatures != nil {
 			if sum.Temperatures == nil {

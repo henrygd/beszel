@@ -353,6 +353,21 @@ func TestAverageSystemStatsSlice_NetworkInterfaces(t *testing.T) {
 	assert.Equal(t, [4]uint64{100, 110, 170, 180}, result.NetworkInterfaces["eth1"])
 }
 
+func TestAverageSystemStatsSlice_NetworkInterfaceErrors(t *testing.T) {
+	input := []system.Stats{
+		{NetworkInterfaceErrors: map[string][4]uint64{"eth0": {0, 1, 0, 2}}},
+		{}, // older agents don't send error counts
+		{NetworkInterfaceErrors: map[string][4]uint64{"eth0": {0, 0, 3, 1}, "eth1": {5, 0, 0, 0}}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	// event counts are summed, not averaged
+	assert.Equal(t, map[string][4]uint64{"eth0": {0, 1, 3, 3}, "eth1": {5, 0, 0, 0}}, result.NetworkInterfaceErrors)
+	assert.Equal(t, [4]uint64{0, 1, 0, 2}, input[0].NetworkInterfaceErrors["eth0"], "input should not be modified")
+	assert.Nil(t, records.AverageSystemStatsSlice([]system.Stats{{}, {}}).NetworkInterfaceErrors)
+}
+
 func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 	input := []system.Stats{
 		{

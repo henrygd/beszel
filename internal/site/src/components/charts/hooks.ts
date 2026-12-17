@@ -197,5 +197,14 @@ export function useNetworkInterfaces(interfaces: SystemStats["ni"]) {
 				opacity: 0.3,
 			}))
 		},
+		/** Error and discard counts from `nie` at the given index */
+		errors: (index: number) => {
+			return sortedKeys.map((key, i) => ({
+				label: key,
+				dataKey: ({ stats }: SystemStatsRecord) => stats?.nie?.[key]?.[index],
+				color: `hsl(${220 + (((i * 360) / sortedKeys.length) % 360)}, 70%, 50%)`,
+				opacity: 0.3,
+			}))
+		},
 	}
 }
