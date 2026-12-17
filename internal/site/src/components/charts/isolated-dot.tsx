@@ -19,5 +19,5 @@ export function isolatedDot({ key, cx, cy, stroke, index, points }: IsolatedDotP
 	if (!hasValue(points[index]) || hasValue(points[index - 1]) || hasValue(points[index + 1])) {
 		return <g key={key} />
 	}
-	return <circle key={key} cx={cx} cy={cy} r={2} fill={stroke} />
+	return <circle key={key} cx={cx} cy={cy} r={3} fill={stroke} />
 }

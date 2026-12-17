@@ -458,6 +458,8 @@ function createXAxisData(chartTime: ChartTimes): XAxisData {
 				domain={domain}
 				ticks={ticks}
 				allowDataOverflow
+				// keeps the dot of a lone newest point inside the plot, which clips at its right edge
+				padding={{ right: 3 }}
 				type="number"
 				scale="time"
 				minTickGap={12}

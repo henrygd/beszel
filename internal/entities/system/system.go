@@ -69,6 +69,12 @@ type Stats struct {
 	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
 	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
 	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`  // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
+	// The fields below are nil when the agent doesn't report them (older agent, other OS, missing kernel support). Zero is a real reading.
+	SwapIO         *[2]uint64 `json:"swio,omitempty" cbor:"45,keyasint,omitempty"` // [swap in, swap out] bytes/sec
+	MemPressure    []float64  `json:"mpr,omitempty" cbor:"46,keyasint,omitempty"`  // PSI % of interval stalled [some, full]
+	MemOomKills    *uint32    `json:"moom,omitempty" cbor:"47,keyasint,omitempty"` // OOM kills during the interval
+	MemSlab        *[2]uint64 `json:"slab,omitempty" cbor:"48,keyasint,omitempty"` // kernel slab [reclaimable, unreclaimable] bytes
+	MemMajorFaults *float64   `json:"mpf,omitempty" cbor:"49,keyasint,omitempty"`  // major page faults/sec
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.

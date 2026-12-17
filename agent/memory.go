@@ -51,6 +51,10 @@ func (a *Agent) updateMemoryStats(stats *system.Stats) {
 		}
 		used, cacheBuff, _ := calculateHostMemoryUsage(v, a.memCalc == "htop")
 		metrics = memoryMetrics{Total: v.Total, Used: used, BuffCache: cacheBuff}
+		// only reported on Linux, where the kernel always uses some slab memory
+		if v.Sreclaimable+v.Sunreclaim > 0 {
+			stats.MemSlab = &[2]uint64{v.Sreclaimable, v.Sunreclaim}
+		}
 		// Host ARC must not be subtracted from container-scoped accounting.
 		if a.zfs && canSubtractZfsArc() {
 			if size, _ := zfs.ARCSize(); size > 0 && size < metrics.Used {

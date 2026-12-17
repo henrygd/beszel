@@ -390,6 +390,27 @@ func TestMcpGetSystem(t *testing.T) {
 	require.Contains(t, errText, "not found or not visible")
 }
 
+func TestMcpGetSystemStatsOomKills(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	params := map[string]any{"system": "user-system-1", "hours": 1}
+
+	// not reported by the agent, which isn't the same as no kills
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10}, 40)
+	data := callTool(t, session, "get_system_stats", params)
+	require.NotContains(t, data["summary"], "oom_kills")
+
+	for i, kills := range []int{0, 2, 1} {
+		createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "moom": kills}, 30-i*10)
+	}
+	data = callTool(t, session, "get_system_stats", params)
+	require.Equal(t, float64(3), data["summary"].(map[string]any)["oom_kills"])
+	samples := data["samples"].([]any)
+	require.Len(t, samples, 4)
+	require.NotContains(t, samples[1], "oom_kills")
+	require.Equal(t, float64(2), samples[2].(map[string]any)["oom_kills"])
+}
+
 func TestMcpGetSystemStats(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)
@@ -954,6 +975,10 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 		"g":    map[string]any{"nvidia0": map[string]any{"n": "RTX", "u": 30, "mu": 1024, "mt": 8192}},
 		"swap": [2]uint64{1073741824, 536870912},
 		"tcp":  [3]uint32{120, 35, 190},
+		"swio": [2]uint64{4096, 0},
+		"mpr":  []float64{2.5, 0.5},
+		"moom": 0,
+		"slab": [2]uint64{8192, 1024},
 		"f":    map[string]uint16{"fan1": 1200},
 		"efs":  map[string]any{"mnt/data": map[string]any{"d": 100, "du": 20, "rb": 4096, "wb": 2048}},
 		"bat":  [2]uint8{80, 1},
@@ -967,6 +992,12 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	gpus := current["gpus"].(map[string]any)["nvidia0"].(map[string]any)
 	require.Equal(t, float64(30), gpus["u"])
 	require.Equal(t, []any{float64(1073741824), float64(536870912)}, current["swap_bytes"])
+	require.Equal(t, []any{float64(4096), float64(0)}, current["swap_io_bps"])
+	require.Equal(t, []any{2.5, 0.5}, current["memory_pressure_pct"])
+	require.Equal(t, []any{float64(8192), float64(1024)}, current["slab_bytes"])
+	// a reported zero is kept, and a metric that isn't reported is omitted
+	require.Equal(t, float64(0), current["oom_kills"])
+	require.NotContains(t, current, "major_faults_per_sec")
 	require.Equal(t, map[string]any{"fan1": float64(1200)}, current["fans"])
 	require.Equal(t, map[string]any{"established": float64(120), "time_wait": float64(35), "total": float64(190)}, current["tcp_connections"])
 	filesystems := current["filesystems"].(map[string]any)["mnt/data"].(map[string]any)

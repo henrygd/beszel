@@ -3,6 +3,7 @@
 package records_test
 
 import (
+	"encoding/json"
 	"sort"
 	"testing"
 
@@ -601,6 +602,45 @@ func TestAverageSystemStatsSlice_CpuBreakdown(t *testing.T) {
 
 	require.NotNil(t, result.CpuBreakdown)
 	assert.Equal(t, []float64{10.0, 5.0, 2.0, 1.0, 82.0}, result.CpuBreakdown)
+}
+
+func TestAverageSystemStatsSlice_MemExtras(t *testing.T) {
+	ptr := func(v float64) *float64 { return &v }
+	kills := func(v uint32) *uint32 { return &v }
+	input := []system.Stats{
+		{SwapIO: &[2]uint64{100, 300}, MemSlab: &[2]uint64{5000, 1000}, MemMajorFaults: ptr(10), MemOomKills: kills(1), MemPressure: []float64{1.0, 0.5}},
+		{SwapIO: &[2]uint64{0, 500}, MemSlab: &[2]uint64{7000, 3000}, MemMajorFaults: ptr(0), MemOomKills: kills(2), MemPressure: []float64{3.0, 1.5}},
+		{Cpu: 10}, // reported by an older agent
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	// records without the metrics don't count toward the average
+	assert.Equal(t, &[2]uint64{50, 400}, result.SwapIO)
+	assert.Equal(t, &[2]uint64{6000, 2000}, result.MemSlab)
+	assert.Equal(t, ptr(5), result.MemMajorFaults)
+	assert.Equal(t, []float64{2.0, 1.0}, result.MemPressure)
+	assert.Equal(t, kills(3), result.MemOomKills, "OOM kills are summed, not averaged")
+}
+
+func TestAverageSystemStatsSlice_MemExtrasZeroIsNotMissing(t *testing.T) {
+	var faults float64
+	var kills uint32
+	result := records.AverageSystemStatsSlice([]system.Stats{
+		{SwapIO: &[2]uint64{}, MemMajorFaults: &faults, MemOomKills: &kills, MemPressure: []float64{0, 0}},
+	})
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	for _, want := range []string{`"swio":[0,0]`, `"mpf":0`, `"moom":0`, `"mpr":[0,0]`} {
+		assert.Contains(t, string(encoded), want)
+	}
+
+	result = records.AverageSystemStatsSlice([]system.Stats{{Cpu: 10}, {Cpu: 20}})
+	assert.Nil(t, result.SwapIO)
+	assert.Nil(t, result.MemSlab)
+	assert.Nil(t, result.MemPressure)
+	assert.Nil(t, result.MemMajorFaults)
+	assert.Nil(t, result.MemOomKills)
 }
 
 // Tests that Battery[1] (charge state) uses the last record's value.

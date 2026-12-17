@@ -298,6 +298,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	fanCount := uint64(0)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
+	var memExtras memExtrasSum
 	// uint32 could overflow when summing many records
 	var tcpSums [3]uint64
 	tcpCount := uint64(0)
@@ -327,6 +328,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.SwapBytes[0] += swapBytes[0]
 		sum.SwapBytes[1] += swapBytes[1]
 		sum.MemPct += stats.MemPct
+		memExtras.add(stats)
 		sum.DiskTotal += stats.DiskTotal
 		sum.DiskUsed += stats.DiskUsed
 		sum.DiskPct += stats.DiskPct
@@ -530,6 +532,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.MaxMem = bytesToGigabytes(sum.MaxMemBytes)
 	sum.Swap = bytesToGigabytes(sum.SwapBytes[0])
 	sum.SwapUsed = bytesToGigabytes(sum.SwapBytes[1])
+	memExtras.setAverages(&sum)
 	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
 	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)
@@ -834,6 +837,64 @@ func memoryBytes(stats *system.Stats) (mem [4]uint64, swap [2]uint64, maxUsed ui
 		maxUsed = uint64(stats.MaxMem * gb)
 	}
 	return mem, swap, maxUsed
+}
+
+// memExtrasSum accumulates memory metrics that some agents don't report. Each is
+// averaged over the records that have it, and stays nil if none do.
+type memExtrasSum struct {
+	swapIO, slab                                     [2]uint64
+	pressure                                         [2]float64
+	majorFaults                                      float64
+	oomKills                                         uint32
+	swapCount, slabCount, pressureCount, faultsCount uint64
+	hasOomKills                                      bool
+}
+
+func (m *memExtrasSum) add(stats *system.Stats) {
+	if v := stats.SwapIO; v != nil {
+		m.swapIO[0] += v[0]
+		m.swapIO[1] += v[1]
+		m.swapCount++
+	}
+	if v := stats.MemSlab; v != nil {
+		m.slab[0] += v[0]
+		m.slab[1] += v[1]
+		m.slabCount++
+	}
+	if v := stats.MemPressure; len(v) == 2 {
+		m.pressure[0] += v[0]
+		m.pressure[1] += v[1]
+		m.pressureCount++
+	}
+	if v := stats.MemMajorFaults; v != nil {
+		m.majorFaults += *v
+		m.faultsCount++
+	}
+	if v := stats.MemOomKills; v != nil {
+		m.oomKills += *v
+		m.hasOomKills = true
+	}
+}
+
+func (m *memExtrasSum) setAverages(stats *system.Stats) {
+	if n := m.swapCount; n > 0 {
+		stats.SwapIO = &[2]uint64{m.swapIO[0] / n, m.swapIO[1] / n}
+	}
+	if n := m.slabCount; n > 0 {
+		stats.MemSlab = &[2]uint64{m.slab[0] / n, m.slab[1] / n}
+	}
+	if n := float64(m.pressureCount); n > 0 {
+		stats.MemPressure = []float64{twoDecimals(m.pressure[0] / n), twoDecimals(m.pressure[1] / n)}
+	}
+	if n := float64(m.faultsCount); n > 0 {
+		average := twoDecimals(m.majorFaults / n)
+		stats.MemMajorFaults = &average
+	}
+	// OOM kills are event counts, so they are summed rather than averaged
+	if m.hasOomKills {
+		total := m.oomKills
+		stats.MemOomKills = &total
+	}
 }
 
 func bytesToGigabytes(b uint64) float64 {
