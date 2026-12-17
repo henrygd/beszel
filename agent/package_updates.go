@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,7 +61,7 @@ type packageUpdatesManager struct {
 // package database is not the host's. dataDir holds the package managers' per-user
 // caches and state, which they cannot write to their usual locations as the agent user.
 func newPackageUpdatesManager(dataDir string) *packageUpdatesManager {
-	if runtime.GOOS != "linux" || runningInContainer() {
+	if (runtime.GOOS != "linux" && runtime.GOOS != "freebsd") || runningInContainer() {
 		return nil
 	}
 	interval, enabled := packageUpdatesInterval()
@@ -147,6 +149,10 @@ func runningInContainer() bool {
 
 func detectPackageManager(dataDir string) (string, packageUpdatesCheck) {
 	switch {
+	// /usr/sbin/pkg in the base system is only a bootstrap stub until pkg is
+	// installed. -N exits non-zero in that case instead of bootstrapping it.
+	case runtime.GOOS == "freebsd" && commandExists("pkg") && exec.Command("pkg", "-N").Run() == nil:
+		return "pkg", checkPkg
 	// openSUSE's zypper-aptitude provides an apt-get wrapper around zypper, so
 	// apt also requires the apt package in dpkg's database. dpkg alone is not
 	// enough because openSUSE packages it too.
@@ -416,6 +422,25 @@ func checkApk(ctx context.Context) (packageUpdatesResult, error) {
 		return packageUpdatesResult{}, err
 	}
 	packages := parseApkUpgradable(out)
+	return packageUpdatesResult{counts: []uint16{uint16(len(packages))}, packages: packages}, nil
+}
+
+// checkPkg compares installed packages with the local FreeBSD repository catalogues.
+// -U keeps pkg from refreshing them; `pkg update` is left to the user.
+// pkg exits 0 and reports no upgrades when a catalogue is missing or unreadable, and
+// only warns on stderr, so any stderr output fails the check instead of reading as
+// "no updates".
+func checkPkg(ctx context.Context) (packageUpdatesResult, error) {
+	cmd := exec.CommandContext(ctx, "pkg", "version", "-R", "-U", "-v", "-l", "<")
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.WaitDelay = 10 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if msg := strings.TrimSpace(stderr.String()); err != nil || msg != "" {
+		return packageUpdatesResult{}, fmt.Errorf("pkg version: %w: %s", cmp.Or(err, errors.New("incomplete result")), msg)
+	}
+	packages := parsePkgVersion(string(out))
 	return packageUpdatesResult{counts: []uint16{uint16(len(packages))}, packages: packages}, nil
 }
 
@@ -736,4 +761,25 @@ func parseXbpsNameVersion(s string) (name, ver string) {
 		return s, ""
 	}
 	return s[:i], s[i+1:]
+}
+
+// parsePkgVersion parses `pkg version -v` upgrade lines, which look like
+// "curl-8.23.0    <   needs updating (remote has 8.24.0)".
+// Names may contain hyphens, versions never do.
+func parsePkgVersion(out string) (packages []system.PackageUpdate) {
+	scanner := bufio.NewScanner(strings.NewReader(out))
+	for scanner.Scan() {
+		installed, rest, ok := strings.Cut(scanner.Text(), " ")
+		_, available, hasRemote := strings.Cut(rest, "(remote has ")
+		i := strings.LastIndexByte(installed, '-')
+		if !ok || !hasRemote || i <= 0 || !strings.HasPrefix(strings.TrimSpace(rest), "<") {
+			continue
+		}
+		packages = append(packages, system.PackageUpdate{
+			Name:      installed[:i],
+			Current:   installed[i+1:],
+			Available: strings.TrimSuffix(strings.TrimSpace(available), ")"),
+		})
+	}
+	return packages
 }
