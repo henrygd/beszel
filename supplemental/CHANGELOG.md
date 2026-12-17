@@ -10,7 +10,7 @@
 
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
-- Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3059)
+- Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3063)
 
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
