@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -90,6 +91,7 @@ func TestPackageUpdatesRestoreSkipsBadFile(t *testing.T) {
 	}{
 		{"corrupt json", "{not json"},
 		{"wrong manager", `{"manager":"dnf","checkedAt":1700000000,"counts":[9]}`},
+		{"stale result", `{"manager":"apt","checkedAt":1700000000,"counts":[9]}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dataDir := t.TempDir()
@@ -120,7 +122,7 @@ func TestPackageUpdatesRestoreSkipsBadFile(t *testing.T) {
 
 func TestPackageUpdatesFailedCheckKeepsSavedResult(t *testing.T) {
 	dataDir := t.TempDir()
-	before := []byte(`{"manager":"apt","checkedAt":1700000000,"counts":[3,1],"securityKnown":true,"packages":[{"name":"libc6","available":"2","security":true}]}`)
+	before := []byte(fmt.Sprintf(`{"manager":"apt","checkedAt":%d,"counts":[3,1],"securityKnown":true,"packages":[{"name":"libc6","available":"2","security":true}]}`, time.Now().Unix()))
 	require.NoError(t, os.WriteFile(filepath.Join(dataDir, packageUpdatesFileName), before, 0o644))
 
 	pm := &packageUpdatesManager{

@@ -43,6 +43,13 @@ func (pm *packageUpdatesManager) restore() {
 	if p.Manager != pm.name {
 		return
 	}
+	// Skip results that are clearly stale: without a limit an agent that was
+	// stopped for weeks, or whose checks keep failing, would restore counts it
+	// had already dropped until the next check finishes.
+	maxAge := max(24*time.Hour, 2*pm.interval)
+	if time.Since(time.Unix(p.CheckedAt, 0)) > maxAge {
+		return
+	}
 	pm.result = packageUpdatesResult{
 		counts:        p.Counts,
 		packages:      p.Packages,
@@ -69,7 +76,15 @@ func (pm *packageUpdatesManager) persist(result packageUpdatesResult, checkedAt 
 	if err != nil {
 		return
 	}
-	if err := os.WriteFile(filepath.Join(pm.dataDir, packageUpdatesFileName), data, 0o644); err != nil {
+	// Write to a temp file and rename so a crash or kill mid-write cannot
+	// leave a truncated file that discards the last good result.
+	path := filepath.Join(pm.dataDir, packageUpdatesFileName)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		slog.Debug("Package updates result could not be saved", "err", err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
 		slog.Debug("Package updates result could not be saved", "err", err)
 	}
 }

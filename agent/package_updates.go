@@ -142,6 +142,8 @@ func (pm *packageUpdatesManager) refresh() {
 	pm.checkedAt = checkedAt
 	pm.running = false
 	pm.Unlock()
+	// A failed check clears the in-memory result but intentionally keeps the
+	// last good one on disk; the restore age cap bounds how old it can be.
 	if err == nil {
 		pm.persist(result, checkedAt)
 	}
