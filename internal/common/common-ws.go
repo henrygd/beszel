@@ -32,6 +32,8 @@ const (
 	GetSystemdLogs
 	// Request live details for a Proxmox VE guest from the agent.
 	GetProxmoxGuestDetails
+	// Request the hardware inventory from the agent
+	GetHardwareInventory
 	// Add new actions here...
 )
 

@@ -225,6 +225,8 @@ type Info struct {
 	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
 	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
 	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
+	// HardwareInventory is set when the agent reports a hardware inventory.
+	HardwareInventory bool `json:"hw,omitzero" cbor:"31,keyasint,omitempty"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

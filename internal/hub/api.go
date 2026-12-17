@@ -23,6 +23,7 @@ import (
 	"github.com/henrygd/beszel/internal/alerts"
 	"github.com/henrygd/beszel/internal/ghupdate"
 	"github.com/henrygd/beszel/internal/hub/config"
+	"github.com/henrygd/beszel/internal/hub/hwnames"
 	"github.com/henrygd/beszel/internal/hub/mcp"
 	"github.com/henrygd/beszel/internal/hub/systems"
 	"github.com/henrygd/beszel/internal/hub/transport"
@@ -225,6 +226,8 @@ func (h *Hub) registerApiRoutes(se *core.ServeEvent) error {
 	apiAuth.GET("/package-updates", h.getPackageUpdates)
 	// get live details for a Proxmox VE guest
 	apiAuth.GET("/proxmox/guest", h.getProxmoxGuest)
+	// get the hardware inventory
+	apiAuth.GET("/hardware", h.getHardwareInventory)
 	// /containers routes
 	if enabled, _ := utils.GetEnv("CONTAINER_DETAILS"); enabled != "false" {
 		// get container logs
@@ -627,4 +630,26 @@ func (h *Hub) refreshZfsData(e *core.RequestEvent) error {
 	}
 
 	return e.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// getHardwareInventory handles GET /api/beszel/hardware requests
+func (h *Hub) getHardwareInventory(e *core.RequestEvent) error {
+	systemID := e.Request.URL.Query().Get("system")
+	if systemID == "" {
+		return e.BadRequestError("Invalid system parameter", nil)
+	}
+	system, err := h.sm.GetSystem(systemID)
+	if err != nil || !system.HasUser(e.App, e.Auth) {
+		return e.NotFoundError("", nil)
+	}
+	inventory, err := system.FetchHardwareInventoryFromAgent()
+	if err != nil {
+		return e.InternalServerError("", err)
+	}
+	// Serials, UUIDs and MACs identify specific units; only admins see them.
+	if e.Auth.GetString("role") != "admin" {
+		inventory.StripIdentifiers()
+	}
+	hwnames.Resolve(&inventory)
+	return e.JSON(http.StatusOK, inventory)
 }
