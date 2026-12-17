@@ -49,7 +49,7 @@ export function NetworkErrorsChart(props: NetworkErrorsProps) {
 		<ChartCard
 			empty={dataEmpty}
 			grid={grid}
-			title={t`Network Errors`}
+			title={t`Network Errors & Discards`}
 			description={t`Packet errors and discards since the previous data point`}
 			legend={true}
 			cornerEl={<NetworkErrorsSheet {...props} />}
@@ -78,7 +78,7 @@ function NetworkErrorsSheet({ chartData, grid, dataEmpty, os }: NetworkErrorsPro
 
 	return (
 		<Sheet open={open} onOpenChange={setOpen}>
-			<DialogTitle className="sr-only">{t`Network Errors`}</DialogTitle>
+			<DialogTitle className="sr-only">{t`Network Errors & Discards`}</DialogTitle>
 			<SheetTrigger asChild>
 				<IconButton
 					label={t`View more`}
