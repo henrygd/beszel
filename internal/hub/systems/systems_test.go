@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPauseSystemPreservesAgentVersion(t *testing.T) {
+func TestPauseSystemPreservesAgentVersionAndLastSeen(t *testing.T) {
 	hub, user := tests.GetHubWithUser(t)
 	defer hub.Cleanup()
 
@@ -36,6 +36,7 @@ func TestPauseSystemPreservesAgentVersion(t *testing.T) {
 		MemPct:       60,
 		Uptime:       3600,
 		Services:     []uint16{3, 1},
+		LastSeen:     1_700_000_000,
 	})
 	require.NoError(t, hub.Save(record))
 
@@ -47,7 +48,7 @@ func TestPauseSystemPreservesAgentVersion(t *testing.T) {
 	assert.Equal(t, "paused", pausedRecord.GetString("status"))
 	var info system.Info
 	require.NoError(t, pausedRecord.UnmarshalJSONField("info", &info))
-	assert.Equal(t, system.Info{AgentVersion: "0.20.0"}, info)
+	assert.Equal(t, system.Info{AgentVersion: "0.20.0", LastSeen: 1_700_000_000}, info)
 }
 
 func TestSystemManagerNew(t *testing.T) {

@@ -141,6 +141,34 @@ func TestDecodeContainerListLabels(t *testing.T) {
 	})
 }
 
+func TestDecodeContainerListStack(t *testing.T) {
+	swarm := `[{"Id":"1","Names":["/a"],"Labels":{"com.docker.stack.namespace":"swarm","com.docker.compose.project":"compose"}}]`
+	compose := `[{"Id":"2","Names":["/b"],"Labels":{"com.docker.compose.project":"compose","k":"v"}}]`
+	none := `[{"Id":"3","Names":["/c"],"Labels":{"k":"v"}}]`
+
+	for _, template := range []string{"", "k"} {
+		t.Run(fmt.Sprintf("template %q", template), func(t *testing.T) {
+			dm := &dockerManager{}
+			if template != "" {
+				tmpl, err := parseContainerNameTemplate(template)
+				require.NoError(t, err)
+				dm.nameTemplate = tmpl
+			}
+			// swarm wins over compose
+			assert.Equal(t, "swarm", decodeList(t, dm, swarm)[0].StackLabels.Stack())
+			// compose alone, and the swarm label does not carry over
+			assert.Equal(t, "compose", decodeList(t, dm, compose)[0].StackLabels.Stack())
+			// no stack labels, and the compose label does not carry over
+			assert.Equal(t, "", decodeList(t, dm, none)[0].StackLabels.Stack())
+		})
+	}
+
+	t.Run("label map is not decoded without a template", func(t *testing.T) {
+		dm := &dockerManager{}
+		assert.Nil(t, decodeList(t, dm, compose)[0].Labels)
+	})
+}
+
 func TestGetDockerStatsNamesContainers(t *testing.T) {
 	var mu sync.Mutex
 	listBody := `[]`
@@ -291,4 +319,44 @@ func TestResolveContainerNamesComposite(t *testing.T) {
 			testCtr("y", l("shop", "api")))
 		assert.Equal(t, []string{"x", "shop - api"}, names)
 	})
+}
+
+func TestGetDockerStatsReportsStackForStoppedContainers(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.EscapedPath()
+		switch {
+		case path == "/containers/json":
+			fmt.Fprint(w, `[
+				{"Id":"aaaaaaaaaaaa1111","Names":["/web-1"],"Image":"web:1","State":"running","Status":"Up 3 days","Labels":{"com.docker.compose.project":"shop"}},
+				{"Id":"bbbbbbbbbbbb2222","Names":["/worker-1"],"Image":"worker:1","State":"exited","Status":"Exited (1) 2 hours ago","Labels":{"com.docker.compose.project":"shop"}}
+			]`)
+		case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/stats"):
+			fmt.Fprint(w, `{"memory_stats":{"usage":1048576}}`)
+		default:
+			t.Errorf("unexpected path: %s", path)
+		}
+	}))
+	defer server.Close()
+
+	for _, template := range []string{"", "com.docker.compose.project"} {
+		t.Run(fmt.Sprintf("template %q", template), func(t *testing.T) {
+			dm := newDockerManagerForVersionTest(server)
+			dm.dockerVersionChecked = true
+			dm.imageUpdatesDisabled = true
+			dm.includeStopped = true
+			if template != "" {
+				tmpl, err := parseContainerNameTemplate(template)
+				require.NoError(t, err)
+				dm.nameTemplate = tmpl
+			}
+
+			stats, err := dm.getDockerStats(defaultCacheTimeMs)
+			require.NoError(t, err)
+			stacks := make(map[string]string, len(stats))
+			for _, s := range stats {
+				stacks[s.Id] = s.Stack
+			}
+			assert.Equal(t, map[string]string{"aaaaaaaaaaaa": "shop", "bbbbbbbbbbbb": "shop"}, stacks)
+		})
+	}
 }
