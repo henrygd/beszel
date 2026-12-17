@@ -40,7 +40,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery and Wi-Fi signal) for one system, looked up by name or id.",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -49,7 +49,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"The range covers hours ending at until (default now), so a past incident can be inspected with e.g. hours=2 and until set shortly after it; " +
 			"by default the finest resolution still holding the start of the range is used. " +
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
-			"each with the time of the record holding it (the peak falls within the interval ending at that time).",
+			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
+			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
@@ -61,7 +62,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.getContainerStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_containers",
-		Description: "List docker/podman containers with current status, health, CPU, memory and network usage. " +
+		Description: "List docker/podman containers with current state, status, health, CPU, memory and network usage. " +
+			"Stopped and crashed containers are included (with no usage); use state=crashed to find failed containers. " +
 			"Omit system to search all visible systems at once; results are sorted by memory (highest first) by default, " +
 			"so e.g. sort=memory with limit=5 answers 'which containers use the most memory'.",
 	}, h.listContainers)
@@ -118,6 +120,7 @@ type systemSummary struct {
 type updatesInfo struct {
 	Total    int  `json:"total"`
 	Security *int `json:"security,omitempty"`
+	Phased   int  `json:"phased,omitzero"` // apt updates held back by a phased rollout, not included in total
 }
 
 type systemDetail struct {
@@ -138,6 +141,14 @@ type systemCurrent struct {
 	Filesystems  map[string]fsSummary      `json:"filesystems,omitempty"`  // mount point -> usage
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
+	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
+}
+
+// tcpConnections holds TCP socket counts reported by Linux agents.
+type tcpConnections struct {
+	Established uint32 `json:"established"` // includes CLOSE_WAIT
+	TimeWait    uint32 `json:"time_wait"`
+	Total       uint32 `json:"total"` // all TCP sockets, including listeners and TIME_WAIT
 }
 
 type fsSummary struct {
@@ -206,6 +217,8 @@ type statsSample struct {
 	Disk      float64 `json:"disk_pct"`
 	NetSent   uint64  `json:"net_sent_bps,omitzero"`
 	NetRecv   uint64  `json:"net_recv_bps,omitzero"`
+	NetErrors uint64  `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
+	NetDrops  uint64  `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
 	DiskRead  uint64  `json:"disk_read_bps,omitzero"`
 	DiskWrite uint64  `json:"disk_write_bps,omitzero"`
 }
@@ -269,6 +282,9 @@ func newSystemSummary(record *core.Record) systemSummary {
 			if len(info.PackageUpdates) > 1 {
 				security := int(info.PackageUpdates[1])
 				updates.Security = &security
+			}
+			if len(info.PackageUpdates) > 2 {
+				updates.Phased = int(info.PackageUpdates[2])
 			}
 			s.Updates = updates
 		}
@@ -390,6 +406,13 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if s.SwapBytes != [2]uint64{} {
 		current.Swap = &s.SwapBytes
 	}
+	if s.TcpConnections != [3]uint32{} {
+		current.Tcp = &tcpConnections{
+			Established: s.TcpConnections[0],
+			TimeWait:    s.TcpConnections[1],
+			Total:       s.TcpConnections[2],
+		}
+	}
 	if len(s.ExtraFs) > 0 {
 		filesystems := make(map[string]fsSummary, len(s.ExtraFs))
 		for name, fs := range s.ExtraFs {
@@ -408,7 +431,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil {
+		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
 		return nil, nil
 	}
 	return current, nil
@@ -637,6 +660,10 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		sample.DiskRead = uint64(s.DiskReadPs * 1024 * 1024)
 		sample.DiskWrite = uint64(s.DiskWritePs * 1024 * 1024)
 	}
+	for _, counts := range s.NetworkInterfaceErrors {
+		sample.NetErrors += counts[0] + counts[1]
+		sample.NetDrops += counts[2] + counts[3]
+	}
 	return sample
 }
 
@@ -719,6 +746,7 @@ type containerSummary struct {
 	Name            string  `json:"name"`
 	System          string  `json:"system,omitempty"` // system name (only when listing across systems)
 	Image           string  `json:"image,omitempty"`
+	State           string  `json:"state"`            // running, stopped or crashed
 	Status          string  `json:"status,omitempty"` // docker status text, e.g. "Up 3 hours"
 	Health          string  `json:"health,omitempty"` // starting, healthy or unhealthy (omitted without a health check)
 	Cpu             float64 `json:"cpu_pct,omitzero"`
@@ -740,6 +768,7 @@ type listContainersParams struct {
 	Sort   string `json:"sort,omitzero" jsonschema:"one of memory, cpu, net or name (default memory, highest first)"`
 	Name   string `json:"name,omitzero" jsonschema:"only containers whose name contains this text"`
 	Health string `json:"health,omitzero" jsonschema:"only containers with this health check state: none, starting, healthy or unhealthy"`
+	State  string `json:"state,omitzero" jsonschema:"only containers in this state: running, stopped (cleanly stopped, paused or created) or crashed (exited with an error code, restarting or dead)"`
 }
 
 var containerSorts = sortOptions{
@@ -747,6 +776,31 @@ var containerSorts = sortOptions{
 	{"cpu", "-cpu,name"},
 	{"net", "-net,name"},
 	{"name", "name"},
+}
+
+// containerStateFilters are the record filters of the list_containers state
+// param. They match containerState, which applies the hub's rules in
+// container.IsStoppedStatus and container.IsCrashedStatus to the docker status
+// text, so a filter can be applied in the query (before the limit).
+var containerStateFilters = map[string]string{
+	"running": `(status = "" || (status ~ "Up%" && status !~ "%(Paused)"))`,
+	// not running and not crashed (filters have no negation operator)
+	"stopped": `(status != "" && (status !~ "Up%" || status ~ "%(Paused)") && ` +
+		`status !~ "Restarting%" && status !~ "Dead%" && ` +
+		`(status !~ "Exited (%" || status ~ "Exited (0)%" || status ~ "Exited (143)%"))`,
+	"crashed": `(status ~ "Restarting%" || status ~ "Dead%" || ` +
+		`(status ~ "Exited (%" && status !~ "Exited (0)%" && status !~ "Exited (143)%"))`,
+}
+
+// containerState returns the state name of a container from its docker status text.
+func containerState(status string) string {
+	switch {
+	case !container.IsStoppedStatus(status):
+		return "running"
+	case container.IsCrashedStatus(status):
+		return "crashed"
+	}
+	return "stopped"
 }
 
 // containerHealthNames maps the stored container.DockerHealth values to names
@@ -785,6 +839,13 @@ func (h *mcphub) listContainers(ctx context.Context, req *mcpsdk.CallToolRequest
 		conditions = append(conditions, "health = {:health}")
 		scope.params["health"] = health
 	}
+	if params.State != "" {
+		filter, ok := containerStateFilters[params.State]
+		if !ok {
+			return nil, containerList{}, fmt.Errorf("invalid state %q: must be one of running, stopped, crashed", params.State)
+		}
+		conditions = append(conditions, filter)
+	}
 	records, hasMore, err := h.findLimited("containers", scope.and(conditions...), sort, params.limit(), scope.params)
 	if err != nil {
 		return nil, containerList{}, err
@@ -793,11 +854,13 @@ func (h *mcphub) listContainers(ctx context.Context, req *mcpsdk.CallToolRequest
 	result := containerList{System: scope.system, Count: len(records), Truncated: hasMore,
 		Containers: make([]containerSummary, 0, len(records))}
 	for _, record := range records {
+		status := record.GetString("status")
 		result.Containers = append(result.Containers, containerSummary{
 			Name:            record.GetString("name"),
 			System:          names[record.GetString("system")],
 			Image:           record.GetString("image"),
-			Status:          record.GetString("status"),
+			State:           containerState(status),
+			Status:          status,
 			Health:          containerHealthNames[uint8(record.GetInt("health"))],
 			Cpu:             record.GetFloat("cpu"),
 			Mem:             record.GetFloat("memory"),
@@ -1054,8 +1117,8 @@ type alertEvent struct {
 	System      string   `json:"system"` // system id; see systems map
 	Name        string   `json:"name"`   // alert name (CPU, Memory, StatusFailedServices, ...)
 	MonitorName string   `json:"monitor_name,omitempty"`
-	Value       *float64 `json:"value,omitempty"` // observed value that triggered the alert
-	TriggeredAt string   `json:"triggered_at"`    // RFC3339
+	Value       *float64 `json:"value,omitempty" jsonschema:"for system alerts (CPU, Memory, Disk, Temperature, ...) the configured alert threshold, not the measured value; for NetworkMonitorLoss the observed packet loss % and for NetworkMonitorCert the days left until the certificate expires (negative once expired)"`
+	TriggeredAt string   `json:"triggered_at"` // RFC3339
 	ResolvedAt  string   `json:"resolved_at,omitempty"`
 }
 
@@ -1356,6 +1419,7 @@ func (h *mcphub) listNetworkMonitors(ctx context.Context, req *mcpsdk.CallToolRe
 		Monitors: make([]networkMonitor, 0, len(records))}
 	for _, monitorRecord := range records {
 		monitor := networkMonitor{
+			Name:     monitorRecord.GetString("name"),
 			Target:   monitorRecord.GetString("target"),
 			System:   names[monitorRecord.GetString("system")],
 			Protocol: monitorRecord.GetString("protocol"), // icmp, tcp, http or dns
@@ -1388,6 +1452,7 @@ func microsecondsToMs(us float64) *float64 {
 }
 
 type networkMonitor struct {
+	Name         string   `json:"name,omitempty"`
 	Target       string   `json:"target"`
 	System       string   `json:"system,omitempty"`   // system name (only when listing across systems)
 	Protocol     string   `json:"protocol,omitempty"` // icmp, tcp, http or dns

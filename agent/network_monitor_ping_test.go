@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -251,6 +252,29 @@ func TestMonitorICMPExecOutput(t *testing.T) {
 	}
 }
 
+func TestMonitorICMPExecStderr(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses a POSIX shell stub for ping")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho 'ping: permission denied (are you root?)' >&2\necho 'second line' >&2\nexit 1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ping"), []byte(script), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := monitorICMPExec(t.Context(), "127.0.0.1", false)
+	require.Error(t, err)
+	assert.Equal(t, "ping failed: exit status 1: ping: permission denied (are you root?)", err.Error())
+}
+
+func TestICMPSocketsDenied(t *testing.T) {
+	sockErr := func(errno syscall.Errno) error {
+		return &net.OpError{Op: "listen", Net: "ip4:icmp", Err: os.NewSyscallError("socket", errno)}
+	}
+	// Linux: raw socket without CAP_NET_RAW, datagram socket outside ping_group_range.
+	assert.True(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EACCES)))
+	assert.False(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EPROTONOSUPPORT)))
+	assert.False(t, icmpSocketsDenied(errors.New("not supported"), sockErr(syscall.EACCES)))
+}
+
 type icmpTestReply struct {
 	data []byte
 	peer net.Addr
@@ -303,7 +327,7 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 				dst = &net.UDPAddr{IP: ip}
 				wrongPeer = &net.UDPAddr{IP: other}
 			}
-			for _, mismatch := range []string{"source", "id", "sequence", "payload", "type", "code", "malformed"} {
+			for _, mismatch := range []string{"source", "id", "sequence", "payload", "truncated", "type", "code", "malformed"} {
 				for _, eventuallyMatches := range []bool{false, true} {
 					ending := "timeout"
 					if eventuallyMatches {
@@ -341,6 +365,8 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 								echo.Seq ^= 1
 							case "payload":
 								echo.Data[0] ^= 1
+							case "truncated":
+								echo.Data = echo.Data[:len(echo.Data)-1]
 							case "type":
 								reply.Type = family.echoType
 							case "code":
@@ -413,6 +439,35 @@ func TestMonitorICMPBurst(t *testing.T) {
 		} else {
 			assert.GreaterOrEqual(t, responseUs, int64(0))
 		}
+	}
+}
+
+// Some devices pad small echo replies to the Ethernet minimum frame size and
+// count the padding as ICMP data (#3000).
+func TestMonitorICMPPaddedReply(t *testing.T) {
+	setICMPBurst(t, 1, time.Second, 3*time.Second)
+	for _, family := range []*icmpFamily{&icmpV4, &icmpV6} {
+		t.Run(family.rawNetwork, func(t *testing.T) {
+			ip := net.ParseIP("192.0.2.1")
+			if family.isIPv6 {
+				ip = net.ParseIP("2001:db8::1")
+			}
+			dst := &net.IPAddr{IP: ip}
+			conn := &scriptedICMPConn{local: &net.IPAddr{IP: net.IPv4zero}}
+			conn.onWrite = func(data []byte, _ net.Addr) {
+				request, err := icmp.ParseMessage(family.proto, data)
+				require.NoError(t, err)
+				echo := request.Body.(*icmp.Echo)
+				echo.Data = append(echo.Data, 0, 0)
+				reply, err := (&icmp.Message{Type: family.replyType, Body: echo}).Marshal(nil)
+				require.NoError(t, err)
+				conn.replies = []icmpTestReply{{reply, dst}}
+			}
+			responses, err := monitorICMPPacket(context.Background(), conn, family, dst)
+			require.NoError(t, err)
+			require.Len(t, responses, 1)
+			assert.GreaterOrEqual(t, responses[0], int64(0))
+		})
 	}
 }
 

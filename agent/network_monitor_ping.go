@@ -163,21 +163,31 @@ func detectICMPMode(family *icmpFamily, listen func(network, listenAddr string) 
 		label = "IPv6"
 	}
 
-	conn, err := listen(family.rawNetwork, family.listenAddr)
-	slog.Debug("ICMP raw socket test", "family", label, "err", err)
-	if err == nil {
+	conn, rawErr := listen(family.rawNetwork, family.listenAddr)
+	slog.Debug("ICMP raw socket test", "family", label, "err", rawErr)
+	if rawErr == nil {
 		conn.Close()
 		return icmpRaw
 	}
 
-	conn, err = listen(family.dgramNetwork, family.listenAddr)
-	slog.Debug("ICMP datagram socket test", "family", label, "err", err)
-	if err == nil {
+	conn, dgramErr := listen(family.dgramNetwork, family.listenAddr)
+	slog.Debug("ICMP datagram socket test", "family", label, "err", dgramErr)
+	if dgramErr == nil {
 		conn.Close()
 		return icmpDatagram
 	}
 
+	if icmpSocketsDenied(rawErr, dgramErr) {
+		slog.Warn("ICMP sockets not permitted, using ping command", "family", label, "gid", os.Getgid(),
+			"help", "https://beszel.dev/guide/network-monitors#icmp")
+	}
 	return icmpExecFallback
+}
+
+// icmpSocketsDenied reports whether both ICMP sockets were refused for lack of
+// privileges (EPERM/EACCES), as opposed to being unsupported by the system.
+func icmpSocketsDenied(rawErr, dgramErr error) bool {
+	return errors.Is(rawErr, os.ErrPermission) && errors.Is(dgramErr, os.ErrPermission)
 }
 
 // monitorICMPNative sends ICMP echo requests using Go's x/net/icmp package.
@@ -292,8 +302,11 @@ func monitorICMPPacket(ctx context.Context, conn net.PacketConn, family *icmpFam
 		if err != nil || reply.Type != family.replyType || reply.Code != 0 {
 			continue
 		}
+
+		// Some devices pad small replies to the Ethernet minimum frame size and
+		// count the padding as ICMP data, so only the sent token must match.
 		body, ok := reply.Body.(*icmp.Echo)
-		if !ok || body.ID != id || !bytes.Equal(body.Data, token) {
+		if !ok || body.ID != id || !bytes.HasPrefix(body.Data, token) {
 			continue
 		}
 		for i := range sent {
@@ -372,6 +385,12 @@ func monitorICMPExec(ctx context.Context, target string, isIPv6 bool) ([]int64, 
 		return nil, ctx.Err()
 	}
 	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			if msg, _, _ := strings.Cut(strings.TrimSpace(string(exitErr.Stderr)), "\n"); msg != "" {
+				return nil, fmt.Errorf("%s failed: %w: %s", name, err, msg)
+			}
+		}
 		return nil, fmt.Errorf("%s failed: %w", name, err)
 	}
 	return nil, parseErr
