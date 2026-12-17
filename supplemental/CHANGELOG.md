@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
+
 - Add a network errors and discards chart, with a breakdown per interface (#2436)
 
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)

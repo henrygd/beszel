@@ -44,7 +44,7 @@ const ChartContainer = React.forwardRef<
 	const uniqueId = React.useId()
 	const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`
 	const containerRef = React.useRef<HTMLDivElement>(null)
-	React.useImperativeHandle(ref, () => containerRef.current as HTMLDivElement)
+	React.useImperativeHandle(ref, () => containerRef.current as HTMLDivElement, [])
 
 	// Scroll a tooltip that is taller than its max height with the mouse wheel,
 	// since the tooltip itself doesn't receive pointer events.
@@ -54,19 +54,21 @@ const ChartContainer = React.forwardRef<
 			return
 		}
 		const onWheel = (e: WheelEvent) => {
+			// leave pinch / ctrl zoom and horizontal scrolling to the browser
+			if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) {
+				return
+			}
 			const list = container.querySelector<HTMLElement>("[data-tooltip-scroll]")
-			if (!list || list.scrollHeight <= list.clientHeight) {
+			if (!list) {
 				return
 			}
 			const delta = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
-			const atTop = list.scrollTop <= 0
-			const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 1
-			// let the page scroll once the tooltip reaches its end
-			if ((delta < 0 && atTop) || (delta > 0 && atBottom)) {
-				return
-			}
-			e.preventDefault()
+			const previousTop = list.scrollTop
 			list.scrollTop += delta
+			// let the page scroll if the tooltip can't scroll (further)
+			if (list.scrollTop !== previousTop) {
+				e.preventDefault()
+			}
 		}
 		container.addEventListener("wheel", onWheel, { passive: false })
 		return () => container.removeEventListener("wheel", onWheel)
@@ -120,6 +122,12 @@ ChartContainer.displayName = "Chart"
 
 const ChartTooltip = RechartsPrimitive.Tooltip
 
+/**
+ * Max number of items listed in a chart tooltip before the list scrolls. The list's max height
+ * (10.875rem) fits this many rows. Touch devices show every item, since they have no mouse wheel.
+ */
+const TOOLTIP_LIMIT = 10
+
 const ChartTooltipContent = React.forwardRef<
 	HTMLDivElement,
 	React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
@@ -136,8 +144,6 @@ const ChartTooltipContent = React.forwardRef<
 			truncate?: boolean
 			showTotal?: boolean
 			totalLabel?: React.ReactNode
-			/** Number of items shown before the list becomes scrollable (default 10). */
-			maxVisibleItems?: number
 		}
 >(
 	(
@@ -162,7 +168,6 @@ const ChartTooltipContent = React.forwardRef<
 			truncate = false,
 			showTotal = false,
 			totalLabel,
-			maxVisibleItems = 10,
 		},
 		ref
 	) => {
@@ -261,22 +266,6 @@ const ChartTooltipContent = React.forwardRef<
 			return <div className={cn("font-medium", labelClassName)}>{value}</div>
 		}, [label, labelFormatter, payload, hideLabel, labelClassName, config, labelKey])
 
-		// limit the list to the height of the first `maxVisibleItems` rows, then scroll
-		const listRef = React.useRef<HTMLDivElement>(null)
-		React.useLayoutEffect(() => {
-			const list = listRef.current
-			if (!list) {
-				return
-			}
-			const lastVisible = list.children[maxVisibleItems - 1] as HTMLElement | undefined
-			if (list.children.length <= maxVisibleItems || !lastVisible) {
-				list.style.maxHeight = ""
-				return
-			}
-			const height = lastVisible.getBoundingClientRect().bottom - list.getBoundingClientRect().top + list.scrollTop
-			list.style.maxHeight = `min(50vh, ${Math.ceil(height)}px)`
-		})
-
 		if (!active || !payload?.length) {
 			return null
 		}
@@ -300,11 +289,11 @@ const ChartTooltipContent = React.forwardRef<
 				{!nestLabel ? tooltipLabel : null}
 				<div className="grid gap-1.5">
 					<div
-						ref={listRef}
 						data-tooltip-scroll
 						className={cn(
 							"grid gap-1.5",
-							payload.length > maxVisibleItems && "max-h-[50vh] overflow-y-auto [scrollbar-width:thin]"
+							payload.length > TOOLTIP_LIMIT &&
+								"pointer-fine:max-h-[min(50vh,10.875rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
 						)}
 					>
 						{payload.map((item, index) => {
