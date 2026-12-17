@@ -395,7 +395,8 @@ func TestMcpGetSystemStats(t *testing.T) {
 	session := mcpClient(t, server.URL, user.Token)
 	// modern (bytes/s, with per-core usage), legacy network (MB/s) and legacy
 	// disk (MB/s) formats
-	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 80, "mp": 40, "dp": 20, "b": [2]uint64{1000, 2000}, "cpus": []uint16{70, 90}}, 30)
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 80, "mp": 40, "dp": 20, "b": [2]uint64{1000, 2000}, "cpus": []uint16{70, 90},
+		"nie": map[string][4]uint64{"eth0": {1, 2, 3, 4}, "eth1": {10, 0, 0, 20}}}, 30)
 	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 40, "mp": 60, "dp": 40, "ns": 1, "nr": 2}, 20)
 	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "mp": 10, "dp": 10, "dr": 2, "dw": 1}, 10)
 
@@ -406,6 +407,11 @@ func TestMcpGetSystemStats(t *testing.T) {
 	require.Len(t, samples, 3)
 	require.Equal(t, float64(1000), samples[0].(map[string]any)["net_sent_bps"])
 	require.Equal(t, float64(1048576), samples[1].(map[string]any)["net_sent_bps"])
+	// errors and discards are totals over all interfaces and directions
+	require.Equal(t, float64(13), samples[0].(map[string]any)["net_errors"])
+	require.Equal(t, float64(27), samples[0].(map[string]any)["net_discards"])
+	require.NotContains(t, samples[1], "net_errors")
+	require.NotContains(t, samples[1], "net_discards")
 	// legacy disk MB/s fields are converted to bytes/sec
 	require.Equal(t, float64(2097152), samples[2].(map[string]any)["disk_read_bps"])
 	require.Equal(t, float64(1048576), samples[2].(map[string]any)["disk_write_bps"])

@@ -397,18 +397,16 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			}
 		}
 
-		// Accumulate network interface packet rates
-		if stats.NetworkInterfacePackets != nil {
-			if sum.NetworkInterfacePackets == nil {
-				sum.NetworkInterfacePackets = make(map[string][6]float64, len(stats.NetworkInterfacePackets))
+		// Sum network interface errors and discards. These are event counts, so they are not averaged.
+		if len(stats.NetworkInterfaceErrors) > 0 && sum.NetworkInterfaceErrors == nil {
+			sum.NetworkInterfaceErrors = make(map[string][4]uint64, len(stats.NetworkInterfaceErrors))
+		}
+		for key, value := range stats.NetworkInterfaceErrors {
+			counts := sum.NetworkInterfaceErrors[key]
+			for i := range counts {
+				counts[i] += value[i]
 			}
-			for key, value := range stats.NetworkInterfacePackets {
-				rates := sum.NetworkInterfacePackets[key]
-				for i := range rates {
-					rates[i] += value[i]
-				}
-				sum.NetworkInterfacePackets[key] = rates
-			}
+			sum.NetworkInterfaceErrors[key] = counts
 		}
 
 		// Accumulate temperatures
@@ -584,14 +582,6 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				sum.NetworkInterfaces[key][3],
 			}
 		}
-	}
-
-	// Average network interface packet rates
-	for key, rates := range sum.NetworkInterfacePackets {
-		for i := range rates {
-			rates[i] = twoDecimals(rates[i] / count)
-		}
-		sum.NetworkInterfacePackets[key] = rates
 	}
 
 	// Average temperatures

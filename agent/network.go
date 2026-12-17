@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"log/slog"
 	"path"
 	"strings"
@@ -85,6 +86,8 @@ func (a *Agent) updateNetworkStats(cacheTimeMs uint16, systemStats *system.Stats
 		nis, msElapsed := a.loadAndTickNetBaseline(cacheTimeMs)
 		bytesSentPerSecond, bytesRecvPerSecond := a.sumAndTrackPerNicDeltas(cacheTimeMs, msElapsed, netIO, systemStats)
 		a.applyNetworkTotals(cacheTimeMs, netIO, systemStats, nis, bytesSentPerSecond, bytesRecvPerSecond)
+		// after applyNetworkTotals, which clears the counters if the sample is invalid
+		a.updateNicErrorCounts(cacheTimeMs, msElapsed, netIO, systemStats)
 	}
 }
 
@@ -119,6 +122,7 @@ func (a *Agent) initializeNetIoStats() {
 	// Reset per-cache-time trackers and baselines so they will reinitialize on next use
 	a.netInterfaceDeltaTrackers = make(map[uint16]*deltatracker.DeltaTracker[string, uint64])
 	a.netIoStats = make(map[uint16]system.NetIoStats)
+	a.netErrorCounters = make(map[uint16]map[string][4]uint64)
 }
 
 // ensureNetInterfacesInitialized re-initializes NICs if none are currently tracked
@@ -136,9 +140,6 @@ func (a *Agent) ensureNetInterfacesInitialized() {
 func (a *Agent) ensureNetworkInterfacesMap(systemStats *system.Stats) {
 	if systemStats.NetworkInterfaces == nil {
 		systemStats.NetworkInterfaces = make(map[string][4]uint64, 0)
-	}
-	if systemStats.NetworkInterfacePackets == nil {
-		systemStats.NetworkInterfacePackets = make(map[string][6]float64, 0)
 	}
 }
 
@@ -174,45 +175,71 @@ func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, ne
 		if useMacCounters {
 			correctNvethernetCounters(&v)
 		}
-		upDelta := trackCounterDelta(tracker, v.Name+"up", v.BytesSent, msElapsed) * 1000 / max(msElapsed, 1)
-		downDelta := trackCounterDelta(tracker, v.Name+"down", v.BytesRecv, msElapsed) * 1000 / max(msElapsed, 1)
+		var upDelta, downDelta uint64
+		upKey, downKey := fmt.Sprintf("%sup", v.Name), fmt.Sprintf("%sdown", v.Name)
+		tracker.Set(upKey, v.BytesSent)
+		tracker.Set(downKey, v.BytesRecv)
+		if msElapsed > 0 {
+			if prevVal, ok := tracker.Previous(upKey); ok {
+				var deltaBytes uint64
+				if v.BytesSent >= prevVal {
+					deltaBytes = v.BytesSent - prevVal
+				} else {
+					deltaBytes = v.BytesSent
+				}
+				upDelta = deltaBytes * 1000 / msElapsed
+			}
+			if prevVal, ok := tracker.Previous(downKey); ok {
+				var deltaBytes uint64
+				if v.BytesRecv >= prevVal {
+					deltaBytes = v.BytesRecv - prevVal
+				} else {
+					deltaBytes = v.BytesRecv
+				}
+				downDelta = deltaBytes * 1000 / msElapsed
+			}
+		}
 		systemStats.NetworkInterfaces[v.Name] = [4]uint64{upDelta, downDelta, v.BytesSent, v.BytesRecv}
 		bytesSentPerSecond += upDelta
 		bytesRecvPerSecond += downDelta
-
-		counters := [6]uint64{v.PacketsSent, v.PacketsRecv, v.Errout, v.Errin, v.Dropout, v.Dropin}
-		var packetRates [6]float64
-		for i, counter := range counters {
-			delta := trackCounterDelta(tracker, v.Name+packetCounterKeys[i], counter, msElapsed)
-			if msElapsed > 0 {
-				packetRates[i] = utils.TwoDecimals(float64(delta) * 1000 / float64(msElapsed))
-			}
-		}
-		systemStats.NetworkInterfacePackets[v.Name] = packetRates
 	}
 
 	return bytesSentPerSecond, bytesRecvPerSecond
 }
 
-// packetCounterKeys are delta tracker key suffixes, in NetworkInterfacePackets order
-var packetCounterKeys = [6]string{"pktup", "pktdown", "errup", "errdown", "dropup", "dropdown"}
+// updateNicErrorCounts records how many errors and discards each NIC had since the previous sample.
+// These are counts rather than rates so that rare events survive rounding and can be summed in rollups.
+func (a *Agent) updateNicErrorCounts(cacheTimeMs uint16, msElapsed uint64, netIO []psutilNet.IOCountersStat, systemStats *system.Stats) {
+	previous := a.netErrorCounters[cacheTimeMs]
+	// Realtime sampling stops when nobody is watching. Start over when it resumes,
+	// or everything that happened in between would show up in a single sample.
+	isStale := cacheTimeMs != defaultDataCacheTimeMs && msElapsed > 5*uint64(cacheTimeMs)
+	if previous == nil || isStale {
+		previous = make(map[string][4]uint64, len(a.netInterfaces))
+		a.netErrorCounters[cacheTimeMs] = previous
+	}
 
-// trackCounterDelta records a cumulative counter value and returns its increase
-// since the previous cycle. Returns 0 if there is no previous value or no time
-// has elapsed. If the counter was reset, the new value is used as the delta.
-func trackCounterDelta(tracker *deltatracker.DeltaTracker[string, uint64], key string, value, msElapsed uint64) uint64 {
-	tracker.Set(key, value)
-	if msElapsed == 0 {
-		return 0
+	systemStats.NetworkInterfaceErrors = make(map[string][4]uint64, len(a.netInterfaces))
+	for i := range netIO {
+		v := &netIO[i]
+		if _, exists := a.netInterfaces[v.Name]; !exists {
+			continue
+		}
+		counters := [4]uint64{v.Errout, v.Errin, v.Dropout, v.Dropin}
+		var counts [4]uint64
+		if prev, ok := previous[v.Name]; ok {
+			for j, counter := range counters {
+				if counter >= prev[j] {
+					counts[j] = counter - prev[j]
+				} else {
+					// counter was reset, so its value is the count since then
+					counts[j] = counter
+				}
+			}
+		}
+		previous[v.Name] = counters
+		systemStats.NetworkInterfaceErrors[v.Name] = counts
 	}
-	prevVal, ok := tracker.Previous(key)
-	if !ok {
-		return 0
-	}
-	if value >= prevVal {
-		return value - prevVal
-	}
-	return value
 }
 
 // applyNetworkTotals validates and writes computed network stats, or resets on anomaly
@@ -240,9 +267,6 @@ func (a *Agent) applyNetworkTotals(
 		for name, ni := range systemStats.NetworkInterfaces {
 			ni[0], ni[1] = 0, 0
 			systemStats.NetworkInterfaces[name] = ni
-		}
-		for name := range systemStats.NetworkInterfacePackets {
-			systemStats.NetworkInterfacePackets[name] = [6]float64{}
 		}
 		return
 	}

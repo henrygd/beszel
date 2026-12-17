@@ -187,8 +187,8 @@ export interface SystemStats {
 	tcp?: [number, number, number]
 	/** network interfaces [upload bytes, download bytes, total upload bytes, total download bytes] */
 	ni?: Record<string, [number, number, number, number]>
-	/** network interface rates per second [packets sent, packets recv, errors out, errors in, drops out, drops in] */
-	nip?: Record<string, [number, number, number, number, number, number]>
+	/** network interface event counts in the record's interval [errors sent, errors recv, discards sent, discards recv] */
+	nie?: Record<string, [number, number, number, number]>
 }
 
 export interface GPUData {

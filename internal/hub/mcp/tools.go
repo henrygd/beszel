@@ -49,7 +49,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"The range covers hours ending at until (default now), so a past incident can be inspected with e.g. hours=2 and until set shortly after it; " +
 			"by default the finest resolution still holding the start of the range is used. " +
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
-			"each with the time of the record holding it (the peak falls within the interval ending at that time).",
+			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
+			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
@@ -216,6 +217,8 @@ type statsSample struct {
 	Disk      float64 `json:"disk_pct"`
 	NetSent   uint64  `json:"net_sent_bps,omitzero"`
 	NetRecv   uint64  `json:"net_recv_bps,omitzero"`
+	NetErrors uint64  `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
+	NetDrops  uint64  `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
 	DiskRead  uint64  `json:"disk_read_bps,omitzero"`
 	DiskWrite uint64  `json:"disk_write_bps,omitzero"`
 }
@@ -656,6 +659,10 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		// deprecated MB/s fields
 		sample.DiskRead = uint64(s.DiskReadPs * 1024 * 1024)
 		sample.DiskWrite = uint64(s.DiskWritePs * 1024 * 1024)
+	}
+	for _, counts := range s.NetworkInterfaceErrors {
+		sample.NetErrors += counts[0] + counts[1]
+		sample.NetDrops += counts[2] + counts[3]
 	}
 	return sample
 }

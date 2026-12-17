@@ -69,8 +69,8 @@ type Stats struct {
 	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
 	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
 	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`  // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
-	// Per-interface packet rates, all per second: [packets sent, packets recv, errors out, errors in, drops out, drops in]
-	NetworkInterfacePackets map[string][6]float64 `json:"nip,omitempty" cbor:"44,keyasint,omitempty"`
+	// Per-interface event counts since the previous sample: [errors sent, errors recv, discards sent, discards recv]
+	NetworkInterfaceErrors map[string][4]uint64 `json:"nie,omitempty" cbor:"44,keyasint,omitempty"`
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
