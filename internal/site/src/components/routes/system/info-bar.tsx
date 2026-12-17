@@ -1,5 +1,5 @@
 import { plural } from "@lingui/core/macro"
-import { Trans, useLingui } from "@lingui/react/macro"
+import { useLingui } from "@lingui/react/macro"
 import {
 	AppleIcon,
 	ChevronRightSquareIcon,
@@ -8,28 +8,19 @@ import {
 	GlobeIcon,
 	MemoryStickIcon,
 	MonitorIcon,
-	Settings2Icon,
 } from "lucide-react"
 import { useMemo } from "react"
 import ChartTimeSelect from "@/components/charts/chart-time-select"
-import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { getDistro } from "@/components/ui/distro-icons"
 import { ActionsButton } from "@/components/system-actions-button"
 import { FreeBsdIcon, TuxIcon, WebSocketIcon, WindowsIcon } from "@/components/ui/icons"
 import { Separator } from "@/components/ui/separator"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ConnectionType, connectionTypeLabels, Os, SystemStatus } from "@/lib/enums"
 import { cn, formatBytes, getHostDisplayValue, secondsToUptimeString, toFixedFloat } from "@/lib/utils"
-import type { ChartData, SystemDetailsRecord, SystemRecord } from "@/types"
+import type { ChartData, ChartSync, SystemDetailsRecord, SystemRecord } from "@/types"
+import { ViewMenu } from "./view-menu"
 
 export default function InfoBar({
 	system,
@@ -38,6 +29,8 @@ export default function InfoBar({
 	setGrid,
 	displayMode,
 	setDisplayMode,
+	chartSync,
+	setChartSync,
 	details,
 }: {
 	system: SystemRecord
@@ -46,6 +39,8 @@ export default function InfoBar({
 	setGrid: (grid: boolean) => void
 	displayMode: "default" | "tabs"
 	setDisplayMode: (mode: "default" | "tabs") => void
+	chartSync: ChartSync
+	setChartSync: (mode: ChartSync) => void
 	details: SystemDetailsRecord | null
 }) {
 	const { t } = useLingui()
@@ -70,7 +65,7 @@ export default function InfoBar({
 
 		const osInfo = {
 			[Os.Linux]: {
-				Icon: TuxIcon,
+				Icon: getDistro(osName)?.Icon ?? TuxIcon,
 				// show kernel in tooltip if os name is available, otherwise show the kernel
 				value: osName || kernel,
 				label: osName ? kernel : undefined,
@@ -205,48 +200,14 @@ export default function InfoBar({
 				</div>
 				<div className="xl:ms-auto flex items-center gap-2 max-sm:-mb-1">
 					<ChartTimeSelect className="w-full xl:w-40" agentVersion={chartData.agentVersion} />
-					<DropdownMenu>
-						<DropdownMenuTrigger asChild>
-							<Button aria-label={t`View`} variant="outline" size="icon" className="hidden xl:flex">
-								<Settings2Icon className="size-4 opacity-80" />
-							</Button>
-						</DropdownMenuTrigger>
-						<DropdownMenuContent className="min-w-38">
-							<DropdownMenuLabel className="px-3.5">
-								<Trans context="Layout display options">Display</Trans>
-							</DropdownMenuLabel>
-							<DropdownMenuSeparator />
-							<DropdownMenuRadioGroup
-								className="px-1 pb-1"
-								value={displayMode}
-								onValueChange={(v) => setDisplayMode(v as "default" | "tabs")}
-							>
-								<DropdownMenuRadioItem value="default" onSelect={(e) => e.preventDefault()}>
-									<Trans context="Default system layout option">Default</Trans>
-								</DropdownMenuRadioItem>
-								<DropdownMenuRadioItem value="tabs" onSelect={(e) => e.preventDefault()}>
-									<Trans context="Tabs system layout option">Tabs</Trans>
-								</DropdownMenuRadioItem>
-							</DropdownMenuRadioGroup>
-							<DropdownMenuSeparator />
-							<DropdownMenuLabel className="px-3.5">
-								<Trans>Chart width</Trans>
-							</DropdownMenuLabel>
-							<DropdownMenuSeparator />
-							<DropdownMenuRadioGroup
-								className="px-1 pb-1"
-								value={grid ? "grid" : "full"}
-								onValueChange={(v) => setGrid(v === "grid")}
-							>
-								<DropdownMenuRadioItem value="grid" onSelect={(e) => e.preventDefault()}>
-									<Trans>Grid</Trans>
-								</DropdownMenuRadioItem>
-								<DropdownMenuRadioItem value="full" onSelect={(e) => e.preventDefault()}>
-									<Trans>Full</Trans>
-								</DropdownMenuRadioItem>
-							</DropdownMenuRadioGroup>
-						</DropdownMenuContent>
-					</DropdownMenu>
+					<ViewMenu
+						grid={grid}
+						setGrid={setGrid}
+						displayMode={displayMode}
+						setDisplayMode={setDisplayMode}
+						chartSync={chartSync}
+						setChartSync={setChartSync}
+					/>
 					<ActionsButton system={system} variant="outline" showAlerts />
 				</div>
 			</div>

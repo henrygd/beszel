@@ -4,7 +4,8 @@ import type { ChartConfig } from "@/components/ui/chart"
 import type { ReadableAtom } from "nanostores"
 import type { ChartData, SystemStats, SystemStatsRecord } from "@/types"
 import type { DataPoint } from "./area-chart"
-import { $containerFilter } from "@/lib/stores"
+import { $containerFilter, $containerStackFilter, $containerStacks } from "@/lib/stores"
+import { containerInStack } from "@/lib/container-stacks"
 
 /** Chart configurations for CPU, memory, network, and disk I/O usage charts */
 export interface ContainerChartConfigs {
@@ -71,19 +72,23 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 			}
 		}
 
-		// Generate chart configurations for each metric type
+		// Assign colors once, ordered by name, so each container keeps the same color across charts
+		const sortedByName = Array.from(totalUsage.cpu.keys()).sort((a, b) => a.localeCompare(b))
+		const colors = new Map<string, string>()
+		for (let i = 0; i < sortedByName.length; i++) {
+			const hue = ((i * 360) / sortedByName.length) % 360
+			colors.set(sortedByName[i], `hsl(${hue}, var(--chart-saturation), var(--chart-lightness))`)
+		}
+
+		// Generate chart configurations for each metric type, ordered by that metric's usage
 		Object.entries(totalUsage).forEach(([chartType, usageMap]) => {
 			const sortedContainers = Array.from(usageMap.entries()).sort(([, a], [, b]) => b - a)
 			const chartConfig = {} as Record<string, { label: string; color: string }>
-			const count = sortedContainers.length
 
-			// Generate colors for each container
-			for (let i = 0; i < count; i++) {
-				const [containerName] = sortedContainers[i]
-				const hue = ((i * 360) / count) % 360
+			for (const [containerName] of sortedContainers) {
 				chartConfig[containerName] = {
 					label: containerName,
-					color: `hsl(${hue}, var(--chart-saturation), var(--chart-lightness))`,
+					color: colors.get(containerName) ?? "",
 				}
 			}
 
@@ -128,7 +133,12 @@ export function useYAxisWidth() {
 	return { yAxisWidth, updateYAxisWidth }
 }
 
-/** Subscribes to a filter store (container filter by default) and returns filtered DataPoints for stacked container charts */
+const emptyStackFilter: ReadonlySet<string> = new Set()
+
+/**
+ * Subscribes to a filter store (container filter by default) and returns filtered DataPoints for stacked container charts.
+ * The container stack filter only applies when filtering by the container filter store.
+ */
 export function useContainerDataPoints(
 	chartConfig: ChartConfig,
 	// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
@@ -136,6 +146,9 @@ export function useContainerDataPoints(
 	filterStore: ReadableAtom<string> = $containerFilter
 ) {
 	const filter = useStore(filterStore)
+	const containerStackFilter = useStore($containerStackFilter)
+	const stacks = useStore($containerStacks)
+	const stackFilter = filterStore === $containerFilter ? containerStackFilter : emptyStackFilter
 	const { dataPoints, filteredKeys } = useMemo(() => {
 		const filterTerms = filter
 			? filter
@@ -145,7 +158,9 @@ export function useContainerDataPoints(
 			: []
 		const filtered = new Set<string>()
 		const points = Object.keys(chartConfig).map((key) => {
-			const isFiltered = filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))
+			const isFiltered =
+				(filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))) ||
+				(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
 			if (isFiltered) filtered.add(key)
 			return {
 				label: key,
@@ -163,7 +178,7 @@ export function useContainerDataPoints(
 			dataPoints: points as DataPoint<Record<string, any>>[],
 			filteredKeys: filtered,
 		}
-	}, [chartConfig, filter])
+	}, [chartConfig, filter, stackFilter, stacks])
 	return { filter, dataPoints, filteredKeys }
 }
 
@@ -179,6 +194,15 @@ export function useNetworkInterfaces(interfaces: SystemStats["ni"]) {
 				dataKey: ({ stats }: SystemStatsRecord) => stats?.ni?.[key]?.[index],
 				color: `hsl(${220 + (((sortedKeys.indexOf(key) * 360) / sortedKeys.length) % 360)}, 70%, 50%)`,
 
+				opacity: 0.3,
+			}))
+		},
+		/** Error and discard counts from `nie` at the given index */
+		errors: (index: number) => {
+			return sortedKeys.map((key, i) => ({
+				label: key,
+				dataKey: ({ stats }: SystemStatsRecord) => stats?.nie?.[key]?.[index],
+				color: `hsl(${220 + (((i * 360) / sortedKeys.length) % 360)}, 70%, 50%)`,
 				opacity: 0.3,
 			}))
 		},

@@ -343,6 +343,22 @@ func TestAverageSystemStatsSlice_FanInSomeRecords(t *testing.T) {
 	assert.Equal(t, uint16(1_000), result.Fans["case"])
 }
 
+func TestAverageSystemStatsSlice_TcpConnections(t *testing.T) {
+	input := []system.Stats{
+		{TcpConnections: [3]uint32{10, 4, 20}},
+		{TcpConnections: [3]uint32{15, 7, 31}},
+		{
+			// No tcp data (older or non-Linux agent) - should not affect averaging
+			Cpu: 30.0,
+		},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	assert.Equal(t, [3]uint32{13, 6, 26}, result.TcpConnections)
+	assert.Equal(t, [3]uint32{}, records.AverageSystemStatsSlice([]system.Stats{{}, {}}).TcpConnections)
+}
+
 func TestAverageSystemStatsSlice_NetworkInterfaces(t *testing.T) {
 	input := []system.Stats{
 		{
@@ -367,6 +383,21 @@ func TestAverageSystemStatsSlice_NetworkInterfaces(t *testing.T) {
 	// [0] and [1] are averaged, [2] and [3] are max
 	assert.Equal(t, [4]uint64{150, 300, 300, 500}, result.NetworkInterfaces["eth0"])
 	assert.Equal(t, [4]uint64{100, 110, 170, 180}, result.NetworkInterfaces["eth1"])
+}
+
+func TestAverageSystemStatsSlice_NetworkInterfaceErrors(t *testing.T) {
+	input := []system.Stats{
+		{NetworkInterfaceErrors: map[string][4]uint64{"eth0": {0, 1, 0, 2}}},
+		{}, // older agents don't send error counts
+		{NetworkInterfaceErrors: map[string][4]uint64{"eth0": {0, 0, 3, 1}, "eth1": {5, 0, 0, 0}}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	// event counts are summed, not averaged
+	assert.Equal(t, map[string][4]uint64{"eth0": {0, 1, 3, 3}, "eth1": {5, 0, 0, 0}}, result.NetworkInterfaceErrors)
+	assert.Equal(t, [4]uint64{0, 1, 0, 2}, input[0].NetworkInterfaceErrors["eth0"], "input should not be modified")
+	assert.Nil(t, records.AverageSystemStatsSlice([]system.Stats{{}, {}}).NetworkInterfaceErrors)
 }
 
 func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
@@ -535,6 +566,23 @@ func TestAverageSystemStatsSlice_GPUData(t *testing.T) {
 	require.NotNil(t, gpu.Engines)
 	assert.Equal(t, 70.0, gpu.Engines["3D"])
 	assert.Equal(t, 20.0, gpu.Engines["Video"])
+}
+
+func TestAverageSystemStatsSlice_GPUPowerPkg(t *testing.T) {
+	input := []system.Stats{
+		{GPUData: map[string]system.GPUData{
+			"0": {Name: "Intel iGPU", Power: 2.0, PowerPkg: 10.0, Count: 1.0},
+		}},
+		{GPUData: map[string]system.GPUData{
+			"0": {Name: "Intel iGPU", Power: 4.0, PowerPkg: 20.0, Count: 1.0},
+		}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	require.NotNil(t, result.GPUData)
+	assert.Equal(t, 3.0, result.GPUData["0"].Power)
+	assert.Equal(t, 15.0, result.GPUData["0"].PowerPkg)
 }
 
 func TestAverageSystemStatsSlice_MultipleGPUs(t *testing.T) {

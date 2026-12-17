@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro"
 import { useStore } from "@nanostores/react"
-import type { Column, ColumnDef } from "@tanstack/react-table"
+import type { ColumnDef } from "@tanstack/react-table"
 import {
 	ActivityIcon,
 	ArrowDownUpIcon,
@@ -13,7 +13,7 @@ import {
 	TagIcon,
 	TimerIcon,
 } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { sortableHeader } from "@/components/ui/data-table-settings"
 import { $allSystemsById } from "@/lib/stores"
 import { cn, decimalString, formatBytes, hourWithSeconds, secondsToUptimeString } from "@/lib/utils"
 import type { PveGuestRecord } from "@/types"
@@ -76,7 +76,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 			const systemNameB = allSystems[b.original.system]?.name ?? ""
 			return systemNameA.localeCompare(systemNameB) || a.original.vmid - b.original.vmid
 		},
-		header: ({ column }) => <HeaderButton column={column} name={t`System`} Icon={ServerIcon} />,
+		meta: { label: () => t`System`, Icon: ServerIcon },
+		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const allSystems = useStore($allSystemsById)
 			return <div className="ms-1.5 max-w-40 truncate">{allSystems[getValue() as string]?.name ?? ""}</div>
@@ -84,9 +85,11 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 	},
 	{
 		id: "name",
+		enableHiding: false,
 		sortingFn: (a, b) => a.original.name.localeCompare(b.original.name) || a.original.vmid - b.original.vmid,
 		accessorFn: (record) => record.name,
-		header: ({ column }) => <HeaderButton column={column} name={t`Name`} Icon={ProxmoxIcon} />,
+		meta: { label: () => t`Name`, Icon: ProxmoxIcon },
+		header: sortableHeader,
 		cell: ({ row }) => (
 			<div className="ms-1.5 xl:max-w-48 flex items-baseline gap-1.5 min-w-0">
 				<span className="truncate">{row.original.name}</span>
@@ -97,7 +100,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 	{
 		id: "type",
 		accessorFn: (record) => record.type,
-		header: ({ column }) => <HeaderButton column={column} name={t`Type`} Icon={BoxesIcon} />,
+		meta: { label: () => t`Type`, Icon: BoxesIcon },
+		header: sortableHeader,
 		cell: ({ getValue }) => (
 			<Badge variant="outline" className="ms-1 dark:border-white/12">
 				{guestTypeLabel(getValue() as string)}
@@ -108,14 +112,16 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 		id: "status",
 		accessorFn: (record) => record.status,
 		sortingFn: (a, b) => (statusOrder[a.original.status] ?? 9) - (statusOrder[b.original.status] ?? 9),
-		header: ({ column }) => <HeaderButton column={column} name={t`Status`} Icon={ActivityIcon} />,
+		meta: { label: () => t`Status`, Icon: ActivityIcon },
+		header: sortableHeader,
 		cell: ({ getValue }) => <GuestStatusBadge status={getValue() as string} />,
 	},
 	{
 		id: "cpu",
 		accessorFn: (record) => record.cpu,
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`CPU`} Icon={CpuIcon} />,
+		meta: { label: () => t`CPU`, Icon: CpuIcon },
+		header: sortableHeader,
 		cell: ({ getValue, row }) => {
 			if (row.original.status !== "running") return notAvailable
 			const val = getValue() as number
@@ -126,7 +132,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 		id: "memory",
 		accessorFn: (record) => record.mem,
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`Memory`} Icon={MemoryStickIcon} />,
+		meta: { label: () => t`Memory`, Icon: MemoryStickIcon },
+		header: sortableHeader,
 		cell: ({ row }) => {
 			const { mem, maxmem, status } = row.original
 			return (
@@ -147,7 +154,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 		// qemu does not report disk usage, so sort by allocated size
 		accessorFn: (record) => record.disk || record.maxdisk,
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`Disk`} Icon={HardDriveIcon} />,
+		meta: { label: () => t`Disk`, Icon: HardDriveIcon },
+		header: sortableHeader,
 		cell: ({ row }) => {
 			const { disk, maxdisk } = row.original
 			if (!disk && !maxdisk) return notAvailable
@@ -168,7 +176,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 		id: "net",
 		accessorFn: (record) => record.netSent + record.netRecv,
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`Net`} Icon={EthernetIcon} />,
+		meta: { label: () => t`Net`, Icon: EthernetIcon },
+		header: sortableHeader,
 		minSize: 112,
 		cell: ({ getValue, row }) => {
 			if (row.original.status !== "running") return notAvailable
@@ -179,7 +188,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 		id: "diskio",
 		accessorFn: (record) => record.diskRead + record.diskWrite,
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`Disk I/O`} Icon={ArrowDownUpIcon} />,
+		meta: { label: () => t`Disk I/O`, Icon: ArrowDownUpIcon },
+		header: sortableHeader,
 		minSize: 112,
 		cell: ({ getValue, row }) => {
 			if (row.original.status !== "running") return notAvailable
@@ -190,7 +200,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 		id: "uptime",
 		accessorFn: (record) => record.uptime,
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`Uptime`} Icon={TimerIcon} />,
+		meta: { label: () => t`Uptime`, Icon: TimerIcon },
+		header: sortableHeader,
 		cell: ({ getValue, row }) => {
 			const uptime = getValue() as number
 			if (row.original.status !== "running" || !uptime) return notAvailable
@@ -200,7 +211,8 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 	{
 		id: "tags",
 		accessorFn: (record) => record.tags || undefined,
-		header: ({ column }) => <HeaderButton column={column} name={t`Tags`} Icon={TagIcon} />,
+		meta: { label: () => t`Tags`, Icon: TagIcon },
+		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const tags = (getValue() as string | undefined)?.split(/[;,\s]+/).filter(Boolean)
 			if (!tags?.length) return notAvailable
@@ -219,35 +231,11 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 		id: "updated",
 		invertSorting: true,
 		accessorFn: (record) => record.updated,
-		header: ({ column }) => <HeaderButton column={column} name={t`Updated`} Icon={ClockIcon} />,
+		meta: { label: () => t`Updated`, Icon: ClockIcon },
+		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const timestamp = getValue() as number
 			return <span className="ms-1 tabular-nums">{hourWithSeconds(new Date(timestamp).toISOString())}</span>
 		},
 	},
 ]
-
-function HeaderButton({
-	column,
-	name,
-	Icon,
-}: {
-	column: Column<PveGuestRecord>
-	name: string
-	Icon: React.ElementType
-}) {
-	const isSorted = column.getIsSorted()
-	return (
-		<Button
-			className={cn(
-				"h-9 px-3 flex items-center gap-2 duration-50",
-				isSorted && "bg-accent/70 light:bg-accent text-accent-foreground/90"
-			)}
-			variant="ghost"
-			onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-		>
-			{Icon && <Icon className="size-4" />}
-			{name}
-		</Button>
-	)
-}

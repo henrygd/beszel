@@ -1,8 +1,11 @@
+import { t } from "@lingui/core/macro"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 import type * as React from "react"
+import { useId } from "react"
 
-import { dialogIconButtonClassName } from "@/components/ui/dialog"
+import { ChartSyncGroup } from "@/components/charts/sync-group"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
@@ -42,6 +45,8 @@ function SheetContent({
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
 	side?: "top" | "right" | "bottom" | "left"
 }) {
+	// keep synced chart hover inside this sheet
+	const chartSyncId = useId()
 	return (
 		<SheetPortal>
 			<SheetOverlay />
@@ -61,16 +66,18 @@ function SheetContent({
 				)}
 				{...props}
 			>
-				{children}
-				<SheetPrimitive.Close
-					className={cn(
-						"ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-3 end-3 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none",
-						dialogIconButtonClassName
-					)}
+				<ChartSyncGroup.Provider value={chartSyncId}>{children}</ChartSyncGroup.Provider>
+				<Button
+					variant="ghost"
+					size="icon"
+					aria-label={t`Dismiss`}
+					className="absolute top-2 end-2 size-8 opacity-70 transition-opacity hover:opacity-100"
+					asChild
 				>
-					<XIcon className="size-4" />
-					<span className="sr-only">Close</span>
-				</SheetPrimitive.Close>
+					<SheetClose>
+						<XIcon className="size-4" />
+					</SheetClose>
+				</Button>
 			</SheetPrimitive.Content>
 		</SheetPortal>
 	)

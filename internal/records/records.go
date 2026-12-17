@@ -299,6 +299,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	fanCounts := make(map[string]uint64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
+	// uint32 could overflow when summing many records
+	var tcpSums [3]uint64
+	tcpCount := uint64(0)
 
 	// Accumulate totals
 	for i := range records {
@@ -339,6 +342,13 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.DiskIO[1] += stats.DiskIO[1]
 		for i := range stats.DiskIoStats {
 			sum.DiskIoStats[i] += stats.DiskIoStats[i]
+		}
+		// older and non-Linux agents omit tcp connections, so don't average them in as zero
+		if stats.TcpConnections != [3]uint32{} {
+			for i, v := range stats.TcpConnections {
+				tcpSums[i] += uint64(v)
+			}
+			tcpCount++
 		}
 		if hasBattery(stats.Battery, stats.Batteries) {
 			batterySum += int(stats.Battery[0])
@@ -386,6 +396,18 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				max(sum.NetworkInterfaces[key][2], value[2]),
 				max(sum.NetworkInterfaces[key][3], value[3]),
 			}
+		}
+
+		// Sum network interface errors and discards. These are event counts, so they are not averaged.
+		if len(stats.NetworkInterfaceErrors) > 0 && sum.NetworkInterfaceErrors == nil {
+			sum.NetworkInterfaceErrors = make(map[string][4]uint64, len(stats.NetworkInterfaceErrors))
+		}
+		for key, value := range stats.NetworkInterfaceErrors {
+			counts := sum.NetworkInterfaceErrors[key]
+			for i := range counts {
+				counts[i] += value[i]
+			}
+			sum.NetworkInterfaceErrors[key] = counts
 		}
 
 		// Accumulate temperatures
@@ -488,6 +510,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				gpu.MemoryTotal += value.MemoryTotal
 				gpu.Usage += value.Usage
 				gpu.Power += value.Power
+				gpu.PowerPkg += value.PowerPkg
 				gpu.Count += value.Count
 
 				if value.Engines != nil {
@@ -535,6 +558,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.LoadAvg[2] = twoDecimals(sum.LoadAvg[2] / count)
 	sum.Bandwidth[0] = sum.Bandwidth[0] / uint64(count)
 	sum.Bandwidth[1] = sum.Bandwidth[1] / uint64(count)
+	if tcpCount > 0 {
+		for i := range tcpSums {
+			sum.TcpConnections[i] = uint32(math.Round(float64(tcpSums[i]) / float64(tcpCount)))
+		}
+	}
 	if batteryCount > 0 {
 		sum.Battery[0] = uint8(batterySum / batteryCount)
 	}
@@ -601,6 +629,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			gpu.MemoryTotal = twoDecimals(gpu.MemoryTotal / count)
 			gpu.Usage = twoDecimals(gpu.Usage / count)
 			gpu.Power = twoDecimals(gpu.Power / count)
+			gpu.PowerPkg = twoDecimals(gpu.PowerPkg / count)
 			gpu.Count = twoDecimals(gpu.Count / count)
 
 			if gpu.Engines != nil {

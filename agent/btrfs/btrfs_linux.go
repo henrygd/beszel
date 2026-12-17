@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/henrygd/beszel/agent/utils"
@@ -20,12 +21,18 @@ var (
 	sysfsPath       = "/sys/fs/btrfs"
 	mountsPath      = "/proc/self/mounts"
 	mountinfoPath   = "/proc/self/mountinfo"
+	scrubStatusDir  = "/var/lib/btrfs"
 	mountUUID       = MountID
 	deviceSize      = ioctlDeviceSize
 	deviceInfo      = ioctlDeviceInfo
 	filesystemInfo  = ioctlFilesystemInfo
 	filesystemUsage = statfsUsage
 )
+
+// scrubStaleAfter is how old an unfinished scrub record may be before the
+// scrub is treated as interrupted. btrfs-progs rewrites the record at least
+// every 5 seconds while it runs.
+const scrubStaleAfter = time.Minute
 
 // Filesystems returns all mounted btrfs filesystems, or nil when there are none.
 func Filesystems() ([]Filesystem, error) {
@@ -152,6 +159,7 @@ func readFilesystem(dir string, mounts map[string]string) (Filesystem, error) {
 	if len(devices) == 1 && len(fs.Devices) == 1 && fs.Health == "ONLINE" {
 		fs.IODevice = devices[0].Name()
 	}
+	rawAlloc := fs.Alloc
 	fs.Raw = true
 	if used, available, err := filesystemUsage(mountpoint); err == nil {
 		// Effective capacity excludes reserved/unavailable space, so Size-Alloc
@@ -161,7 +169,59 @@ func readFilesystem(dir string, mounts map[string]string) (Filesystem, error) {
 	if fs.Name == "" {
 		fs.Name = filepath.Base(dir)
 	}
+	fs.Scrub = readScrub(filepath.Join(scrubStatusDir, "scrub.status."+fs.UUID), rawAlloc)
 	return fs, nil
+}
+
+// readScrub reads the record btrfs-progs keeps of a filesystem's last scrub:
+// a version line, then one line per device of "fsid:devid|key:value|...".
+// As in `btrfs scrub status`, the scrub is canceled if any device's was and
+// finished only once every device's is. Otherwise it is running while
+// btrfs-progs keeps rewriting the record, and was interrupted once the record
+// goes stale. rawUsed is the raw bytes in use across devices, against which
+// the bytes scrubbed so far give the progress of a running scrub.
+func readScrub(path string, rawUsed uint64) Scrub {
+	header, records, _ := strings.Cut(utils.ReadStringFile(path), "\n")
+	if header != "scrub status:1" || records == "" {
+		return Scrub{}
+	}
+	finished, canceled := true, false
+	var errs, scrubbed uint64
+	for line := range strings.Lines(records) {
+		_, stats, _ := strings.Cut(strings.TrimSpace(line), "|")
+		var done bool
+		for field := range strings.SplitSeq(stats, "|") {
+			key, value, _ := strings.Cut(field, ":")
+			switch key {
+			case "read_errors", "csum_errors", "verify_errors", "super_errors":
+				errs += parseUint(value)
+			case "data_bytes_scrubbed", "tree_bytes_scrubbed":
+				scrubbed += parseUint(value)
+			case "canceled":
+				canceled = canceled || parseUint(value) > 0
+			case "finished":
+				done = parseUint(value) > 0
+			}
+		}
+		finished = finished && done
+	}
+	switch {
+	case canceled:
+		return Scrub{State: "CANCELED", Errors: errs}
+	case finished:
+		return Scrub{State: "FINISHED", Errors: errs}
+	}
+	// The record is only checked for staleness here, so a finished or
+	// canceled scrub is reported however long ago it ran.
+	info, err := os.Stat(path)
+	if err != nil || time.Since(info.ModTime()) > scrubStaleAfter {
+		return Scrub{}
+	}
+	scrub := Scrub{State: "SCANNING", Errors: errs}
+	if rawUsed > 0 {
+		scrub.Progress = fmt.Sprintf("%.2f%%", min(100, 100*float64(scrubbed)/float64(rawUsed)))
+	}
+	return scrub
 }
 
 // readDevicesIoctl determines member devices, capacity and health through the

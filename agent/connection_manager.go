@@ -217,6 +217,9 @@ func (c *ConnectionManager) Start(ctx context.Context, serverOptions ServerOptio
 			}
 		case <-healthTicker:
 			_ = health.Update()
+			if c.wsClient != nil {
+				c.wsClient.closeIfStale()
+			}
 		case <-sigCtx.Done():
 			slog.Info("Shutting down", "cause", context.Cause(sigCtx))
 			c.reconnectWG.Wait()

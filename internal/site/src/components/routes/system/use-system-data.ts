@@ -8,8 +8,11 @@ import { SystemStatus } from "@/lib/enums"
 import {
 	$allSystemsById,
 	$allSystemsByName,
+	$chartSync,
 	$chartTime,
 	$containerFilter,
+	$containerStackFilter,
+	$containerStacks,
 	$direction,
 	$maxValues,
 	$proxmoxFilter,
@@ -20,6 +23,8 @@ import {
 import { chartTimeData, listen, parseSemVer } from "@/lib/utils"
 import type {
 	ChartData,
+	ChartSync,
+	ContainerRecord,
 	ContainerStatsRecord,
 	PveGuestStats,
 	PveStatsRecord,
@@ -47,6 +52,7 @@ export function useSystemData(id: string) {
 	const systems = useStore($systems)
 	const chartTime = useStore($chartTime)
 	const maxValues = useStore($maxValues)
+	const chartSync = useStore($chartSync)
 	const [grid, _setGrid] = useState<boolean>(
 		() => $userSettings.get().grid ?? JSON.parse(localStorage.getItem("besz-grid") ?? "null") ?? true
 	)
@@ -83,6 +89,10 @@ export function useSystemData(id: string) {
 		$userSettings.setKey("displayMode", v)
 		queueUserSettings({ displayMode: v })
 	}, [])
+	const setChartSync = useCallback((v: ChartSync) => {
+		$userSettings.setKey("chartSync", v)
+		queueUserSettings({ chartSync: v })
+	}, [])
 	const [activeTab, setActiveTabRaw] = useState("core")
 	const [mountedTabs, setMountedTabs] = useState(() => new Set<string>(["core"]))
 	const tabsRef = useRef<string[]>(["core", "disk"])
@@ -112,6 +122,8 @@ export function useSystemData(id: string) {
 			setDetails({} as SystemDetailsRecord)
 			$containerFilter.set("")
 			$proxmoxFilter.set("")
+			$containerStackFilter.set(new Set())
+			$containerStacks.set({})
 		}
 	}, [id])
 
@@ -144,6 +156,7 @@ export function useSystemData(id: string) {
 		if (!system.id || system.info?.m) {
 			return
 		}
+		let cancelled = false
 		pb.collection<SystemDetailsRecord>("system_details")
 			.getOne(system.id, {
 				fields: "hostname,kernel,cores,threads,sockets,cpu,os,os_name,arch,memory,podman",
@@ -151,8 +164,56 @@ export function useSystemData(id: string) {
 					"Cache-Control": "public, max-age=60",
 				},
 			})
-			.then(setDetails)
+			.then((details) => {
+				if (!cancelled) setDetails(details)
+			})
+			.catch((error) => {
+				if (!cancelled) console.error("Failed to fetch system details", error)
+			})
+		return () => {
+			cancelled = true
+		}
 	}, [system.id])
+
+	// Share chart config computation for all container charts
+	const containerChartConfigs = useContainerChartConfigs(containerData)
+	const pveChartConfigs = useContainerChartConfigs(pveData)
+
+	// Container names in the charts. Stacks only need to be refetched when this set changes,
+	// not on every system update.
+	const containerNamesKey = useMemo(
+		() => Object.keys(containerChartConfigs.cpu).sort().join("\n"),
+		[containerChartConfigs]
+	)
+
+	// fetch container stacks for the chart stack filter (stacks are not kept in the stats history)
+	useEffect(() => {
+		if (!system.id || !containerNamesKey) {
+			return
+		}
+		let cancelled = false
+		pb.collection<ContainerRecord>("containers")
+			.getFullList({
+				fields: "name,stack",
+				filter: pb.filter("system={:system} && stack!=''", { system: system.id }),
+			})
+			.then((items) => {
+				if (cancelled) {
+					return
+				}
+				const stacks: Record<string, string> = {}
+				for (const { name, stack } of items) {
+					if (stack) {
+						stacks[name] = stack
+					}
+				}
+				$containerStacks.set(stacks)
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [system.id, containerNamesKey])
 
 	// subscribe to realtime metrics if chart time is 1m
 	useEffect(() => {
@@ -197,9 +258,11 @@ export function useSystemData(id: string) {
 					if (containerPoint) {
 						setContainerData((prev) => appendData(prev, [containerPoint], expectedInterval, 60))
 					}
-					if (pvePoint) {
-						setPveData((prev) => appendData(prev, [pvePoint], expectedInterval, 60))
-					}
+					setPveData((prev) => {
+						if (!pvePoint && !prev.length) return prev
+						// Keep the window moving even when no guests are running.
+						return appendData(prev, [pvePoint ?? makePvePoint(now, [])], expectedInterval, 60)
+					})
 				},
 				{ query: { system: system.id } }
 			)
@@ -227,10 +290,6 @@ export function useSystemData(id: string) {
 			agentVersion,
 		}
 	}, [systemStats, containerData, direction])
-
-	// Share chart config computation for all container charts
-	const containerChartConfigs = useContainerChartConfigs(containerData)
-	const pveChartConfigs = useContainerChartConfigs(pveData)
 
 	// get stats when system "changes." (Not just system to system,
 	// also when new info comes in via systemManager realtime connection, indicating an update)
@@ -409,6 +468,8 @@ export function useSystemData(id: string) {
 		setGrid,
 		displayMode,
 		setDisplayMode,
+		chartSync,
+		setChartSync,
 		activeTab,
 		setActiveTab,
 		mountedTabs,

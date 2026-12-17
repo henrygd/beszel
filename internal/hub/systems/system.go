@@ -285,19 +285,21 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 
 		// add containers and container_stats records
-		if len(data.Containers) > 0 {
-			if data.Containers[0].Id != "" {
-				if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
-					return err
-				}
+		if len(data.Containers) > 0 && data.Containers[0].Id != "" {
+			if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
+				return err
 			}
+		}
+		// Stopped containers stay in the containers list but are left out of the
+		// history: they have no stats, so they would only add empty chart series.
+		if runningContainers := slices.DeleteFunc(slices.Clone(data.Containers), isStoppedContainer); len(runningContainers) > 0 {
 			containerStatsCollection, err := txApp.FindCachedCollectionByNameOrId("container_stats")
 			if err != nil {
 				return err
 			}
 			containerStatsRecord := core.NewRecord(containerStatsCollection)
 			containerStatsRecord.Set("system", systemRecord.Id)
-			containerStatsRecord.Set("stats", data.Containers)
+			containerStatsRecord.Set("stats", runningContainers)
 			containerStatsRecord.Set("type", "1m")
 			if err := txApp.SaveNoValidate(containerStatsRecord); err != nil {
 				return err
@@ -344,6 +346,8 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 
 		// update system record (do this last because it triggers alerts and we need above records to be inserted first)
 		systemRecord.Set("status", up)
+		data.Info.Containers = getContainerCounts(data.Containers)
+		data.Info.LastSeen = time.Now().Unix()
 		// Distinguish an idle GPU from a system without GPU data (#2312)
 		info := struct {
 			system.Info
@@ -383,6 +387,40 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 	}
 	return systemRecord, err
+}
+
+func getContainerCounts(stats []*container.Stats) []uint16 {
+	if len(stats) == 0 {
+		return nil
+	}
+	// The total counts only running containers, so stopped ones don't inflate it.
+	// Issues are unhealthy running containers plus crashed stopped ones.
+	var running, issues uint16
+	for _, stat := range stats {
+		if isStoppedContainer(stat) {
+			if isCrashedContainer(stat) {
+				issues++
+			}
+			continue
+		}
+		running++
+		if stat.Health == container.DockerHealthUnhealthy {
+			issues++
+		}
+	}
+	return []uint16{running, issues}
+}
+
+// isCrashedContainer reports whether a stopped container failed (see
+// container.IsCrashedStatus).
+func isCrashedContainer(c *container.Stats) bool {
+	return container.IsCrashedStatus(c.Status)
+}
+
+// isStoppedContainer reports whether the agent sent a container that is not
+// running (see container.IsStoppedStatus).
+func isStoppedContainer(c *container.Stats) bool {
+	return container.IsStoppedStatus(c.Status)
 }
 
 // sanitizeNilEntries removes null elements from agent-supplied slices and maps
@@ -623,11 +661,12 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 	valueStrings := make([]string, 0, len(data))
 	for i, container := range data {
 		suffix := fmt.Sprintf("%d", i)
-		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
+		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:stack%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
 		params["id"+suffix] = container.Id
 		params["name"+suffix] = container.Name
 		params["image"+suffix] = container.Image
 		params["ports"+suffix] = container.Ports
+		params["stack"+suffix] = container.Stack
 		params["status"+suffix] = container.Status
 		params["health"+suffix] = container.Health
 		params["cpu"+suffix] = container.Cpu
@@ -640,7 +679,7 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 		params["updateAvailable"+suffix] = container.UpdateAvailable
 	}
 	queryString := fmt.Sprintf(
-		"INSERT INTO containers (id, system, name, image, ports, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, image = excluded.image, ports = excluded.ports, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
+		"INSERT INTO containers (id, system, name, image, ports, stack, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, image = excluded.image, ports = excluded.ports, stack = excluded.stack, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
 		strings.Join(valueStrings, ","),
 	)
 	_, err := app.DB().NewQuery(queryString).Bind(params).Execute()

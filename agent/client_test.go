@@ -164,6 +164,18 @@ func TestWebSocketClient_GetOptions(t *testing.T) {
 			expectedPath:   "/api/beszel/agent-connect",
 		},
 		{
+			name:           "wss stays wss",
+			inputURL:       "wss://hub.example.com",
+			expectedScheme: "wss",
+			expectedPath:   "/api/beszel/agent-connect",
+		},
+		{
+			name:           "ws stays ws",
+			inputURL:       "ws://localhost:8080",
+			expectedScheme: "ws",
+			expectedPath:   "/api/beszel/agent-connect",
+		},
+		{
 			name:           "existing path preservation",
 			inputURL:       "http://localhost:8080/custom/path",
 			expectedScheme: "ws",
@@ -800,6 +812,57 @@ func TestWebSocketDeadlineCoversSlowCollection(t *testing.T) {
 	if wsDeadline < minimumDeadline {
 		t.Fatalf("WebSocket deadline %s is shorter than the slow-collection window of %s", wsDeadline, minimumDeadline)
 	}
+}
+
+// pingingHandler pings the agent once its connection opens.
+type pingingHandler struct{ gws.BuiltinEventHandler }
+
+func (pingingHandler) OnOpen(conn *gws.Conn) {
+	time.Sleep(50 * time.Millisecond)
+	_ = conn.WritePing(nil)
+}
+
+func TestWebSocketClient_CloseIfStale(t *testing.T) {
+	connect := func(t *testing.T, handler gws.Event) *WebSocketClient {
+		agent := createTestAgent(t)
+		agent.connectionManager.eventChan = make(chan ConnectionEvent, 2)
+		upgrader := gws.NewUpgrader(handler, nil)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if conn, err := upgrader.Upgrade(w, r); err == nil {
+				go conn.ReadLoop()
+			}
+		}))
+		t.Cleanup(server.Close)
+		t.Setenv("BESZEL_AGENT_HUB_URL", server.URL)
+		t.Setenv("BESZEL_AGENT_TOKEN", "test-token")
+		client, err := newWebSocketClient(agent)
+		require.NoError(t, err)
+		require.NoError(t, client.Connect())
+		t.Cleanup(client.Close)
+		return client
+	}
+	stale := time.Now().Add(-wsDeadline - time.Minute).UnixNano()
+
+	t.Run("closes only a silent connection", func(t *testing.T) {
+		client := connect(t, &gws.BuiltinEventHandler{})
+		client.closeIfStale()
+		require.Never(t, func() bool { return client.getConn() == nil }, 100*time.Millisecond, 10*time.Millisecond)
+
+		client.lastInbound.Store(stale)
+		client.closeIfStale()
+		select {
+		case event := <-client.agent.connectionManager.eventChan:
+			assert.Equal(t, WebSocketDisconnect, event)
+		case <-time.After(5 * time.Second):
+			t.Fatal("stale connection was not closed")
+		}
+	})
+
+	t.Run("hub ping counts as traffic", func(t *testing.T) {
+		client := connect(t, &pingingHandler{})
+		client.lastInbound.Store(stale)
+		require.Eventually(t, func() bool { return client.lastInbound.Load() > stale }, 2*time.Second, 5*time.Millisecond)
+	})
 }
 
 // TestGetHubHeaders covers HUB_HEADERS parsing
