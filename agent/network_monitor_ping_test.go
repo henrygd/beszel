@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/henrygd/beszel/internal/entities/monitor"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/icmp"
@@ -180,6 +182,29 @@ func TestMonitorICMPExecOutput(t *testing.T) {
 	}
 }
 
+func TestMonitorICMPExecStderr(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test uses a POSIX shell stub for ping")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho 'ping: permission denied (are you root?)' >&2\necho 'second line' >&2\nexit 1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ping"), []byte(script), 0o755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err := monitorICMPExec(t.Context(), "127.0.0.1", false)
+	require.Error(t, err)
+	assert.Equal(t, "ping failed: exit status 1: ping: permission denied (are you root?)", err.Error())
+}
+
+func TestICMPSocketsDenied(t *testing.T) {
+	sockErr := func(errno syscall.Errno) error {
+		return &net.OpError{Op: "listen", Net: "ip4:icmp", Err: os.NewSyscallError("socket", errno)}
+	}
+	// Linux: raw socket without CAP_NET_RAW, datagram socket outside ping_group_range.
+	assert.True(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EACCES)))
+	assert.False(t, icmpSocketsDenied(sockErr(syscall.EPERM), sockErr(syscall.EPROTONOSUPPORT)))
+	assert.False(t, icmpSocketsDenied(errors.New("not supported"), sockErr(syscall.EACCES)))
+}
+
 type icmpTestReply struct {
 	data []byte
 	peer net.Addr
@@ -231,7 +256,7 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 				dst = &net.UDPAddr{IP: ip}
 				wrongPeer = &net.UDPAddr{IP: other}
 			}
-			for _, mismatch := range []string{"source", "id", "sequence", "payload", "type", "code", "malformed"} {
+			for _, mismatch := range []string{"source", "id", "sequence", "payload", "truncated", "type", "code", "malformed"} {
 				for _, eventuallyMatches := range []bool{false, true} {
 					ending := "timeout"
 					if eventuallyMatches {
@@ -269,6 +294,8 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 								echo.Seq ^= 1
 							case "payload":
 								echo.Data[0] ^= 1
+							case "truncated":
+								echo.Data = echo.Data[:len(echo.Data)-1]
 							case "type":
 								reply.Type = family.echoType
 							case "code":
@@ -298,6 +325,33 @@ func TestMonitorICMPReplyCorrelation(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Some devices pad small echo replies to the Ethernet minimum frame size and
+// count the padding as ICMP data (#3000).
+func TestMonitorICMPPaddedReply(t *testing.T) {
+	for _, family := range []*icmpFamily{&icmpV4, &icmpV6} {
+		t.Run(family.rawNetwork, func(t *testing.T) {
+			ip := net.ParseIP("192.0.2.1")
+			if family.isIPv6 {
+				ip = net.ParseIP("2001:db8::1")
+			}
+			dst := &net.IPAddr{IP: ip}
+			conn := &scriptedICMPConn{local: &net.IPAddr{IP: net.IPv4zero}}
+			conn.onWrite = func(data []byte, _ net.Addr) {
+				request, err := icmp.ParseMessage(family.proto, data)
+				require.NoError(t, err)
+				echo := request.Body.(*icmp.Echo)
+				echo.Data = append(echo.Data, 0, 0)
+				reply, err := (&icmp.Message{Type: family.replyType, Body: echo}).Marshal(nil)
+				require.NoError(t, err)
+				conn.replies = []icmpTestReply{{reply, dst}}
+			}
+			elapsed, err := monitorICMPPacket(context.Background(), conn, family, dst)
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, elapsed, int64(0))
+		})
 	}
 }
 
@@ -408,7 +462,7 @@ func TestDetectICMPMode(t *testing.T) {
 
 func TestResolveICMPTarget(t *testing.T) {
 	t.Run("IPv4 literal", func(t *testing.T) {
-		family, ip, err := resolveICMPTarget(context.Background(), "127.0.0.1")
+		family, ip, err := resolveICMPTarget(context.Background(), "127.0.0.1", monitor.IPVersionAuto)
 		require.NoError(t, err)
 		require.NotNil(t, family)
 		assert.False(t, family.isIPv6)
@@ -416,7 +470,7 @@ func TestResolveICMPTarget(t *testing.T) {
 	})
 
 	t.Run("IPv6 literal", func(t *testing.T) {
-		family, ip, err := resolveICMPTarget(context.Background(), "::1")
+		family, ip, err := resolveICMPTarget(context.Background(), "::1", monitor.IPVersionAuto)
 		require.NoError(t, err)
 		require.NotNil(t, family)
 		assert.True(t, family.isIPv6)
@@ -424,10 +478,29 @@ func TestResolveICMPTarget(t *testing.T) {
 	})
 
 	t.Run("IPv4-mapped IPv6 resolves as IPv4", func(t *testing.T) {
-		family, ip, err := resolveICMPTarget(context.Background(), "::ffff:127.0.0.1")
+		family, ip, err := resolveICMPTarget(context.Background(), "::ffff:127.0.0.1", monitor.IPVersionAuto)
 		require.NoError(t, err)
 		require.NotNil(t, family)
 		assert.False(t, family.isIPv6)
 		assert.Equal(t, "127.0.0.1", ip.String())
+	})
+	t.Run("IP version selects the family", func(t *testing.T) {
+		family, ip, err := resolveICMPTarget(context.Background(), "127.0.0.1", monitor.IPVersion4)
+		require.NoError(t, err)
+		assert.False(t, family.isIPv6)
+		assert.Equal(t, "127.0.0.1", ip.String())
+
+		family, ip, err = resolveICMPTarget(context.Background(), "::1", monitor.IPVersion6)
+		require.NoError(t, err)
+		assert.True(t, family.isIPv6)
+		assert.Equal(t, "::1", ip.String())
+	})
+
+	t.Run("IP version rejects a literal of the other family", func(t *testing.T) {
+		_, _, err := resolveICMPTarget(context.Background(), "127.0.0.1", monitor.IPVersion6)
+		require.EqualError(t, err, "no IPv6 address for 127.0.0.1")
+
+		_, _, err = resolveICMPTarget(context.Background(), "::1", monitor.IPVersion4)
+		require.EqualError(t, err, "no IPv4 address for ::1")
 	})
 }

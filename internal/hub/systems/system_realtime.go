@@ -5,14 +5,15 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/subscriptions"
 	"github.com/henrygd/beszel/internal/common"
 	"github.com/henrygd/beszel/internal/entities/monitor"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/hub/utils"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/subscriptions"
 )
 
 type subscriptionInfo struct {
@@ -207,19 +208,24 @@ func (sm *SystemManager) finishRealtimeFetch(fetch realtimeFetch) {
 }
 
 // marshalRealtimeData marshals combined agent data for a realtime broadcast, converting
-// the per-monitor results into the derived metric fields the frontend charts expect.
+// per-monitor results and Proxmox guests into the metric shapes the frontend charts expect.
 func marshalRealtimeData(data *system.CombinedData) ([]byte, error) {
-	if len(data.Monitors) == 0 {
-		return json.Marshal(data)
+	var monitorStats map[string]monitor.Stats
+	if len(data.Monitors) > 0 {
+		monitorStats = make(map[string]monitor.Stats, len(data.Monitors))
+		for id, result := range data.Monitors {
+			monitorStats[id] = monitor.Stats{}.FromResult(result)
+		}
 	}
-	monitorStats := make(map[string]monitor.Stats, len(data.Monitors))
-	for id, result := range data.Monitors {
-		monitorStats[id] = monitor.Stats{}.FromResult(result)
+	var pveStats []proxmox.GuestStats
+	if len(data.Proxmox) > 0 {
+		pveStats = proxmox.RunningStats(data.Proxmox)
 	}
 	return json.Marshal(struct {
 		*system.CombinedData
 		Monitors map[string]monitor.Stats `json:"Monitors"`
-	}{data, monitorStats})
+		Proxmox  []proxmox.GuestStats     `json:"pve,omitempty"`
+	}{data, monitorStats, pveStats})
 }
 
 // notify broadcasts realtime data to all clients subscribed to a specific subscription.

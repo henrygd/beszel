@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/monitor"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/smart"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/entities/systemd"
@@ -27,13 +30,13 @@ import (
 
 	"github.com/henrygd/beszel"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/blang/semver"
 	"github.com/fxamacker/cbor/v2"
 	"github.com/lxzan/gws"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/security"
-	"github.com/pocketbase/pocketbase/tools/types"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -64,6 +67,15 @@ type System struct {
 	recordsMu sync.Mutex
 	// Protected by recordsMu; realtime reads don't consume probes.
 	lastSavedMonitorProbe map[string]int64
+}
+
+// errSSHDisabled is returned instead of dialing SSH when DISABLE_SSH is set on the hub.
+var errSSHDisabled = errors.New("no WebSocket connection and SSH is disabled")
+
+// sshFallbackDisabled reports whether DISABLE_SSH is set on the hub.
+func sshFallbackDisabled() bool {
+	disableSSH, _ := utils.GetEnv("DISABLE_SSH")
+	return disableSSH == "true"
 }
 
 // GetStatus returns the current monitoring status.
@@ -165,9 +177,18 @@ func (sys *System) update() error {
 
 	data, err := sys.fetchDataFromAgent(options)
 	if err != nil {
+		// Ping so a slow agent's connection survives until the next poll. Ping()
+		// extends the read deadline without needing a reply (see ws.deadline).
+		// Once the agent has been silent for maxAgentSilence, stop pinging and let
+		// the deadline close what is likely a dead connection.
+		if sys.WsConn != nil && sys.WsConn.IsConnected() && sys.WsConn.TimeSinceLastMessage() < maxAgentSilence {
+			_ = sys.WsConn.Ping()
+		}
 		return err
 	}
 
+	// Drop null entries
+	sanitizeNilEntries(data)
 	// ensure deprecated fields from older agents are migrated to current fields
 	migrateDeprecatedFields(data, !sys.detailsFetched.Load())
 	sys.data = data
@@ -238,7 +259,7 @@ func (sys *System) handlePaused() {
 	}
 }
 
-// createRecords updates the system record and adds system_stats and container_stats records
+// createRecords updates the system record and adds system_stats, container_stats, and related records
 func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error) {
 	sys.recordsMu.Lock()
 	defer sys.recordsMu.Unlock()
@@ -264,21 +285,31 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 
 		// add containers and container_stats records
-		if len(data.Containers) > 0 {
-			if data.Containers[0].Id != "" {
-				if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
-					return err
-				}
+		if len(data.Containers) > 0 && data.Containers[0].Id != "" {
+			if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
+				return err
 			}
+		}
+		// Stopped containers stay in the containers list but are left out of the
+		// history: they have no stats, so they would only add empty chart series.
+		if runningContainers := slices.DeleteFunc(slices.Clone(data.Containers), isStoppedContainer); len(runningContainers) > 0 {
 			containerStatsCollection, err := txApp.FindCachedCollectionByNameOrId("container_stats")
 			if err != nil {
 				return err
 			}
 			containerStatsRecord := core.NewRecord(containerStatsCollection)
 			containerStatsRecord.Set("system", systemRecord.Id)
-			containerStatsRecord.Set("stats", data.Containers)
+			containerStatsRecord.Set("stats", runningContainers)
 			containerStatsRecord.Set("type", "1m")
 			if err := txApp.SaveNoValidate(containerStatsRecord); err != nil {
+				return err
+			}
+		}
+
+		// Proxmox guests are only reported (possibly as an empty list) after a
+		// successful poll, which the agent signals with Info.Proxmox.
+		if data.Info.Proxmox != nil {
+			if err := createProxmoxRecords(txApp, data.Proxmox, sys.Id); err != nil {
 				return err
 			}
 		}
@@ -315,6 +346,8 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 
 		// update system record (do this last because it triggers alerts and we need above records to be inserted first)
 		systemRecord.Set("status", up)
+		data.Info.Containers = getContainerCounts(data.Containers)
+		data.Info.LastSeen = time.Now().Unix()
 		// Distinguish an idle GPU from a system without GPU data (#2312)
 		info := struct {
 			system.Info
@@ -356,6 +389,52 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 	return systemRecord, err
 }
 
+func getContainerCounts(stats []*container.Stats) []uint16 {
+	if len(stats) == 0 {
+		return nil
+	}
+	// The total counts only running containers, so stopped ones don't inflate it.
+	// Issues are unhealthy running containers plus crashed stopped ones.
+	var running, issues uint16
+	for _, stat := range stats {
+		if isStoppedContainer(stat) {
+			if isCrashedContainer(stat) {
+				issues++
+			}
+			continue
+		}
+		running++
+		if stat.Health == container.DockerHealthUnhealthy {
+			issues++
+		}
+	}
+	return []uint16{running, issues}
+}
+
+// isCrashedContainer reports whether a stopped container failed (see
+// container.IsCrashedStatus).
+func isCrashedContainer(c *container.Stats) bool {
+	return container.IsCrashedStatus(c.Status)
+}
+
+// isStoppedContainer reports whether the agent sent a container that is not
+// running (see container.IsStoppedStatus).
+func isStoppedContainer(c *container.Stats) bool {
+	return container.IsStoppedStatus(c.Status)
+}
+
+// sanitizeNilEntries removes null elements from agent-supplied slices and maps
+// so later code can dereference them safely. Agent payloads can contain nulls.
+func sanitizeNilEntries(data *system.CombinedData) {
+	if data == nil {
+		return
+	}
+	data.Containers = slices.DeleteFunc(data.Containers, func(c *container.Stats) bool { return c == nil })
+	data.Proxmox = slices.DeleteFunc(data.Proxmox, func(g *proxmox.Guest) bool { return g == nil })
+	maps.DeleteFunc(data.Stats.ExtraFs, func(_ string, fs *system.FsStats) bool { return fs == nil })
+	maps.DeleteFunc(data.Stats.ZfsPools, func(_ string, p *system.ZfsPool) bool { return p == nil })
+}
+
 func createSystemDetailsRecord(app core.App, data *system.Details, systemId string) error {
 	collectionName := "system_details"
 	params := dbx.Params{
@@ -365,6 +444,7 @@ func createSystemDetailsRecord(app core.App, data *system.Details, systemId stri
 		"kernel":   data.Kernel,
 		"cores":    data.Cores,
 		"threads":  data.Threads,
+		"sockets":  data.Sockets,
 		"cpu":      data.CpuModel,
 		"os":       data.Os,
 		"os_name":  data.OsName,
@@ -413,7 +493,7 @@ func createSystemdStatsRecords(app core.App, data []*systemd.Service, systemId s
 		params["memPeak"+suffix] = service.MemPeak
 	}
 	queryString := fmt.Sprintf(
-		"INSERT INTO systemd_services (id, system, name, state, sub, cpu, cpuPeak, memory, memPeak, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET system = excluded.system, name = excluded.name, state = excluded.state, sub = excluded.sub, cpu = excluded.cpu, cpuPeak = excluded.cpuPeak, memory = excluded.memory, memPeak = excluded.memPeak, updated = excluded.updated",
+		"INSERT INTO systemd_services (id, system, name, state, sub, cpu, cpuPeak, memory, memPeak, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, sub = excluded.sub, cpu = excluded.cpu, cpuPeak = excluded.cpuPeak, memory = excluded.memory, memPeak = excluded.memPeak, updated = excluded.updated WHERE systemd_services.system = excluded.system",
 		strings.Join(valueStrings, ","),
 	)
 	if _, err := app.DB().NewQuery(queryString).Bind(params).Execute(); err != nil {
@@ -481,6 +561,10 @@ func (sys *System) updateNetworkMonitorsRecords(app core.App, monitorResults map
 		case true:
 			var record *core.Record
 			record, err = app.FindRecordById(monitorCollectionName, id)
+			if errors.Is(err, sql.ErrNoRows) {
+				// Monitor no longer exists (matches the zero-rows case below).
+				continue
+			}
 			if err == nil {
 				if record.GetString("system") != systemId {
 					continue
@@ -563,7 +647,8 @@ func (sys *System) updateNetworkMonitorsRecords(app core.App, monitorResults map
 	return nil
 }
 
-// createContainerRecords creates container records
+// createContainerRecords creates container records. Record IDs are agent-supplied,
+// so an ID owned by another system is left untouched rather than taken over.
 func createContainerRecords(app core.App, data []*container.Stats, systemId string) error {
 	if len(data) == 0 {
 		return nil
@@ -576,11 +661,12 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 	valueStrings := make([]string, 0, len(data))
 	for i, container := range data {
 		suffix := fmt.Sprintf("%d", i)
-		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
+		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:stack%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
 		params["id"+suffix] = container.Id
 		params["name"+suffix] = container.Name
 		params["image"+suffix] = container.Image
 		params["ports"+suffix] = container.Ports
+		params["stack"+suffix] = container.Stack
 		params["status"+suffix] = container.Status
 		params["health"+suffix] = container.Health
 		params["cpu"+suffix] = container.Cpu
@@ -593,7 +679,7 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 		params["updateAvailable"+suffix] = container.UpdateAvailable
 	}
 	queryString := fmt.Sprintf(
-		"INSERT INTO containers (id, system, name, image, ports, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET system = excluded.system, name = excluded.name, image = excluded.image, ports = excluded.ports, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated",
+		"INSERT INTO containers (id, system, name, image, ports, stack, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, image = excluded.image, ports = excluded.ports, stack = excluded.stack, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
 		strings.Join(valueStrings, ","),
 	)
 	_, err := app.DB().NewQuery(queryString).Bind(params).Execute()
@@ -602,8 +688,13 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 
 // getRecord retrieves the system record from the database.
 // If the record is not found, it removes the system from the manager.
+// Other errors, like a query timing out while the hub is stalled, leave the
+// system in place so the updater retries on the next tick (issue #2544).
 func (sys *System) getRecord(app core.App) (*core.Record, error) {
 	record, err := app.FindRecordById("systems", sys.Id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
 	if err != nil || record == nil {
 		_ = sys.manager.RemoveSystem(sys.Id)
 		if err == nil {
@@ -713,7 +804,11 @@ func shouldCloseWebSocket(err error) bool {
 // getSSHTransport returns the system's SSH transport, creating it on first use.
 // The transport owns the only SSH connection to the agent; it is shared by the
 // updater and on-demand requests and connects lazily.
+// It returns errSSHDisabled if DISABLE_SSH is set on the hub.
 func (sys *System) getSSHTransport() (*transport.SSHTransport, error) {
+	if sshFallbackDisabled() {
+		return nil, errSSHDisabled
+	}
 	sys.sshMu.Lock()
 	defer sys.sshMu.Unlock()
 	if sys.sshTransport != nil {
@@ -786,6 +881,12 @@ func (sys *System) fetchDataFromAgent(options common.DataRequestOptions) (*syste
 // collection can legitimately take several seconds (e.g. a slow `zpool list`),
 // so this must be well above the request manager's 5s default.
 var wsDataRequestTimeout = 30 * time.Second
+
+// maxAgentSilence is how long a WebSocket agent may go without sending anything
+// before failed polls stop keeping its connection alive. An agent whose
+// collection runs past its own 120s deadline drops the connection itself, so a
+// live agent always answers within interval + 120s.
+var maxAgentSilence = 3 * time.Minute
 
 func (sys *System) fetchDataViaWebSocket(options common.DataRequestOptions) (*system.CombinedData, error) {
 	if sys.WsConn == nil || !sys.WsConn.IsConnected() {
@@ -1079,6 +1180,31 @@ func migrateDeprecatedFields(cd *system.CombinedData, createDetails bool) {
 		cd.Stats.DiskIO[1] = uint64(cd.Stats.DiskWritePs * 1024 * 1024)
 		cd.Stats.DiskReadPs, cd.Stats.DiskWritePs = 0, 0
 	}
+	// migration added 0.21.1
+	for _, fs := range cd.Stats.ExtraFs {
+		if fs == nil {
+			continue
+		}
+		if fs.DiskReadBytes == 0 && fs.DiskWriteBytes == 0 {
+			fs.DiskReadBytes = uint64(fs.DiskReadPs * 1024 * 1024)
+			fs.DiskWriteBytes = uint64(fs.DiskWritePs * 1024 * 1024)
+		}
+		fs.DiskReadPs, fs.DiskWritePs = 0, 0
+	}
+	// migration added 0.21.1
+	const gb = 1024 * 1024 * 1024
+	if cd.Stats.MemBytes == [4]uint64{} {
+		cd.Stats.MemBytes = [4]uint64{
+			uint64(cd.Stats.Mem * gb),
+			uint64(cd.Stats.MemUsed * gb),
+			uint64(cd.Stats.MemBuffCache * gb),
+			uint64(cd.Stats.MemZfsArc * gb),
+		}
+	}
+	if cd.Stats.SwapBytes == [2]uint64{} {
+		cd.Stats.SwapBytes = [2]uint64{uint64(cd.Stats.Swap * gb), uint64(cd.Stats.SwapUsed * gb)}
+	}
+	// GB fields are kept in stored records for third-party integrations until they are removed
 	// migration added 0.19.0 - Move deprecated Info fields to Details struct
 	if cd.Details == nil && cd.Info.Hostname != "" {
 		if createDetails {
@@ -1090,7 +1216,7 @@ func migrateDeprecatedFields(cd *system.CombinedData, createDetails bool) {
 				CpuModel:    cd.Info.CpuModel,
 				Podman:      cd.Info.Podman,
 				Os:          cd.Info.Os,
-				MemoryTotal: uint64(cd.Stats.Mem * 1024 * 1024 * 1024),
+				MemoryTotal: cd.Stats.MemBytes[0],
 			}
 		}
 		// zero the deprecated fields to prevent saving them in systems.info DB json payload

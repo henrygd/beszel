@@ -1,10 +1,12 @@
 import { t } from "@lingui/core/macro"
-import { ContainerIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, ServerCrashIcon, ServerIcon } from "lucide-react"
+import { ContainerIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
+import { computed } from "nanostores"
 import type { RecordSubscription } from "pocketbase"
 import { EthernetIcon, GpuIcon } from "@/components/ui/icons"
 import { $alerts } from "@/lib/stores"
 import type { AlertInfo, AlertRecord } from "@/types"
 import { pb } from "./api"
+import { updateFavicon } from "./utils"
 import { ThermometerIcon, BatteryMediumIcon, HourglassIcon } from "@/components/ui/icons"
 
 /** Alert info for each alert type */
@@ -71,6 +73,16 @@ export const alertInfo: Record<string, AlertInfo> = {
     step: 0.1,
     start: 5,
   },
+  NetworkMonitorCert: {
+    name: () => t`Certificate Expiration`,
+    unit: " days",
+    icon: ShieldCheckIcon,
+    desc: () => t`Triggers when an HTTPS certificate nears expiration`,
+    noDuration: true,
+    min: 1,
+    max: 365,
+    start: 14,
+  },
   GPU: {
     name: () => t`GPU Usage`,
     unit: "%",
@@ -87,7 +99,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     name: () => t`Load Average 1m`,
     unit: "",
     icon: HourglassIcon,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     min: 0.1,
     start: 10,
     step: 0.1,
@@ -97,7 +109,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     name: () => t`Load Average 5m`,
     unit: "",
     icon: HourglassIcon,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     min: 0.1,
     start: 10,
     step: 0.1,
@@ -108,7 +120,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     unit: "",
     icon: HourglassIcon,
     min: 0.1,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     start: 10,
     step: 0.1,
     desc: () => t`Triggers when 15 minute load average exceeds a threshold`,
@@ -144,6 +156,19 @@ export const alertInfo: Record<string, AlertInfo> = {
   },
 } as const
 
+/** Triggered alerts of a known type, shared by the active alerts banner and the favicon */
+export const $activeAlerts = computed($alerts, (alerts) => {
+  const activeAlerts: AlertRecord[] = []
+  for (const systemAlerts of Object.values(alerts)) {
+    for (const alert of systemAlerts.values()) {
+      if (alert.triggered && alert.name in alertInfo) {
+        activeAlerts.push(alert)
+      }
+    }
+  }
+  return activeAlerts
+})
+
 /** Helper to manage user alerts */
 export const alertManager = (() => {
   const collection = pb.collection<AlertRecord>("alerts")
@@ -151,6 +176,9 @@ export const alertManager = (() => {
 
   /** Fields to fetch from alerts collection */
   const fields = "id,name,system,value,min,triggered"
+
+  // show the number of active alerts on the favicon
+  $activeAlerts.listen((activeAlerts) => updateFavicon(activeAlerts.length))
 
   /** Fetch alerts from collection */
   async function fetchAlerts(): Promise<AlertRecord[]> {

@@ -22,6 +22,7 @@ type fsRegistrationContext struct {
 	filesystem     string // device part of optional FILESYSTEM env var
 	filesystemName string // optional custom name from FILESYSTEM=device__name
 	isWindows      bool
+	isDarwin       bool
 	efPath         string // path to extra filesystems (default "/extra-filesystems")
 	diskIoCounters map[string]disk.IOCountersStat
 }
@@ -97,20 +98,70 @@ func isDockerSpecialMountpoint(mountpoint string) bool {
 	return false
 }
 
+// evalSymlinks resolves device symlinks; it is a seam so tests can fake the
+// /dev topology (e.g. /dev/vg/lv -> /dev/dm-N created by udev for LVM).
+var evalSymlinks = filepath.EvalSymlinks
+
+// apfsPhysicalDisk returns the physical disk backing an APFS volume
+// (e.g. disk13s1 -> disk12), or "" when it can't be resolved. It is
+// implemented with diskutil on darwin. Also acts as a seam so tests can fake the
+// APFS volume -> physical disk topology on any platform.
+var apfsPhysicalDisk = diskutilPhysicalDisk
+
+// apfsIoDevice returns the physical disk I/O key for an APFS volume on
+// darwin, if it has I/O counters.
+func (ctx fsRegistrationContext) apfsIoDevice(device string) (string, bool) {
+	if !ctx.isDarwin || !filepath.IsAbs(device) {
+		return "", false
+	}
+	physical := apfsPhysicalDisk(device)
+	if physical == "" {
+		return "", false
+	}
+	_, ok := ctx.diskIoCounters[physical]
+	return physical, ok
+}
+
 // registerFilesystemStats resolves the tracked key and stats payload for a
 // filesystem before it is inserted into fsStats.
 func registerFilesystemStats(existing map[string]*system.FsStats, device, mountpoint string, root bool, customName string, ctx fsRegistrationContext) (string, *system.FsStats, bool) {
 	key := device
+	resolvedKey := ""
 	if !ctx.isWindows {
 		key = filepath.Base(device)
+		// Device-mapper mounts appear as symlinked paths like /dev/vg/lv whose
+		// base name matches neither the diskstats name (dm-N) nor the dm label
+		// (vg-lv); the resolved target's base is one of those existing names.
+		// Bare names (folder devices, ZFS datasets) are skipped because they
+		// would resolve relative to the agent's working directory.
+		if filepath.IsAbs(device) {
+			if resolved, err := evalSymlinks(device); err == nil {
+				if base := filepath.Base(resolved); base != key {
+					resolvedKey = base
+				}
+			}
+		}
+		// APFS volumes sit on a synthesized container disk (disk13s1 in
+		// container disk13) that IOKit reports no counters for, and whose
+		// number is unrelated to the physical disk (disk12). Resolve the
+		// physical store up front so the prefix fallback below can't pick an
+		// unrelated disk (disk1 is a prefix of disk13s1).
+		if _, ioMatch := ctx.diskIoCounters[key]; !ioMatch {
+			if physical, ok := ctx.apfsIoDevice(device); ok {
+				key = physical
+			}
+		}
 	}
 
 	if root {
 		// Try to map root device to a diskIoCounters entry. First checks for an
 		// exact key match, then uses findIoDevice for normalized / prefix-based
-		// matching (e.g. nda0p2 -> nda0), and finally falls back to FILESYSTEM.
+		// matching (e.g. nda0p2 -> nda0) and the symlink-resolved device name,
+		// and finally falls back to FILESYSTEM.
 		if _, ioMatch := ctx.diskIoCounters[key]; !ioMatch {
 			if matchedKey, match := findIoDevice(key, ctx.diskIoCounters); match {
+				key = matchedKey
+			} else if matchedKey, match := findIoDevice(resolvedKey, ctx.diskIoCounters); match {
 				key = matchedKey
 			} else if ctx.filesystem != "" {
 				if matchedKey, match := findIoDevice(ctx.filesystem, ctx.diskIoCounters); match {
@@ -136,6 +187,8 @@ func registerFilesystemStats(existing map[string]*system.FsStats, device, mountp
 			}
 			if _, ioMatch = ctx.diskIoCounters[key]; !ioMatch {
 				if matchedKey, match := findIoDevice(key, ctx.diskIoCounters); match {
+					key = matchedKey
+				} else if matchedKey, match := findIoDevice(resolvedKey, ctx.diskIoCounters); match {
 					key = matchedKey
 				}
 			}
@@ -208,7 +261,15 @@ func (d *diskDiscovery) addPartitionRootFs(device, mountpoint string) bool {
 	// device is passed through as-is: findIoDevice normalizes it, and
 	// filepath.Base would turn a Windows volume name such as "C:" into "\"
 	// on the way in (#2417).
-	fs, match := findIoDevice(device, d.ctx.diskIoCounters)
+	// An APFS root (e.g. disk3s1s1 on Apple Silicon) never prefix-matches its
+	// physical disk (disk0), so resolve it before the generic lookup.
+	fs, match := "", false
+	if _, exact := d.ctx.diskIoCounters[normalizeDeviceName(device)]; !exact {
+		fs, match = d.ctx.apfsIoDevice(device)
+	}
+	if !match {
+		fs, match = findIoDevice(device, d.ctx.diskIoCounters)
+	}
 	if !match {
 		return false
 	}
@@ -340,6 +401,7 @@ func (a *Agent) initializeDiskInfo() {
 		filesystem:     filesystem,
 		filesystemName: filesystemName,
 		isWindows:      isWindows,
+		isDarwin:       runtime.GOOS == "darwin",
 		diskIoCounters: diskIoCounters,
 		efPath:         "/extra-filesystems",
 	}
@@ -734,7 +796,7 @@ func (a *Agent) updateDiskIo(cacheTimeMs uint16, systemStats *system.Stats) {
 
 			// Weighted I/O: queue-depth weighted I/O time, normalized to interval (can exceed 100%).
 			// Linux kernel field 11: incremented by iops_in_progress × ms_since_last_update.
-			// Used to display queue depth. Multipled by 100 to increase accuracy of digit truncation (divided by 100 in UI).
+			// Used to display queue depth. Multiplied by 100 to increase accuracy of digit truncation (divided by 100 in UI).
 			diskWeightedIO := utils.TwoDecimals(float64(ioTimeDelta(d.WeightedIO, prev.weightedIO)) / float64(msElapsed) * 100)
 
 			// r_await / w_await: average time per read/write operation in milliseconds.
@@ -751,8 +813,6 @@ func (a *Agent) updateDiskIo(cacheTimeMs uint16, systemStats *system.Stats) {
 			a.setDiskBaseline(name, prevDiskFromCounter(d, now))
 			stats.TotalRead = d.ReadBytes
 			stats.TotalWrite = d.WriteBytes
-			stats.DiskReadPs = readMbPerSecond
-			stats.DiskWritePs = writeMbPerSecond
 			stats.DiskReadBytes = diskIORead
 			stats.DiskWriteBytes = diskIOWrite
 			stats.DiskIoStats[0] = diskReadTime
@@ -763,8 +823,6 @@ func (a *Agent) updateDiskIo(cacheTimeMs uint16, systemStats *system.Stats) {
 			stats.DiskIoStats[5] = diskWeightedIO
 
 			if stats.Root {
-				systemStats.DiskReadPs = stats.DiskReadPs
-				systemStats.DiskWritePs = stats.DiskWritePs
 				systemStats.DiskIO[0] = diskIORead
 				systemStats.DiskIO[1] = diskIOWrite
 				systemStats.DiskIOTotal[0] = d.ReadBytes

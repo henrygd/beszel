@@ -8,7 +8,7 @@ msgstr ""
 "Language: el\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-09-24 17:29\n"
+"PO-Revision-Date: 2026-10-22 17:14\n"
 "Last-Translator: \n"
 "Language-Team: Greek\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
@@ -26,15 +26,28 @@ msgstr "Διαθέσιμη έκδοση {0}"
 
 #. placeholder {0}: table.getFilteredSelectedRowModel().rows.length
 #. placeholder {1}: table.getFilteredRowModel().rows.length
-#: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/ui/data-table-pagination.tsx
 msgid "{0} of {1} row(s) selected."
 msgstr "{0} από {1} σειρά(ες) επιλέχθηκαν."
 
-#. placeholder {0}: selectedSystemIds.size
+#. placeholder {0}: table.getFilteredRowModel().rows.length
+#: src/components/ui/data-table-pagination.tsx
+msgid "{0} row(s)"
+msgstr "{0} γραμμή(ές)"
+
+#. placeholder {0}: selectedIds.size
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "{0} selected"
 msgstr "{0} επιλεγμένα"
+
+#: src/components/active-alerts.tsx
+msgid "{alertCount, plural, one {# active alert} other {# active alerts}}"
+msgstr "{alertCount, plural, one {# ενεργή ειδοποίηση} other {# ενεργές ειδοποιήσεις}}"
+
+#: src/components/active-alerts.tsx
+msgid "{alertCount, plural, one {# alert is currently triggered} other {# alerts are currently triggered}}"
+msgstr "{alertCount, plural, one {# ειδοποίηση έχει ενεργοποιηθεί αυτή τη στιγμή} other {# ειδοποιήσεις έχουν ενεργοποιηθεί αυτή τη στιγμή}}"
 
 #: src/components/routes/system/info-bar.tsx
 msgid "{cores, plural, one {# core} other {# cores}}"
@@ -54,7 +67,7 @@ msgstr "{count, plural, one {{countString} λεπτό} other {{countString} λε
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "{daysLeft, plural, one {# day} other {# days}}"
-msgstr ""
+msgstr "{daysLeft, plural, one {# ημέρα} other {# ημέρες}}"
 
 #: src/components/routes/system/charts/disk-charts.tsx
 msgid "{diskName} I/O"
@@ -62,15 +75,27 @@ msgstr "I/O {diskName}"
 
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "{numFailed, plural, one {# failed service} other {# failed services}}"
-msgstr ""
+msgstr "{numFailed, plural, one {# αποτυχημένη υπηρεσία} other {# αποτυχημένες υπηρεσίες}}"
+
+#: src/components/active-alerts.tsx
+msgid "{systemCount, plural, one {Across # system} other {Across # systems}}"
+msgstr "{systemCount, plural, one {Σε # σύστημα} other {Σε # συστήματα}}"
 
 #: src/components/routes/system/info-bar.tsx
 msgid "{threads, plural, one {# thread} other {# threads}}"
-msgstr "{threads, plural, one {# thread} other {# threads}}"
+msgstr "{threads, plural, one {# νήμα} other {# νήματα}}"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "{total, plural, one {# update} other {# updates}}"
+msgstr "{total, plural, one {# ενημέρωση} other {# ενημερώσεις}}"
 
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "{totalCount, plural, one {# service} other {# services}}"
-msgstr ""
+msgstr "{totalCount, plural, one {# υπηρεσία} other {# υπηρεσίες}}"
+
+#: src/components/alerts-history-columns.tsx
+msgid "{value, plural, one {# day} other {# days}}"
+msgstr "{value, plural, one {# ημέρα} other {# ημέρες}}"
 
 #: src/lib/utils.ts
 msgid "1 hour"
@@ -137,7 +162,7 @@ msgstr "Ενεργή κατάσταση"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Add"
-msgstr ""
+msgstr "Προσθήκη"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
@@ -193,6 +218,7 @@ msgstr "Ιστορικό ειδοποιήσεων"
 
 #: src/components/alerts/alert-button.tsx
 #: src/components/alerts/alerts-sheet.tsx
+#: src/components/system-actions-button.tsx
 msgid "Alerts"
 msgstr "Ειδοποιήσεις"
 
@@ -213,7 +239,7 @@ msgstr "Όλα τα κοντέινερ"
 msgid "All Systems"
 msgstr "Όλα τα συστήματα"
 
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Are you sure you want to delete {name}?"
 msgstr "Είστε βέβαιοι ότι θέλετε να διαγράψετε το {name};"
 
@@ -231,6 +257,11 @@ msgctxt "Disk space available"
 msgid "Available"
 msgstr "Διαθέσιμο"
 
+#. Package version available to install
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Available"
+msgstr "Διαθέσιμο"
+
 #: src/components/routes/system/chart-card.tsx
 msgid "Average"
 msgstr "Μέσος όρος"
@@ -239,15 +270,13 @@ msgstr "Μέσος όρος"
 msgid "Average CPU utilization of containers"
 msgstr "Μέση χρήση CPU των κοντέινερ"
 
-#. placeholder {0}: alertData.unit
 #: src/components/alerts/alerts-sheet.tsx
-msgid "Average drops below <0>{value}{0}</0>"
-msgstr "Ο μέσος όρος πέφτει κάτω από <0>{value}{0}</0>"
+msgid "Average drops below <0>{value}{unitLabel}</0>"
+msgstr "Ο μέσος όρος πέφτει κάτω από <0>{value}{unitLabel}</0>"
 
-#. placeholder {0}: alertData.unit
 #: src/components/alerts/alerts-sheet.tsx
-msgid "Average exceeds <0>{value}{0}</0>"
-msgstr "Ο μέσος όρος υπερβαίνει <0>{value}{0}</0>"
+msgid "Average exceeds <0>{value}{unitLabel}</0>"
+msgstr "Ο μέσος όρος υπερβαίνει τα <0>{value}{unitLabel}</0>"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgid "Average number of I/O operations waiting to be serviced"
@@ -261,6 +290,10 @@ msgstr "Μέση κατανάλωση ισχύος των GPU"
 msgctxt "Disk I/O average operation time (iostat await)"
 msgid "Average queue to completion time per operation"
 msgstr "Μέσος χρόνος από την ουρά έως την ολοκλήρωση ανά λειτουργία"
+
+#: src/components/routes/system/charts/monitors-charts.tsx
+msgid "Average response time"
+msgstr "Μέσος χρόνος απόκρισης"
 
 #: src/components/routes/system/charts/cpu-charts.tsx
 msgid "Average system-wide CPU utilization"
@@ -354,10 +387,6 @@ msgstr "Μαζική προσθήκη"
 msgid "Bulk Add {foo}"
 msgstr "Μαζική προσθήκη {foo}"
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
-msgid "Bulk copy"
-msgstr "Μαζική αντιγραφή"
-
 #: src/components/routes/settings/general.tsx
 #: src/components/routes/settings/general.tsx
 msgid "Bytes (KB/s, MB/s, GB/s)"
@@ -382,7 +411,7 @@ msgstr "Δυνατότητα διακοπής"
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 #: src/components/routes/settings/quiet-hours.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Cancel"
 msgstr "Ακύρωση"
 
@@ -406,15 +435,24 @@ msgstr "Κελσίου (°C)"
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Certificate"
-msgstr ""
+msgstr "Πιστοποιητικό"
+
+#: src/lib/alerts.ts
+msgid "Certificate Expiration"
+msgstr "Λήξη πιστοποιητικού"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Certificate expired {expires}"
-msgstr ""
+msgstr "Το πιστοποιητικό έληξε {expires}"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Certificate expires {expires}"
-msgstr ""
+msgstr "Το πιστοποιητικό λήγει {expires}"
+
+#. Version change
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Change"
+msgstr "Αλλαγή"
 
 #: src/components/routes/settings/general.tsx
 msgid "Change display units for metrics."
@@ -457,12 +495,18 @@ msgstr "Ελέγξτε την υπηρεσία παρακολούθησής σα
 msgid "Check your notification service"
 msgstr "Ελέγξτε την υπηρεσία ειδοποιήσεών σας"
 
+#. placeholder {0}: formatShortDate(new Date(data.checkedAt * 1000).toISOString())
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Checked {0}"
+msgstr "Έλεγχος {0}"
+
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "Checksum errors"
 msgstr "Σφάλματα αθροίσματος ελέγχου"
 
 #: src/components/containers-table/containers-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/routes/system/package-updates-table.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -503,6 +547,14 @@ msgstr "Κάντε κλικ για αντιγραφή"
 msgid "Command line instructions"
 msgstr "Οδηγίες γραμμής εντολών"
 
+#: src/components/network-monitors-table/network-monitors-table.tsx
+msgid "Compare with other systems"
+msgstr "Σύγκριση με άλλα συστήματα"
+
+#: src/components/network-monitors-table/network-monitors-table.tsx
+msgid "Compare with other targets"
+msgstr "Σύγκριση με άλλους στόχους"
+
 #: src/components/routes/settings/notifications.tsx
 msgid "Configure how you receive alert notifications."
 msgstr "Ρυθμίστε τον τρόπο λήψης ειδοποιήσεων συναγερμού."
@@ -538,13 +590,17 @@ msgstr "Κοντέινερ"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Continue"
 msgstr "Συνέχεια"
 
 #: src/lib/utils.ts
 msgid "Copied to clipboard"
 msgstr "Αντιγράφηκε στο πρόχειρο"
+
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+msgid "Copy bulk config"
+msgstr "Αντιγραφή μαζικής διαμόρφωσης"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -568,7 +624,7 @@ msgctxt "Copy alerts from another system"
 msgid "Copy from"
 msgstr "Αντιγραφή από"
 
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Copy host"
 msgstr "Αντιγραφή κεντρικού υπολογιστή"
 
@@ -577,7 +633,7 @@ msgstr "Αντιγραφή κεντρικού υπολογιστή"
 msgid "Copy Linux command"
 msgstr "Αντιγραφή εντολής Linux"
 
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Copy name"
 msgstr "Αντιγραφή ονόματος"
 
@@ -597,9 +653,10 @@ msgstr "Αντιγράψτε την παρακάτω εντολή εγκατάσ
 msgid "Copy the<0>docker-compose.yml</0> content for the agent below, or register agents automatically with a <1>universal token</1>."
 msgstr "Αντιγράψτε το περιεχόμενο του <0>docker-compose.yml</0> για τον παρακάτω πράκτορα ή καταχωρίστε πράκτορες αυτόματα με ένα <1>καθολικό διακριτικό</1>."
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
-msgid "Copy to system"
-msgstr "Αντιγραφή στο σύστημα"
+#: src/components/token-value.tsx
+#: src/components/token-value.tsx
+msgid "Copy token"
+msgstr "Αντιγραφή διακριτικού"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Copy YAML"
@@ -688,6 +745,11 @@ msgstr "Συνολική αποστολή"
 msgid "Cumulative Write"
 msgstr "Συνολική εγγραφή"
 
+#. Current package version
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Current"
+msgstr "Τρέχον"
+
 #. Context: Battery state
 #. Context: Battery state
 #: src/components/routes/system/charts/sensor-charts.tsx
@@ -718,7 +780,7 @@ msgstr "Προεπιλεγμένη χρονική περίοδος"
 #: src/components/routes/settings/alerts-history-data-table.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/system/smart-table.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Delete"
 msgstr "Διαγραφή"
 
@@ -761,10 +823,19 @@ msgstr "Χρήση δίσκου"
 msgid "Disk usage of {extraFsName}"
 msgstr "Χρήση δίσκου του {extraFsName}"
 
+#: src/components/alert-banner-sheet.tsx
+#: src/components/alert-banner-sheet.tsx
+msgid "Dismiss"
+msgstr "Απόρριψη"
+
 #: src/components/routes/system/info-bar.tsx
 msgctxt "Layout display options"
 msgid "Display"
 msgstr "Εμφάνιση"
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "DNS Server"
+msgstr "Διακομιστής DNS"
 
 #: src/components/routes/system/charts/cpu-charts.tsx
 msgid "Docker CPU Usage"
@@ -805,7 +876,7 @@ msgstr "Διάρκεια"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Edit"
 msgstr "Επεξεργασία"
 
@@ -846,6 +917,10 @@ msgstr "URL τελικού σημείου"
 msgid "Endpoint URL to ping (required)"
 msgstr "URL τελικού σημείου για ping (απαιτείται)"
 
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Enter a domain name to look up. Put the resolver's IP in DNS Server."
+msgstr "Εισάγετε ένα όνομα τομέα για αναζήτηση. Βάλτε την IP του resolver στο πεδίο Διακομιστής DNS."
+
 #: src/components/login/login.tsx
 msgid "Enter email address to reset password"
 msgstr "Εισαγάγετε διεύθυνση email για επαναφορά κωδικού πρόσβασης"
@@ -864,7 +939,6 @@ msgstr "Προσωρινό"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
-#: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
@@ -903,13 +977,18 @@ msgstr "Τα υπάρχοντα συστήματα που δεν ορίζοντ�
 msgid "Exited active"
 msgstr "Ενεργό μετά την έξοδο"
 
+#: src/components/alerts-history-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Expired"
-msgstr ""
+msgstr "Έληξε"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Expires after one hour or on hub restart."
 msgstr "Λήγει μετά από μία ώρα ή με επανεκκίνηση του κόμβου."
+
+#: src/components/alerts/alerts-sheet.tsx
+msgid "Expires within <0>{value, plural, one {# day} other {# days}}</0>"
+msgstr "Λήγει εντός <0>{value, plural, one {# ημέρα} other {# ημέρες}}</0>"
 
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Export"
@@ -940,9 +1019,17 @@ msgid "Failed to authenticate"
 msgstr "Η ταυτοποίηση απέτυχε"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Failed to delete monitors."
 msgstr "Η διαγραφή των monitors απέτυχε."
+
+#: src/components/systemd-table/systemd-table.tsx
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Failed to load logs."
+msgstr "Αποτυχία φόρτωσης των αρχείων καταγραφής."
+
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Failed to load package updates"
+msgstr "Αποτυχία φόρτωσης των ενημερώσεων πακέτων"
 
 #: src/components/routes/settings/layout.tsx
 #: src/components/routes/settings/notifications.tsx
@@ -979,6 +1066,7 @@ msgstr "Ανεμιστήρες"
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 #: src/components/routes/system/chart-card.tsx
+#: src/components/routes/system/package-updates-table.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1020,6 +1108,11 @@ msgstr "Εντολή FreeBSD"
 #: src/lib/i18n.ts
 msgid "Full"
 msgstr "Πλήρες"
+
+#: src/components/containers-table/containers-table.tsx
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Fullscreen"
+msgstr "Πλήρης οθόνη"
 
 #. Context: General settings
 #: src/components/routes/settings/general.tsx
@@ -1069,6 +1162,15 @@ msgstr "Παρακολούθηση heartbeat"
 msgid "Heartbeat sent successfully"
 msgstr "Το heartbeat στάλθηκε με επιτυχία"
 
+#: src/components/logs-display.tsx
+msgid "Hide timestamps"
+msgstr "Απόκρυψη χρονοσφραγίδων"
+
+#: src/components/token-value.tsx
+#: src/components/token-value.tsx
+msgid "Hide token"
+msgstr "Απόκρυψη διακριτικού"
+
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgctxt "Button to copy install command"
@@ -1110,6 +1212,10 @@ msgstr "Αδράνεια"
 #: src/components/login/forgot-pass-form.tsx
 msgid "If you've lost the password to your admin account, you may reset it using the following command."
 msgstr "Αν έχετε χάσει τον κωδικό πρόσβασης του λογαριασμού διαχειριστή σας, μπορείτε να τον επαναφέρετε χρησιμοποιώντας την ακόλουθη εντολή."
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Ignore TLS certificate errors"
+msgstr "Παράβλεψη σφαλμάτων πιστοποιητικού TLS"
 
 #: src/components/containers-table/containers-table-columns.tsx
 msgctxt "Docker image"
@@ -1187,6 +1293,7 @@ msgid "Load state"
 msgstr "Κατάσταση φόρτωσης"
 
 #: src/components/systemd-table/systemd-table.tsx
+#: src/components/systemd-table/systemd-table.tsx
 msgid "Loading..."
 msgstr "Φόρτωση..."
 
@@ -1195,6 +1302,7 @@ msgstr "Φόρτωση..."
 msgid "Log Out"
 msgstr "Αποσύνδεση"
 
+#: src/components/login/login.tsx
 #: src/components/login/login.tsx
 msgid "Login"
 msgstr "Σύνδεση"
@@ -1207,6 +1315,7 @@ msgstr "Η προσπάθεια σύνδεσης απέτυχε"
 #: src/components/command-palette.tsx
 #: src/components/containers-table/containers-table.tsx
 #: src/components/navbar.tsx
+#: src/components/systemd-table/systemd-table.tsx
 msgid "Logs"
 msgstr "Αρχεία καταγραφής"
 
@@ -1227,6 +1336,11 @@ msgstr "Απώλεια 1ώρου"
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Main PID"
 msgstr "Κύριο PID"
+
+#. Package version
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Major"
+msgstr "Σημαντική"
 
 #: src/components/routes/settings/layout.tsx
 msgid "Manage display and notification preferences."
@@ -1277,6 +1391,11 @@ msgstr "Χρήση μνήμης των κοντέινερ"
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Min 1h"
 msgstr "Ελάχιστο 1ώρου"
+
+#. Package version
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Minor"
+msgstr "Δευτερεύουσα"
 
 #. Device model
 #: src/components/routes/system/smart-table.tsx
@@ -1359,6 +1478,10 @@ msgstr "Όχι"
 msgid "No detail data for this pool."
 msgstr "Δεν υπάρχουν λεπτομερή δεδομένα για αυτό το pool."
 
+#: src/components/systemd-table/systemd-table.tsx
+msgid "No logs found."
+msgstr "Δεν βρέθηκαν αρχεία καταγραφής."
+
 #: src/components/command-palette.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "No results found."
@@ -1369,6 +1492,7 @@ msgstr "Δεν βρέθηκαν αποτελέσματα."
 #: src/components/containers-table/containers-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/routes/system/package-updates-table.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "No results."
@@ -1383,6 +1507,10 @@ msgstr "Δεν υπάρχουν διαθέσιμα χαρακτηριστικά 
 #: src/components/systems-table/systems-table.tsx
 msgid "No systems found."
 msgstr "Δεν βρέθηκαν συστήματα."
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "No targets found."
+msgstr "Δεν βρέθηκαν στόχοι."
 
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "None"
@@ -1405,6 +1533,11 @@ msgstr "Υποστήριξη OAuth 2 / OIDC"
 #: src/components/routes/settings/config-yaml.tsx
 msgid "On each restart, systems in the database will be updated to match the systems defined in the file."
 msgstr "Σε κάθε επανεκκίνηση, τα συστήματα στη βάση δεδομένων θα ενημερώνονται ώστε να αντιστοιχούν στα συστήματα που ορίζονται στο αρχείο."
+
+#. placeholder {0}: alert.value
+#: src/components/active-alerts.tsx
+msgid "One or more certificates expire within {0, plural, one {# day} other {# days}}"
+msgstr "Ένα ή περισσότερα πιστοποιητικά λήγουν εντός {0, plural, one {# ημέρα} other {# ημέρες}}"
 
 #: src/lib/alerts.ts
 msgid "One or more containers are unhealthy"
@@ -1434,21 +1567,36 @@ msgstr "Κωδικός μίας χρήσης"
 #: src/components/routes/settings/tokens-fingerprints.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Open menu"
 msgstr "Άνοιγμα μενού"
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Optional. Defaults to the agent's system resolver."
+msgstr "Προαιρετικό. Από προεπιλογή χρησιμοποιείται ο resolver συστήματος του πράκτορα."
 
 #: src/components/login/auth-form.tsx
 msgid "Or continue with"
 msgstr "Ή συνεχίστε με"
 
+#. Package version
 #: src/components/routes/system/cpu-sheet.tsx
+#: src/components/routes/system/package-updates-table.tsx
 msgid "Other"
 msgstr "Άλλο"
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "Overwrite existing alerts"
 msgstr "Αντικατάσταση υπαρχουσών ειδοποιήσεων"
+
+#. Software package
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Package"
+msgstr "Πακέτο"
+
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Package Updates"
+msgstr "Ενημερώσεις πακέτων"
 
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Packet loss (%)"
@@ -1461,9 +1609,9 @@ msgstr "Απώλεια πακέτων (%)"
 msgid "Page"
 msgstr "Σελίδα"
 
-#. placeholder {0}: table.getState().pagination.pageIndex + 1
-#. placeholder {1}: table.getPageCount()
-#: src/components/routes/settings/alerts-history-data-table.tsx
+#. placeholder {0}: pageIndex + 1
+#. placeholder {1}: Math.max(1, pageCount)
+#: src/components/ui/data-table-pagination.tsx
 msgid "Page {0} of {1}"
 msgstr "Σελίδα {0} από {1}"
 
@@ -1481,6 +1629,10 @@ msgid "Password must be at least 8 characters."
 msgstr "Ο κωδικός πρόσβασης πρέπει να έχει τουλάχιστον 8 χαρακτήρες."
 
 #: src/components/login/auth-form.tsx
+msgid "Password must be at most 71 characters."
+msgstr "Ο κωδικός πρόσβασης πρέπει να έχει το πολύ 71 χαρακτήρες."
+
+#: src/components/login/auth-form.tsx
 msgid "Password must be less than 72 bytes."
 msgstr "Ο κωδικός πρόσβασης πρέπει να είναι μικρότερος από 72 byte."
 
@@ -1492,8 +1644,13 @@ msgstr "Το αίτημα επαναφοράς κωδικού πρόσβασης
 msgid "Past"
 msgstr "Παρελθόν"
 
+#. Package version
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Patch"
+msgstr "Διόρθωση"
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Pause"
 msgstr "Παύση"
 
@@ -1567,6 +1724,10 @@ msgstr "Ανατρέξτε στην <0>τεκμηρίωση</0> για οδηγ�
 msgid "Please sign in to your account"
 msgstr "Συνδεθείτε στον λογαριασμό σας"
 
+#: src/components/login/auth-form.tsx
+msgid "Please wait a moment and try again."
+msgstr "Περιμένετε λίγο και δοκιμάστε ξανά."
+
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "Pool Health"
 msgstr "Κατάσταση pool"
@@ -1624,6 +1785,7 @@ msgid "Queue Depth"
 msgstr "Βάθος ουράς"
 
 #: src/components/routes/settings/quiet-hours.tsx
+#: src/components/routes/settings/quiet-hours.tsx
 msgid "Quiet Hours"
 msgstr "Ώρες σίγασης"
 
@@ -1658,9 +1820,11 @@ msgid "Received"
 msgstr "Λήφθηκαν"
 
 #: src/components/containers-table/containers-table.tsx
-#: src/components/containers-table/containers-table.tsx
+#: src/components/logs-display.tsx
+#: src/components/logs-display.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
+#: src/components/systemd-table/systemd-table.tsx
 msgid "Refresh"
 msgstr "Ανανέωση"
 
@@ -1697,6 +1861,7 @@ msgstr "Επιλύθηκε"
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/system/charts/monitors-charts.tsx
+#: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Response"
 msgstr "Απόκριση"
 
@@ -1709,9 +1874,19 @@ msgid "Restarts"
 msgstr "Επανεκκινήσεις"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "Resume"
 msgstr "Συνέχιση"
+
+#: src/components/token-value.tsx
+#: src/components/token-value.tsx
+msgid "Reveal token"
+msgstr "Εμφάνιση διακριτικού"
+
+#. Package version
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Revision"
+msgstr "Αναθεώρηση"
 
 #: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/routes/system/charts/disk-charts.tsx
@@ -1724,7 +1899,7 @@ msgstr "Ρίζα"
 msgid "Rotate token"
 msgstr "Ανανέωση token"
 
-#: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/ui/data-table-pagination.tsx
 msgid "Rows per page"
 msgstr "Γραμμές ανά σελίδα"
 
@@ -1782,13 +1957,26 @@ msgid "Search for systems or settings..."
 msgstr "Αναζήτηση συστημάτων ή ρυθμίσεων..."
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
-#: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Search systems"
 msgstr "Αναζήτηση συστημάτων"
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Search targets"
+msgstr "Αναζήτηση στόχων"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Seconds between pings (default: 60)"
 msgstr "Δευτερόλεπτα μεταξύ ping (προεπιλογή: 60)"
+
+#. Security update
+#: src/components/routes/system/package-updates-table.tsx
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Security"
+msgstr "Ασφάλεια"
+
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Security: {securityCount}"
+msgstr "Ασφάλεια: {securityCount}"
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "See <0>notification settings</0> to configure how you receive alerts."
@@ -1818,6 +2006,10 @@ msgstr "Επιλογή γραμμής"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Select systems"
 msgstr "Επιλογή συστημάτων"
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Select targets"
+msgstr "Επιλογή στόχων"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Send a single heartbeat ping to verify your endpoint is working."
@@ -1862,7 +2054,6 @@ msgstr "Ορίστε τις ακόλουθες μεταβλητές περιβά
 #: src/components/navbar.tsx
 #: src/components/routes/settings/layout.tsx
 #: src/components/routes/settings/layout.tsx
-#: src/components/routes/system/info-bar.tsx
 msgid "Settings"
 msgstr "Ρυθμίσεις"
 
@@ -1870,9 +2061,18 @@ msgstr "Ρυθμίσεις"
 msgid "Settings saved"
 msgstr "Οι ρυθμίσεις αποθηκεύτηκαν"
 
+#: src/components/logs-display.tsx
+#: src/components/logs-display.tsx
+msgid "Show timestamps"
+msgstr "Εμφάνιση χρονοσφραγίδων"
+
 #: src/components/login/auth-form.tsx
 msgid "Sign in"
 msgstr "Σύνδεση"
+
+#: src/components/routes/system/charts/wifi-chart.tsx
+msgid "Signal strength of connected Wi-Fi interfaces"
+msgstr "Ισχύς σήματος των συνδεδεμένων διεπαφών Wi-Fi"
 
 #: src/components/command-palette.tsx
 msgid "SMTP settings"
@@ -1976,7 +2176,7 @@ msgstr "Στόχος"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
-msgid "target[,protocol[,port[,interval]]]"
+msgid "target[,protocol[,port[,interval[,server]]]]"
 msgstr ""
 
 #: src/components/systemd-table/systemd-table.tsx
@@ -2022,7 +2222,7 @@ msgstr "Η συνολική κατάσταση είναι <0>ok</0> όταν ό�
 msgid "Then log into the backend and reset your user account password in the users table."
 msgstr "Στη συνέχεια, συνδεθείτε στο backend και επαναφέρετε τον κωδικό πρόσβασης του λογαριασμού χρήστη στον πίνακα χρηστών."
 
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/system-actions-button.tsx
 msgid "This action cannot be undone. This will permanently delete all current records for {name} from the database."
 msgstr "Αυτή η ενέργεια δεν μπορεί να αναιρεθεί. Θα διαγράψει οριστικά όλες τις τρέχουσες εγγραφές για το {name} από τη βάση δεδομένων."
 
@@ -2052,6 +2252,15 @@ msgstr "Προς email"
 msgid "Token"
 msgstr "Διακριτικό"
 
+#. placeholder {0}: fingerprint.expand.system.name
+#: src/components/routes/settings/tokens-fingerprints.tsx
+msgid "Token for {0}"
+msgstr "Διακριτικό για {0}"
+
+#: src/components/token-value.tsx
+msgid "Token hidden"
+msgstr "Το διακριτικό είναι κρυφό"
+
 #: src/components/command-palette.tsx
 #: src/components/routes/settings/layout.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -2065,6 +2274,10 @@ msgstr "Τα διακριτικά επιτρέπουν στους πράκτορ
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Tokens and fingerprints are used to authenticate WebSocket connections to the hub."
 msgstr "Τα διακριτικά και τα αποτυπώματα χρησιμοποιούνται για την ταυτοποίηση συνδέσεων WebSocket προς τον κόμβο."
+
+#: src/components/login/auth-form.tsx
+msgid "Too many login attempts"
+msgstr "Πάρα πολλές προσπάθειες σύνδεσης"
 
 #: src/components/ui/chart.tsx
 #: src/components/ui/chart.tsx
@@ -2085,6 +2298,8 @@ msgid "Total time spent on read/write (can exceed 100%)"
 msgstr "Συνολικός χρόνος ανάγνωσης/εγγραφής (μπορεί να υπερβαίνει το 100%)"
 
 #. placeholder {0}: data.length
+#. placeholder {0}: rows.length
+#: src/components/routes/system/package-updates-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Total: {0}"
 msgstr "Σύνολο: {0}"
@@ -2112,6 +2327,10 @@ msgstr "Ενεργοποιείται όταν ο μέσος φόρτος 5 λε�
 #: src/lib/alerts.ts
 msgid "Triggers when a container's health check reports unhealthy"
 msgstr "Ενεργοποιείται όταν ο έλεγχος υγείας ενός κοντέινερ αναφέρει μη υγιή κατάσταση"
+
+#: src/lib/alerts.ts
+msgid "Triggers when an HTTPS certificate nears expiration"
+msgstr "Ενεργοποιείται όταν ένα πιστοποιητικό HTTPS πλησιάζει στη λήξη του"
 
 #: src/lib/alerts.ts
 msgid "Triggers when any sensor exceeds a threshold"
@@ -2183,11 +2402,13 @@ msgstr "Προτιμήσεις μονάδων μέτρησης"
 
 #: src/components/command-palette.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
+#: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Universal token"
 msgstr "Καθολικό διακριτικό"
 
 #. Context: Battery state
 #: src/components/routes/system/storage-pools-table.tsx
+#: src/components/systems-table/systems-table-columns.tsx
 #: src/lib/i18n.ts
 msgid "Unknown"
 msgstr "Άγνωστο"
@@ -2207,6 +2428,11 @@ msgstr "Σε λειτουργία"
 msgid "Up ({upSystemsLength})"
 msgstr "Σε λειτουργία ({upSystemsLength})"
 
+#: src/components/routes/system/package-updates-table.tsx
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "Up to date"
+msgstr "Ενημερωμένο"
+
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Update"
 msgstr "Ενημέρωση"
@@ -2223,6 +2449,11 @@ msgstr "Ενημερώθηκε"
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Updated every 10 minutes."
 msgstr "Ενημερώνεται κάθε 10 λεπτά."
+
+#: src/components/routes/system.tsx
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "Updates"
+msgstr "Ενημερώσεις"
 
 #: src/components/routes/system/network-sheet.tsx
 msgid "Upload"
@@ -2247,6 +2478,10 @@ msgstr "Χρήση"
 msgid "Usage of storage pool {displayName}"
 msgstr "Χρήση του pool αποθήκευσης {displayName}"
 
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Use for self-signed certificates."
+msgstr "Χρησιμοποιήστε το για αυτο-υπογεγραμμένα πιστοποιητικά."
+
 #: src/components/routes/system/charts/memory-charts.tsx
 #: src/components/routes/system/charts/memory-charts.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -2270,9 +2505,18 @@ msgid "Value"
 msgstr "Τιμή"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/routes/system/info-bar.tsx
 #: src/components/systems-table/systems-table.tsx
 msgid "View"
 msgstr "Προβολή"
+
+#: src/components/active-alerts.tsx
+msgid "View alerts"
+msgstr "Προβολή ειδοποιήσεων"
+
+#: src/components/alert-banner-sheet.tsx
+msgid "View details"
+msgstr "Προβολή λεπτομερειών"
 
 #: src/components/routes/system/cpu-sheet.tsx
 #: src/components/routes/system/disk-io-sheet.tsx
@@ -2289,6 +2533,7 @@ msgstr "Προβάλετε τις 200 πιο πρόσφατες ειδοποιή
 msgid "Visible Fields"
 msgstr "Ορατά πεδία"
 
+#: src/components/charts/chart-no-values.tsx
 #: src/components/routes/system/chart-card.tsx
 msgid "Waiting for enough records to display"
 msgstr "Αναμονή για αρκετές εγγραφές ώστε να εμφανιστούν"
@@ -2320,6 +2565,10 @@ msgstr "Όταν είναι ενεργοποιημένο, αυτό το διακ
 #: src/components/routes/settings/heartbeat.tsx
 msgid "When using POST, each heartbeat includes a JSON payload with system status summary, list of down systems, and triggered alerts."
 msgstr "Όταν χρησιμοποιείται το POST, κάθε heartbeat περιλαμβάνει JSON payload με σύνοψη κατάστασης συστημάτων, λίστα συστημάτων εκτός λειτουργίας και ενεργοποιημένες ειδοποιήσεις."
+
+#: src/components/routes/system/charts/wifi-chart.tsx
+msgid "Wi-Fi signal"
+msgstr "Σήμα Wi-Fi"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -2359,4 +2608,3 @@ msgstr "Ναι"
 #: src/components/routes/settings/layout.tsx
 msgid "Your user settings have been updated."
 msgstr "Οι ρυθμίσεις χρήστη σας ενημερώθηκαν."
-
