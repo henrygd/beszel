@@ -10,6 +10,8 @@
 
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
+- Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3063)
+
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
 - Add opt-in reporting of stopped, exited, and paused Docker containers with `DOCKER_STOPPED_CONTAINERS=true`, with a status dot for each container's state (#1886)
