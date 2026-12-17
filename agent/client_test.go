@@ -214,100 +214,123 @@ func TestWebSocketClient_GetOptions(t *testing.T) {
 	}
 }
 
-func TestHubRedirectError(t *testing.T) {
+func TestExplainRedirect(t *testing.T) {
+	const (
+		wsAddr  = "ws://hub.example.com/api/beszel/agent-connect"
+		wssAddr = "wss://hub.example.com/api/beszel/agent-connect"
+		check   = "; check HUB_URL and that your proxy allows /api/beszel/agent-connect"
+	)
 	testCases := []struct {
-		name        string
-		currentAddr string
-		statusCode  int
-		location    string
-		expectError string
+		name       string
+		addr       string
+		statusCode int
+		location   string
+		expected   string // text added to the handshake error, empty if unchanged
 	}{
 		{
-			name:        "308 http to https redirect",
-			currentAddr: "ws://hub.example.com/api/beszel/agent-connect",
-			statusCode:  http.StatusPermanentRedirect,
-			location:    "https://hub.example.com/api/beszel/agent-connect",
-			expectError: "hub redirected to https://hub.example.com/api/beszel/agent-connect; set HUB_URL to https://hub.example.com",
+			name:       "http to https",
+			addr:       wsAddr,
+			statusCode: http.StatusPermanentRedirect,
+			location:   "https://hub.example.com/api/beszel/agent-connect",
+			expected:   "hub redirected to https://hub.example.com/api/beszel/agent-connect; set HUB_URL to https://hub.example.com",
 		},
 		{
-			name:        "relative redirect",
-			currentAddr: "ws://hub.example.com/api/beszel/agent-connect",
-			statusCode:  http.StatusTemporaryRedirect,
-			location:    "/api/beszel/agent-connect",
-			expectError: "hub redirected to /api/beszel/agent-connect; set HUB_URL to http://hub.example.com",
+			name:       "http to wss",
+			addr:       wsAddr,
+			statusCode: http.StatusMovedPermanently,
+			location:   "wss://hub.example.com/api/beszel/agent-connect",
+			expected:   "hub redirected to wss://hub.example.com/api/beszel/agent-connect; set HUB_URL to wss://hub.example.com",
 		},
 		{
-			name:        "wss redirect to other host",
-			currentAddr: "wss://hub.example.com/api/beszel/agent-connect",
-			statusCode:  http.StatusMovedPermanently,
-			location:    "wss://other.example.com/api/beszel/agent-connect",
-			expectError: "hub redirected to wss://other.example.com/api/beszel/agent-connect; set HUB_URL to https://other.example.com",
+			name:       "http to https with base path",
+			addr:       "ws://hub.example.com/beszel/api/beszel/agent-connect",
+			statusCode: http.StatusFound,
+			location:   "https://hub.example.com/beszel/api/beszel/agent-connect?x=1",
+			expected:   "hub redirected to https://hub.example.com/beszel/api/beszel/agent-connect; set HUB_URL to https://hub.example.com/beszel",
 		},
 		{
-			name:        "redirect with custom path",
-			currentAddr: "ws://hub.example.com/api/beszel/agent-connect",
-			statusCode:  http.StatusFound,
-			location:    "https://hub.example.com/beszel/api/beszel/agent-connect?x=1",
-			expectError: "hub redirected to https://hub.example.com/beszel/api/beszel/agent-connect?x=1; set HUB_URL to https://hub.example.com/beszel",
+			name:       "https to http is not suggested",
+			addr:       wssAddr,
+			statusCode: http.StatusFound,
+			location:   "http://hub.example.com/api/beszel/agent-connect",
+			expected:   "hub redirected to http://hub.example.com/api/beszel/agent-connect" + check,
 		},
 		{
-			name:        "non redirect response",
-			currentAddr: "ws://hub.example.com/api/beszel/agent-connect",
-			statusCode:  http.StatusBadGateway,
+			name:       "login page is not suggested and query is not logged",
+			addr:       wsAddr,
+			statusCode: http.StatusFound,
+			location:   "https://auth.example.com/login?state=secret",
+			expected:   "hub redirected to https://auth.example.com/login" + check,
 		},
 		{
-			name:        "redirect missing location",
-			currentAddr: "ws://hub.example.com/api/beszel/agent-connect",
-			statusCode:  http.StatusPermanentRedirect,
-			expectError: "hub returned status 308 with no Location header",
+			name:       "trailing slash",
+			addr:       wssAddr,
+			statusCode: http.StatusMovedPermanently,
+			location:   "https://hub.example.com/api/beszel/agent-connect/",
+			expected:   "hub redirected to https://hub.example.com/api/beszel/agent-connect/" + check,
 		},
 		{
-			name:        "invalid location",
-			currentAddr: "ws://hub.example.com/api/beszel/agent-connect",
-			statusCode:  http.StatusPermanentRedirect,
-			location:    "http://[::1",
-			expectError: `hub redirected to "http://[::1"`,
+			name:       "relative redirect does not log userinfo",
+			addr:       "wss://user:secret@hub.example.com/api/beszel/agent-connect",
+			statusCode: http.StatusTemporaryRedirect,
+			location:   "/login",
+			expected:   "hub redirected to wss://hub.example.com/login" + check,
+		},
+		{
+			name:       "not a redirect",
+			addr:       wsAddr,
+			statusCode: http.StatusBadGateway,
+			location:   "https://hub.example.com/api/beszel/agent-connect",
+		},
+		{
+			name:       "missing location",
+			addr:       wsAddr,
+			statusCode: http.StatusPermanentRedirect,
+		},
+		{
+			name:       "invalid location",
+			addr:       wsAddr,
+			statusCode: http.StatusPermanentRedirect,
+			location:   "http://[::1",
 		},
 	}
 
+	handshakeErr := errors.New("handshake failed")
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := &http.Response{
-				StatusCode: tc.statusCode,
-				Header:     http.Header{},
-			}
+			resp := &http.Response{StatusCode: tc.statusCode, Header: http.Header{}}
 			if tc.location != "" {
 				resp.Header.Set("Location", tc.location)
 			}
 
-			err := hubRedirectError(tc.currentAddr, resp)
+			err := explainRedirect(handshakeErr, tc.addr, resp)
 
-			if tc.expectError == "" {
-				assert.NoError(t, err)
+			if tc.expected == "" {
+				assert.Equal(t, handshakeErr, err)
 				return
 			}
-			require.Error(t, err)
-			assert.Equal(t, tc.expectError, err.Error())
+			assert.ErrorIs(t, err, handshakeErr)
+			assert.EqualError(t, err, "handshake failed: "+tc.expected)
 		})
 	}
 
-	assert.NoError(t, hubRedirectError("ws://hub.example.com", nil))
+	// no response, for example when the dial fails
+	assert.Equal(t, handshakeErr, explainRedirect(handshakeErr, wsAddr, nil))
 }
 
 // TestWebSocketClient_ConnectRedirect tests that a redirect during the handshake
-// reports the hub address without sending the token to the redirect target.
+// is reported without sending the token to the redirect target.
 func TestWebSocketClient_ConnectRedirect(t *testing.T) {
 	agent := createTestAgent(t)
 
-	var targetHits int32
+	var targetHits atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&targetHits, 1)
-		w.WriteHeader(http.StatusOK)
+		targetHits.Add(1)
 	}))
 	defer target.Close()
 
 	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/api/beszel/agent-connect", http.StatusPermanentRedirect)
+		http.Redirect(w, r, target.URL+"/login", http.StatusFound)
 	}))
 	defer hub.Close()
 
@@ -318,10 +341,10 @@ func TestWebSocketClient_ConnectRedirect(t *testing.T) {
 	require.NoError(t, err)
 
 	err = client.Connect()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "hub redirected to "+target.URL+"/api/beszel/agent-connect")
-	assert.Contains(t, err.Error(), "set HUB_URL to "+target.URL)
-	assert.Equal(t, int32(0), atomic.LoadInt32(&targetHits), "redirect target must not receive the token")
+	require.ErrorContains(t, err, "302")
+	assert.ErrorContains(t, err, "hub redirected to "+target.URL+"/login; check HUB_URL")
+	assert.Nil(t, client.getConn())
+	assert.Zero(t, targetHits.Load(), "redirect target must not receive the token")
 }
 
 func TestWebSocketClient_TLSVerification(t *testing.T) {

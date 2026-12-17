@@ -280,7 +280,7 @@ func (c *agentConn) Close() error {
 
 // Connect establishes a WebSocket connection to the hub.
 // It closes any existing connection before attempting to reconnect.
-func (client *WebSocketClient) Connect() error {
+func (client *WebSocketClient) Connect() (err error) {
 	client.lastConnectAttempt = time.Now()
 
 	// make sure previous connection is closed
@@ -288,14 +288,8 @@ func (client *WebSocketClient) Connect() error {
 
 	options := client.getOptions()
 	conn, resp, err := gws.NewClient(client, options)
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
 	if err != nil {
-		if redirectErr := hubRedirectError(options.Addr, resp); redirectErr != nil {
-			return redirectErr
-		}
-		return err
+		return explainRedirect(err, options.Addr, resp)
 	}
 	client.connMu.Lock()
 	client.Conn = conn
@@ -308,60 +302,34 @@ func (client *WebSocketClient) Connect() error {
 	return nil
 }
 
-// hubRedirectError returns an error describing an HTTP redirect received during
-// the WebSocket handshake. Redirects are never followed: the agent token is sent
-// in the handshake headers, and following a Location header would hand it to a
-// host the user did not configure (possibly over plain http).
-func hubRedirectError(currentAddr string, resp *http.Response) error {
-	if resp == nil || !isHTTPRedirect(resp.StatusCode) {
-		return nil
+// explainRedirect adds the redirect target and a hint to a handshake error
+// caused by an HTTP redirect. Other errors are returned unchanged.
+//
+// Redirects are never followed: the handshake headers carry the agent token,
+// which must not reach a host the user did not configure.
+func explainRedirect(err error, addr string, resp *http.Response) error {
+	if resp == nil || resp.StatusCode < 300 || resp.StatusCode > 399 {
+		return err
 	}
-
 	location := resp.Header.Get("Location")
-	if location == "" {
-		return fmt.Errorf("hub returned status %d with no Location header", resp.StatusCode)
+	base, parseErr := url.Parse(addr)
+	if location == "" || parseErr != nil {
+		return err
 	}
+	resolved, parseErr := base.Parse(location)
+	if parseErr != nil {
+		return err
+	}
+	// userinfo and query can hold secrets, so they must not be logged
+	target := url.URL{Scheme: resolved.Scheme, Host: resolved.Host, Path: resolved.Path}
 
-	baseURL, err := url.Parse(currentAddr)
-	if err != nil {
-		return fmt.Errorf("hub redirected to %q", location)
+	// Only suggest a new HUB_URL for a plain upgrade to TLS. Any other target may
+	// be a login page or a downgrade, where the token should not be sent.
+	hubURL, isHub := strings.CutSuffix(target.String(), "/"+agentConnectRoute)
+	if isHub && base.Scheme == "ws" && (target.Scheme == "https" || target.Scheme == "wss") {
+		return fmt.Errorf("%w: hub redirected to %s; set HUB_URL to %s", err, target.String(), hubURL)
 	}
-	redirectURL, err := baseURL.Parse(location)
-	if err != nil {
-		return fmt.Errorf("hub redirected to %q", location)
-	}
-
-	return fmt.Errorf("hub redirected to %s; set HUB_URL to %s", location, hubURLFromRedirect(redirectURL))
-}
-
-// hubURLFromRedirect converts a redirect target into the hub URL the user should
-// configure, so the suggestion can be pasted into HUB_URL as-is.
-func hubURLFromRedirect(u *url.URL) string {
-	suggested := *u
-	if suggested.Scheme == "wss" || suggested.Scheme == "https" {
-		suggested.Scheme = "https"
-	} else {
-		suggested.Scheme = "http"
-	}
-	// HUB_URL is the hub root, not the agent connect endpoint
-	suggested.Path = strings.TrimSuffix(suggested.Path, "/"+agentConnectRoute)
-	suggested.RawPath = ""
-	suggested.RawQuery = ""
-	suggested.Fragment = ""
-	return suggested.String()
-}
-
-func isHTTPRedirect(statusCode int) bool {
-	switch statusCode {
-	case http.StatusMovedPermanently,
-		http.StatusFound,
-		http.StatusSeeOther,
-		http.StatusTemporaryRedirect,
-		http.StatusPermanentRedirect:
-		return true
-	default:
-		return false
-	}
+	return fmt.Errorf("%w: hub redirected to %s; check HUB_URL and that your proxy allows /%s", err, target.String(), agentConnectRoute)
 }
 
 // OnOpen handles WebSocket connection establishment.
