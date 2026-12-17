@@ -51,7 +51,11 @@ type packageUpdatesManager struct {
 	interval  time.Duration
 	result    packageUpdatesResult
 	checkedAt time.Time
-	running   bool
+	// restored is true while result still comes from the persisted check, so
+	// the next get starts a fresh check however recent checkedAt is.
+	restored bool
+	running  bool
+	dataDir  string
 }
 
 // newPackageUpdatesManager returns nil if disabled or no supported package manager
@@ -71,7 +75,9 @@ func newPackageUpdatesManager(dataDir string) *packageUpdatesManager {
 		return nil
 	}
 	slog.Debug("Package updates", "manager", name, "interval", interval)
-	return &packageUpdatesManager{name: name, check: check, interval: interval}
+	pm := &packageUpdatesManager{name: name, check: check, interval: interval, dataDir: dataDir}
+	pm.restore()
+	return pm
 }
 
 // packageUpdatesInterval reads PACKAGE_UPDATES_INTERVAL as a Go duration such as
@@ -99,8 +105,9 @@ func packageUpdatesInterval() (interval time.Duration, enabled bool) {
 func (pm *packageUpdatesManager) get(now time.Time) []uint16 {
 	pm.Lock()
 	defer pm.Unlock()
-	if !pm.running && (pm.checkedAt.IsZero() || now.Sub(pm.checkedAt) >= pm.interval) {
+	if !pm.running && (pm.restored || pm.checkedAt.IsZero() || now.Sub(pm.checkedAt) >= pm.interval) {
 		pm.running = true
+		pm.restored = false
 		go pm.refresh()
 	}
 	return pm.result.counts
@@ -129,11 +136,15 @@ func (pm *packageUpdatesManager) refresh() {
 		slog.Debug("Package updates check failed", "err", err)
 		result = packageUpdatesResult{}
 	}
+	checkedAt := time.Now()
 	pm.Lock()
 	pm.result = result
-	pm.checkedAt = time.Now()
+	pm.checkedAt = checkedAt
 	pm.running = false
 	pm.Unlock()
+	if err == nil {
+		pm.persist(result, checkedAt)
+	}
 }
 
 func runningInContainer() bool {
