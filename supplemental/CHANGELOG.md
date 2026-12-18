@@ -12,7 +12,7 @@
 
 - Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
 
-- Fix fan speeds above 65,535 RPM wrapping around to a wrong value on Linux
+- Fix fan speeds above 65,535 RPM wrapping around to a wrong value on Linux (#3068)
 
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
