@@ -85,8 +85,7 @@ func init() {
 					"CPUIOWait",
 					"CPUSteal",
 					"NetworkMonitorLoss",
-					"Inodes",
-					"FilesystemReadOnly"
+					"Inodes"
 				]
 			},
 			{

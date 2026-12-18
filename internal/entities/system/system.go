@@ -166,7 +166,6 @@ type FsStats struct {
 	MaxDiskIoStats    [6]float64 `json:"diosm,omitzero" cbor:"-"`                  // max values for DiskIoStats
 	InodesTotal       float64    `json:"it,omitzero" cbor:"11,keyasint,omitzero"`  // inode total
 	InodesUsed        float64    `json:"iu,omitzero" cbor:"12,keyasint,omitzero"`  // inode used
-	ReadOnly          bool       `json:"ro,omitzero" cbor:"13,keyasint,omitzero"`  // host mount is read-only
 }
 
 type NetIoStats struct {
@@ -234,11 +233,8 @@ type Info struct {
 	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
 	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
 
-	InodesPct           float64            `json:"ip,omitzero" cbor:"31,keyasint,omitzero"`     // root filesystem inode used percent
-	ExtraFsInodesPct    map[string]float64 `json:"eip,omitempty" cbor:"32,keyasint,omitempty"`  // extra filesystem inode used percent
-	RootReadOnly        bool               `json:"rro,omitzero" cbor:"33,keyasint,omitzero"`    // root filesystem is read-only
-	ExtraFsReadOnly     map[string]bool    `json:"efro,omitempty" cbor:"34,keyasint,omitempty"` // extra filesystem read-only flags
-	ReadOnlyFilesystems []string           `json:"rof,omitempty" cbor:"35,keyasint,omitempty"`  // display names of unexpected RO mounts
+	InodesPct        float64            `json:"ip,omitzero" cbor:"31,keyasint,omitzero"`    // root filesystem inode used percent
+	ExtraFsInodesPct map[string]float64 `json:"eip,omitempty" cbor:"32,keyasint,omitempty"` // extra filesystem inode used percent
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

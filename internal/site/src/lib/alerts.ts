@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro"
-import { ContainerIcon, CpuIcon, FilesIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, ServerCrashIcon, ServerIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react"
+import { ContainerIcon, CpuIcon, FilesIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
 import { computed } from "nanostores"
 import type { RecordSubscription } from "pocketbase"
 import { EthernetIcon, GpuIcon } from "@/components/ui/icons"
@@ -54,15 +54,6 @@ export const alertInfo: Record<string, AlertInfo> = {
     unit: "%",
     icon: FilesIcon,
     desc: () => t`Triggers when inode usage of any filesystem exceeds a threshold`,
-  },
-  FilesystemReadOnly: {
-    name: () => t`Filesystem Read-Only`,
-    unit: "",
-    icon: ShieldAlertIcon,
-    desc: () => t`Triggers when a monitored filesystem becomes read-only`,
-    triggeredDesc: () => t`One or more filesystems are read-only`,
-    noDuration: true,
-    noThreshold: true,
   },
   Bandwidth: {
     name: () => t`Bandwidth`,
