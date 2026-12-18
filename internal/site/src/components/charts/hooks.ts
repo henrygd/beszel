@@ -156,23 +156,29 @@ export function useContainerDataPoints(
 					.split(" ")
 					.filter((term) => term.length > 0)
 			: []
-		const filtered = new Set<string>()
-		const points = Object.keys(chartConfig).map((key) => {
-			const isFiltered =
-				(filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))) ||
-				(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
-			if (isFiltered) filtered.add(key)
-			return {
+		const keys = Object.keys(chartConfig)
+		const filtered = new Set(
+			keys.filter(
+				(key) =>
+					(filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))) ||
+					(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
+			)
+		)
+		// Leave out filtered series so the y axis rescales to the rest. If nothing matches,
+		// dim them all instead, because a chart without series looks like it has no data.
+		const dimmed = filtered.size === keys.length
+		const points = keys
+			.filter((key) => dimmed || !filtered.has(key))
+			.map((key) => ({
 				label: key,
 				// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
 				dataKey: (data: Record<string, any>) => dataFn(key, data),
 				color: chartConfig[key].color ?? "",
-				opacity: isFiltered ? 0.05 : 0.4,
-				strokeOpacity: isFiltered ? 0.1 : 1,
-				activeDot: !isFiltered,
+				opacity: dimmed ? 0.05 : 0.4,
+				strokeOpacity: dimmed ? 0.1 : 1,
+				activeDot: !dimmed,
 				stackId: "a",
-			}
-		})
+			}))
 		return {
 			// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
 			dataPoints: points as DataPoint<Record<string, any>>[],

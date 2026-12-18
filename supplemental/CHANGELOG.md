@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Rescale container and Proxmox guest charts to the visible series when filtering (#1960)
+
 - Add inode usage charts and alerts (#2610)
 
 - Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
