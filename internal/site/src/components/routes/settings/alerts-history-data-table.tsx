@@ -33,7 +33,7 @@ import {
 import { TableFilterInput, TableSettingsMenu, useTableSettings } from "@/components/ui/data-table-settings"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/use-toast"
-import { alertInfo } from "@/lib/alerts"
+import { alertInfo, formatAlertValue } from "@/lib/alerts"
 import { pb, sendInBatches } from "@/lib/api"
 import { cn, formatDuration, formatShortDate, matchesTableFilter } from "@/lib/utils"
 import type { AlertsHistoryRecord } from "@/types"
@@ -181,7 +181,10 @@ export default function AlertsHistoryDataTable() {
 		const cells: Record<string, (record: AlertsHistoryRecord) => string> = {
 			system: (record) => record.expand?.system?.name || record.system,
 			name: (record) => [alertInfo[record.name]?.name() || record.name, record.monitor_name].filter(Boolean).join(": "),
-			value: (record) => record.value + (alertInfo[record.name]?.unit ?? ""),
+			value: (record) => {
+				const { value, unit } = formatAlertValue(record.name, record.value)
+				return value + unit
+			},
 			state: (record) => (record.resolved ? t`Resolved` : t`Active`),
 			created: (record) => formatShortDate(record.created),
 			resolved: (record) => (record.resolved ? formatShortDate(record.resolved) : ""),

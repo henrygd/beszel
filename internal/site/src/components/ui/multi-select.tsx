@@ -87,7 +87,7 @@ export function MultiSelect<T extends MultiSelectOption>({
 					variant="outline"
 					className={cn("relative w-full min-w-0 ps-10 pe-10 justify-start font-normal text-start", className)}
 				>
-					<Icon className="size-3.5 absolute start-4 top-1/2 -translate-y-1/2 opacity-85" />
+					<Icon className="size-4 absolute start-4 top-1/2 -translate-y-1/2 opacity-85" />
 					<span className="truncate">
 						{selectedIds.size === 0
 							? placeholder
@@ -107,7 +107,7 @@ export function MultiSelect<T extends MultiSelectOption>({
 					}
 				}}
 				align="start"
-				className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] flex flex-col overflow-hidden"
+				className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56 max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] flex flex-col overflow-hidden"
 			>
 				<div className="shrink-0 border-b mb-1">
 					<div className="flex items-center gap-2 px-2.5">

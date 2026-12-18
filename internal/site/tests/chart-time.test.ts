@@ -5,6 +5,7 @@ import type { UserSettings } from "../src/types"
 mock.module("../src/lib/api", () => ({
 	pb: { authStore: { isValid: false, record: null } },
 	queueUserSettings: mock(),
+	sendInBatches: mock(),
 }))
 
 // The Bun test runner doesn't transform Lingui macros.

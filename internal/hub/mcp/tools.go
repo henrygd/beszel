@@ -35,12 +35,12 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	h := &mcphub{app: app}
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_systems",
-		Description: "List monitored systems visible to the authenticated user with current CPU, memory, disk, bandwidth, temperature, battery, Wi-Fi signal and status. " +
+		Description: "List monitored systems visible to the authenticated user with current CPU, memory, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
 			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors.",
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery and Wi-Fi signal) for one system, looked up by name or id.",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -49,7 +49,9 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"The range covers hours ending at until (default now), so a past incident can be inspected with e.g. hours=2 and until set shortly after it; " +
 			"by default the finest resolution still holding the start of the range is used. " +
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
-			"each with the time of the record holding it (the peak falls within the interval ending at that time).",
+			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
+			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported. " +
+			"inodes_pct is the root filesystem's inode usage, omitted when not reported.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
@@ -103,6 +105,7 @@ type systemSummary struct {
 	Cpu          float64             `json:"cpu_pct,omitzero"`
 	Mem          float64             `json:"memory_pct,omitzero"`
 	Disk         float64             `json:"disk_pct,omitzero"`
+	Inodes       float64             `json:"inodes_pct,omitzero"`    // root filesystem
 	Bandwidth    *uint64             `json:"bandwidth_bps,omitzero"` // aggregate bytes/sec
 	Temp         float64             `json:"temp_c,omitzero"`        // highest sensor temperature, or the agent's PRIMARY_SENSOR if set
 	LoadAvg      *[3]float64         `json:"load_avg,omitzero"`
@@ -140,13 +143,23 @@ type systemCurrent struct {
 	Filesystems  map[string]fsSummary      `json:"filesystems,omitempty"`  // mount point -> usage
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
+	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
+}
+
+// tcpConnections holds TCP socket counts reported by Linux agents.
+type tcpConnections struct {
+	Established uint32 `json:"established"` // includes CLOSE_WAIT
+	TimeWait    uint32 `json:"time_wait"`
+	Total       uint32 `json:"total"` // all TCP sockets, including listeners and TIME_WAIT
 }
 
 type fsSummary struct {
-	Total   float64 `json:"total_gb"`
-	Used    float64 `json:"used_gb"`
-	ReadPs  uint64  `json:"read_bps,omitzero"`
-	WritePs uint64  `json:"write_bps,omitzero"`
+	Total       float64 `json:"total_gb"`
+	Used        float64 `json:"used_gb"`
+	ReadPs      uint64  `json:"read_bps,omitzero"`
+	WritePs     uint64  `json:"write_bps,omitzero"`
+	InodesTotal uint64  `json:"inodes_total,omitzero"`
+	InodesUsed  *uint64 `json:"inodes_used,omitempty"` // omitted when the filesystem doesn't report inodes
 }
 
 type batteryInfo struct {
@@ -193,6 +206,8 @@ type statsSummary struct {
 	MaxMemTime       string      `json:"max_memory_time,omitempty"` // RFC3339
 	AvgDisk          float64     `json:"avg_disk_pct"`
 	MaxDisk          float64     `json:"max_disk_pct"`
+	AvgInodes        *float64    `json:"avg_inodes_pct,omitempty"` // over records with inode data
+	MaxInodes        *float64    `json:"max_inodes_pct,omitempty"`
 	AvgBandwidth     *[2]float64 `json:"avg_bandwidth_bps,omitzero"`  // [sent, recv]
 	MaxBandwidth     *[2]float64 `json:"max_bandwidth_bps,omitzero"`  // [sent, recv]
 	MaxBandwidthTime [2]string   `json:"max_bandwidth_time,omitzero"` // [sent, recv] RFC3339, empty if zero
@@ -202,14 +217,17 @@ type statsSummary struct {
 }
 
 type statsSample struct {
-	Time      string  `json:"time"` // RFC3339
-	Cpu       float64 `json:"cpu_pct"`
-	Mem       float64 `json:"memory_pct"`
-	Disk      float64 `json:"disk_pct"`
-	NetSent   uint64  `json:"net_sent_bps,omitzero"`
-	NetRecv   uint64  `json:"net_recv_bps,omitzero"`
-	DiskRead  uint64  `json:"disk_read_bps,omitzero"`
-	DiskWrite uint64  `json:"disk_write_bps,omitzero"`
+	Time      string   `json:"time"` // RFC3339
+	Cpu       float64  `json:"cpu_pct"`
+	Mem       float64  `json:"memory_pct"`
+	Disk      float64  `json:"disk_pct"`
+	Inodes    *float64 `json:"inodes_pct,omitempty"` // omitted when not reported
+	NetSent   uint64   `json:"net_sent_bps,omitzero"`
+	NetRecv   uint64   `json:"net_recv_bps,omitzero"`
+	NetErrors uint64   `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
+	NetDrops  uint64   `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
+	DiskRead  uint64   `json:"disk_read_bps,omitzero"`
+	DiskWrite uint64   `json:"disk_write_bps,omitzero"`
 }
 
 type alertSummary struct {
@@ -252,6 +270,7 @@ func newSystemSummary(record *core.Record) systemSummary {
 		s.Cpu = info.Cpu
 		s.Mem = info.MemPct
 		s.Disk = info.DiskPct
+		s.Inodes = info.InodesPct
 		s.AgentVersion = info.AgentVersion
 		s.Temp = info.DashboardTemp
 		s.Uptime = info.Uptime
@@ -395,6 +414,13 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if s.SwapBytes != [2]uint64{} {
 		current.Swap = &s.SwapBytes
 	}
+	if s.TcpConnections != [3]uint32{} {
+		current.Tcp = &tcpConnections{
+			Established: s.TcpConnections[0],
+			TimeWait:    s.TcpConnections[1],
+			Total:       s.TcpConnections[2],
+		}
+	}
 	if len(s.ExtraFs) > 0 {
 		filesystems := make(map[string]fsSummary, len(s.ExtraFs))
 		for name, fs := range s.ExtraFs {
@@ -408,12 +434,16 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 				summary.ReadPs = uint64(fs.DiskReadPs * 1024 * 1024)
 				summary.WritePs = uint64(fs.DiskWritePs * 1024 * 1024)
 			}
+			if fs.InodesTotal > 0 {
+				used := uint64(fs.InodesUsed)
+				summary.InodesTotal, summary.InodesUsed = uint64(fs.InodesTotal), &used
+			}
 			filesystems[name] = summary
 		}
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil {
+		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
 		return nil, nil
 	}
 	return current, nil
@@ -626,6 +656,10 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		Time: recordTime,
 		Cpu:  s.Cpu, Mem: s.MemPct, Disk: s.DiskPct,
 	}
+	if s.InodesTotal > 0 {
+		pct := math.Round(s.InodesUsed/s.InodesTotal*100*100) / 100
+		sample.Inodes = &pct
+	}
 	switch {
 	case s.Bandwidth[0] > 0 || s.Bandwidth[1] > 0:
 		sample.NetSent, sample.NetRecv = s.Bandwidth[0], s.Bandwidth[1]
@@ -641,6 +675,10 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		// deprecated MB/s fields
 		sample.DiskRead = uint64(s.DiskReadPs * 1024 * 1024)
 		sample.DiskWrite = uint64(s.DiskWritePs * 1024 * 1024)
+	}
+	for _, counts := range s.NetworkInterfaceErrors {
+		sample.NetErrors += counts[0] + counts[1]
+		sample.NetDrops += counts[2] + counts[3]
 	}
 	return sample
 }
@@ -670,6 +708,7 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		return summary
 	}
 	var avgBandwidth, maxBandwidth, avgDiskIO, maxDiskIO [2]float64
+	var inodesSum, inodesMax, inodesCount float64
 	count := float64(len(decoded))
 	for _, item := range decoded {
 		s := item.stats
@@ -687,6 +726,11 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		summary.MaxDisk = max(summary.MaxDisk, s.DiskPct)
 		// sample conversion applies the deprecated-field fallbacks
 		sample := newStatsSample("", s)
+		if sample.Inodes != nil {
+			inodesSum += *sample.Inodes
+			inodesMax = max(inodesMax, *sample.Inodes)
+			inodesCount++
+		}
 		avgBandwidth[0] += float64(sample.NetSent)
 		avgBandwidth[1] += float64(sample.NetRecv)
 		avgDiskIO[0] += float64(sample.DiskRead)
@@ -713,6 +757,10 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 	summary.AvgCpu /= count
 	summary.AvgMem /= count
 	summary.AvgDisk /= count
+	if inodesCount > 0 {
+		avgInodes := inodesSum / inodesCount
+		summary.AvgInodes, summary.MaxInodes = &avgInodes, &inodesMax
+	}
 	summary.AvgBandwidth = f([2]float64{avgBandwidth[0] / count, avgBandwidth[1] / count})
 	summary.MaxBandwidth = f(maxBandwidth)
 	summary.AvgDiskIO = f([2]float64{avgDiskIO[0] / count, avgDiskIO[1] / count})

@@ -1,12 +1,40 @@
 ## Unreleased
 
+- Save theme preference to user settings so it persists across browsers (#2167)
+
+- Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
+
+- Add alert for system reboots (#2029)
+
+- Limit chart legends to 5 items on narrow charts (#3070)
+
+- Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
+
+- Add inode usage charts and alerts (#2610)
+
+- Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
+
+- Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
+
+- Add a network errors and discards chart, with a breakdown per interface (#2436)
+
+- Add a TCP connections chart (established, time wait) on Linux (#2796)
+
+- Add an OS column to the systems table, with icons for common Linux distros (#2438)
+
+- Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
+
+- Fix fan speeds above 65,535 RPM wrapping around to a wrong value on Linux (#3068)
+
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
+- Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3063)
+
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
-- Add stopped, exited, and paused Docker containers to the containers list, with a status dot for each container's state (#1886)
+- Add opt-in reporting of stopped, exited, and paused Docker containers with `DOCKER_STOPPED_CONTAINERS=true`, with a status dot for each container's state (#1886)
 
 - Add a Containers column to the systems overview (#2125)
 
@@ -42,13 +70,19 @@
 
 - Add Wi-Fi collection for OpenWrt access point interfaces (#2507)
 
+- Add agent installation and updates on Keenetic routers running Entware (#2413)
+
 - Show the number of active alerts on the favicon (#2779)
 
 - Show chart legends without hovering (#2424)
 
-- Add a Sync hover option to the system page view menu that shows the same point in time on all charts, as a crosshair only or with tooltips (#2798)
+- Add a Sync charts option to the system page view menu that shows the same point in time on all charts, as a line only or with tooltips (#2798)
+
+- Add a setting to fix the CPU chart Y-axis at 0–100% (#1885)
 
 - Use the same filter, sorting and column settings across tables (#2901)
+
+- Use consistent icon buttons and tooltips across the web UI, and keep text selected in container logs and details when the view updates (#2569)
 
 - Sandbox the hub systemd unit and tighten the agent unit (#2887)
 
@@ -129,6 +163,8 @@
 - Fix the CPU cores chart missing its y axis and stacking cores (#2511)
 
 - Fix realtime subscriptions continuing after leaving a page (#3037, #2917)
+
+- Fix temperature alerts ignoring the temperature unit setting in the alert sheet, alert history and notifications (#2962)
 
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 

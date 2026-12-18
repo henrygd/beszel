@@ -119,6 +119,9 @@ export default function AreaChartDefault({
 		})
 	}, [areasKey, displayMaxToggled])
 
+	// Compare the domain by value, since callers pass a new array on every render
+	const domainKey = String(domain)
+
 	return useMemo(() => {
 		if (displayData.length === 0) {
 			return null
@@ -181,5 +184,5 @@ export default function AreaChartDefault({
 				</AreaChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, filter, hiddenKeys, Areas, XAxis, chartSync])
+	}, [displayData, yAxisWidth, filter, hiddenKeys, Areas, XAxis, chartSync, domainKey])
 }

@@ -3,7 +3,7 @@ import { Plural, Trans } from "@lingui/react/macro"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Badge } from "@/components/ui/badge"
 import { sortableHeader } from "@/components/ui/data-table-settings"
-import { alertInfo } from "@/lib/alerts"
+import { alertInfo, formatAlertValue } from "@/lib/alerts"
 import { cn, formatDuration, formatShortDate, toFixedFloat } from "@/lib/utils"
 import type { AlertsHistoryRecord } from "@/types"
 
@@ -60,6 +60,9 @@ export const alertsHistoryColumns: ColumnDef<AlertsHistoryRecord>[] = [
 			if (name === "Status") {
 				return <span className="ps-2">{t`Down`}</span>
 			}
+			if (info?.noThreshold) {
+				return <span className="tabular-nums ps-2.5">N/A</span>
+			}
 			const value = getValue() as number
 			if (name === "NetworkMonitorCert") {
 				return (
@@ -68,11 +71,11 @@ export const alertsHistoryColumns: ColumnDef<AlertsHistoryRecord>[] = [
 					</span>
 				)
 			}
-			const unit = info?.unit
+			const shown = formatAlertValue(name, value)
 			return (
 				<span className="tabular-nums ps-2.5">
-					{toFixedFloat(value, value < 10 ? 2 : 1)}
-					{unit}
+					{toFixedFloat(shown.value, shown.value < 10 ? 2 : 1)}
+					{shown.unit}
 				</span>
 			)
 		},

@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro"
 import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
-import { BoxesIcon, XIcon } from "lucide-react"
+import { ListFilterIcon, XIcon } from "lucide-react"
 import React, { type JSX, memo, useCallback, useEffect, useMemo, useState } from "react"
 import { $containerFilter, $containerStackFilter, $containerStacks, $maxValues } from "@/lib/stores"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
@@ -107,11 +107,11 @@ export function ContainerFilterBar({
 		<div className="flex flex-col sm:flex-row gap-2">
 			<MultiSelect
 				id="container-chart-stacks"
-				className="sm:w-44"
+				className="sm:w-40"
 				options={options}
 				selectedIds={stackFilter}
 				onChange={(ids) => $containerStackFilter.set(ids)}
-				icon={BoxesIcon}
+				icon={ListFilterIcon}
 				placeholder={t({ message: "All stacks", context: "Docker stack" })}
 				searchPlaceholder={t({ message: "Search stacks", context: "Docker stack" })}
 				emptyText={<Trans context="Docker stack">No stacks found.</Trans>}
