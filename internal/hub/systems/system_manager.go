@@ -189,12 +189,12 @@ func (sm *SystemManager) onRecordAfterCreateSuccess(e *core.RecordEvent) error {
 }
 
 // onRecordUpdate is called before a system record is updated in the database.
-// It clears system info when the status is changed to paused.
+// It clears system info when the status is changed to paused, keeping the agent version and last seen time.
 func (sm *SystemManager) onRecordUpdate(e *core.RecordEvent) error {
 	if e.Record.GetString("status") == paused {
 		var prevInfo system.Info
 		e.Record.UnmarshalJSONField("info", &prevInfo)
-		e.Record.Set("info", system.Info{AgentVersion: prevInfo.AgentVersion})
+		e.Record.Set("info", system.Info{AgentVersion: prevInfo.AgentVersion, LastSeen: prevInfo.LastSeen})
 	}
 	return e.Next()
 }
@@ -352,6 +352,7 @@ func (sm *SystemManager) AddWebSocketSystem(systemId string, agentVersion semver
 		return err
 	}
 	sm.resetFailedSmartFetchState(systemId)
+	sm.resetFailedZfsFetchState(systemId)
 
 	system := sm.NewSystem(systemId)
 	system.WsConn = wsConn

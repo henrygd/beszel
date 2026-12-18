@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
@@ -10,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -159,6 +161,18 @@ func TestWebSocketClient_GetOptions(t *testing.T) {
 			name:           "https to wss conversion",
 			inputURL:       "https://hub.example.com",
 			expectedScheme: "wss",
+			expectedPath:   "/api/beszel/agent-connect",
+		},
+		{
+			name:           "wss stays wss",
+			inputURL:       "wss://hub.example.com",
+			expectedScheme: "wss",
+			expectedPath:   "/api/beszel/agent-connect",
+		},
+		{
+			name:           "ws stays ws",
+			inputURL:       "ws://localhost:8080",
+			expectedScheme: "ws",
 			expectedPath:   "/api/beszel/agent-connect",
 		},
 		{
@@ -492,6 +506,59 @@ func TestWebSocketClient_HandleHubRequest(t *testing.T) {
 	}
 }
 
+type messageRecorder struct {
+	gws.BuiltinEventHandler
+	messages chan []byte
+}
+
+func (r *messageRecorder) OnMessage(_ *gws.Conn, message *gws.Message) {
+	defer message.Close()
+	r.messages <- bytes.Clone(message.Bytes())
+}
+
+// TestWebSocketClient_HandlerErrorResponse verifies that handler errors are sent
+// to verified hubs, but not to unverified hubs or for requests without an ID.
+func TestWebSocketClient_HandlerErrorResponse(t *testing.T) {
+	agent := createTestAgent(t)
+	agent.proxmoxManager = nil
+	t.Setenv("BESZEL_AGENT_HUB_URL", "http://localhost:8080")
+	t.Setenv("BESZEL_AGENT_TOKEN", "test-token")
+	client, err := newWebSocketClient(agent)
+	require.NoError(t, err)
+
+	recorder := &messageRecorder{messages: make(chan []byte, 3)}
+	upgrader := gws.NewUpgrader(recorder, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if conn, err := upgrader.Upgrade(w, r); err == nil {
+			conn.ReadLoop()
+		}
+	}))
+	defer server.Close()
+	conn, _, err := gws.NewClient(&gws.BuiltinEventHandler{}, &gws.ClientOption{Addr: "ws" + strings.TrimPrefix(server.URL, "http")})
+	require.NoError(t, err)
+	defer conn.NetConn().Close()
+
+	request := &common.HubRequest[cbor.RawMessage]{Action: common.GetProxmoxGuestDetails}
+	unverifiedID, verifiedID := uint32(1), uint32(2)
+	require.Error(t, client.handleHubRequest(request, &unverifiedID, conn))
+	client.hubVerified = true
+	require.ErrorIs(t, client.handleHubRequest(request, nil, conn), errors.ErrUnsupported)
+	require.ErrorIs(t, client.handleHubRequest(request, &verifiedID, conn), errors.ErrUnsupported)
+
+	// messages arrive in order, so the first must be for the last request
+	select {
+	case message := <-recorder.messages:
+		var response common.AgentResponse
+		require.NoError(t, cbor.Unmarshal(message, &response))
+		require.NotNil(t, response.Id)
+		assert.Equal(t, verifiedID, *response.Id)
+		assert.Equal(t, errors.ErrUnsupported.Error(), response.Error)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no error response")
+	}
+	assert.Empty(t, recorder.messages)
+}
+
 // TestWebSocketClient_GetUserAgent tests user agent generation
 func TestGetUserAgent(t *testing.T) {
 	// Run multiple times to check both variants
@@ -745,6 +812,57 @@ func TestWebSocketDeadlineCoversSlowCollection(t *testing.T) {
 	if wsDeadline < minimumDeadline {
 		t.Fatalf("WebSocket deadline %s is shorter than the slow-collection window of %s", wsDeadline, minimumDeadline)
 	}
+}
+
+// pingingHandler pings the agent once its connection opens.
+type pingingHandler struct{ gws.BuiltinEventHandler }
+
+func (pingingHandler) OnOpen(conn *gws.Conn) {
+	time.Sleep(50 * time.Millisecond)
+	_ = conn.WritePing(nil)
+}
+
+func TestWebSocketClient_CloseIfStale(t *testing.T) {
+	connect := func(t *testing.T, handler gws.Event) *WebSocketClient {
+		agent := createTestAgent(t)
+		agent.connectionManager.eventChan = make(chan ConnectionEvent, 2)
+		upgrader := gws.NewUpgrader(handler, nil)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if conn, err := upgrader.Upgrade(w, r); err == nil {
+				go conn.ReadLoop()
+			}
+		}))
+		t.Cleanup(server.Close)
+		t.Setenv("BESZEL_AGENT_HUB_URL", server.URL)
+		t.Setenv("BESZEL_AGENT_TOKEN", "test-token")
+		client, err := newWebSocketClient(agent)
+		require.NoError(t, err)
+		require.NoError(t, client.Connect())
+		t.Cleanup(client.Close)
+		return client
+	}
+	stale := time.Now().Add(-wsDeadline - time.Minute).UnixNano()
+
+	t.Run("closes only a silent connection", func(t *testing.T) {
+		client := connect(t, &gws.BuiltinEventHandler{})
+		client.closeIfStale()
+		require.Never(t, func() bool { return client.getConn() == nil }, 100*time.Millisecond, 10*time.Millisecond)
+
+		client.lastInbound.Store(stale)
+		client.closeIfStale()
+		select {
+		case event := <-client.agent.connectionManager.eventChan:
+			assert.Equal(t, WebSocketDisconnect, event)
+		case <-time.After(5 * time.Second):
+			t.Fatal("stale connection was not closed")
+		}
+	})
+
+	t.Run("hub ping counts as traffic", func(t *testing.T) {
+		client := connect(t, &pingingHandler{})
+		client.lastInbound.Store(stale)
+		require.Eventually(t, func() bool { return client.lastInbound.Load() > stale }, 2*time.Second, 5*time.Millisecond)
+	})
 }
 
 // TestGetHubHeaders covers HUB_HEADERS parsing
