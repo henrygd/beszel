@@ -432,6 +432,32 @@ func TestMcpInodes(t *testing.T) {
 	require.NotContains(t, filesystems["boot"], "inodes_used")
 }
 
+func TestMcpSwapPercentage(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	params := map[string]any{"system": "user-system-1", "hours": 1}
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"mp": 10}, 30)
+	data := callTool(t, session, "get_system_stats", params)
+	require.NotContains(t, data["summary"], "avg_swap_pct")
+	require.NotContains(t, data["summary"], "max_swap_pct")
+
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"sp": 50}, 20)
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"sp": 0}, 10)
+	data = callTool(t, session, "get_system_stats", params)
+	samples := data["samples"].([]any)
+	require.Len(t, samples, 3)
+	require.NotContains(t, samples[0], "swap_pct")
+	require.Equal(t, float64(0), samples[2].(map[string]any)["swap_pct"])
+	summary := data["summary"].(map[string]any)
+	require.Equal(t, float64(25), summary["avg_swap_pct"])
+	require.Equal(t, float64(50), summary["max_swap_pct"])
+
+	userSystem.Set("info", map[string]any{"sp": 0})
+	require.NoError(t, hub.Save(userSystem))
+	current := callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
+	require.Equal(t, float64(0), current["swap_pct"])
+}
+
 func TestMcpGetSystemStats(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)

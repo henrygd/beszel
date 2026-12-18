@@ -75,6 +75,59 @@ func TestStatsDiskIOTotalAndFansTransport(t *testing.T) {
 	assert.Equal(t, stats.Fans, decoded.Fans)
 }
 
+func TestSwapTransport(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		pct  *float64
+	}{
+		{name: "not reported"},
+		{name: "zero", pct: new(0.0)},
+		{name: "in use", pct: new(42.5)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			info := Info{SwapPct: tt.pct, InodesPct: 12}
+			stats := Stats{SwapPct: tt.pct, TcpConnections: [3]uint32{1, 2, 3}, InodesUsed: 7}
+
+			// Check the wire keys independently of the decoding structs.
+			for _, field := range []struct {
+				value any
+				key   uint64
+			}{{info, 32}, {stats, 47}} {
+				data, err := cbor.Marshal(field.value)
+				require.NoError(t, err)
+				var payload map[uint64]cbor.RawMessage
+				require.NoError(t, cbor.Unmarshal(data, &payload))
+				if tt.pct == nil {
+					assert.NotContains(t, payload, field.key)
+				} else {
+					var pct float64
+					require.NoError(t, cbor.Unmarshal(payload[field.key], &pct))
+					assert.Equal(t, *tt.pct, pct)
+				}
+			}
+
+			for _, marshal := range []func(any) ([]byte, error){
+				json.Marshal, func(v any) ([]byte, error) { return jsonv2.Marshal(v) },
+			} {
+				data, err := marshal(CombinedData{Info: info, Stats: stats})
+				require.NoError(t, err)
+				var payload struct {
+					Info  map[string]any `json:"info"`
+					Stats map[string]any `json:"stats"`
+				}
+				require.NoError(t, json.Unmarshal(data, &payload))
+				if tt.pct == nil {
+					assert.NotContains(t, payload.Info, "sp")
+					assert.NotContains(t, payload.Stats, "sp")
+				} else {
+					assert.Equal(t, *tt.pct, payload.Info["sp"])
+					assert.Equal(t, *tt.pct, payload.Stats["sp"])
+				}
+			}
+		})
+	}
+}
+
 func TestStatsBatteryNumericArrayUnmarshal(t *testing.T) {
 	for name, unmarshal := range map[string]func([]byte, any) error{
 		"json_v1": json.Unmarshal,

@@ -299,6 +299,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	fanCounts := make(map[string]uint64)
 	// inode data is missing from older agents and some filesystems, so count only records that have it
 	inodeCount := 0.0
+	var swapSum, swapCount float64
 	fsInodeCounts := make(map[string]float64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
@@ -331,6 +332,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.SwapBytes[0] += swapBytes[0]
 		sum.SwapBytes[1] += swapBytes[1]
 		sum.MemPct += stats.MemPct
+		if stats.SwapPct != nil {
+			swapSum += *stats.SwapPct
+			swapCount++
+		}
 		sum.DiskTotal += stats.DiskTotal
 		sum.DiskUsed += stats.DiskUsed
 		sum.DiskPct += stats.DiskPct
@@ -556,6 +561,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.MaxMem = bytesToGigabytes(sum.MaxMemBytes)
 	sum.Swap = bytesToGigabytes(sum.SwapBytes[0])
 	sum.SwapUsed = bytesToGigabytes(sum.SwapBytes[1])
+	if swapCount > 0 {
+		sum.SwapPct = new(twoDecimals(swapSum / swapCount))
+	}
 	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
 	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)

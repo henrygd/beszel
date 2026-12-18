@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add a Swap usage column to the systems overview (#2140)
+
 - Save theme preference to user settings so it persists across browsers (#2167)
 
 - Add hub builds for FreeBSD arm64 and OpenBSD (#2613)

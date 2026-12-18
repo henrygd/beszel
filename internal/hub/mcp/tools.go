@@ -35,7 +35,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	h := &mcphub{app: app}
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_systems",
-		Description: "List monitored systems visible to the authenticated user with current CPU, memory, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
+		Description: "List monitored systems visible to the authenticated user with current CPU, memory, swap, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
 			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors.",
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
@@ -51,6 +51,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
 			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
 			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported. " +
+			"swap_pct is swap utilization, omitted when not reported. " +
 			"inodes_pct is the root filesystem's inode usage, omitted when not reported.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
@@ -104,6 +105,7 @@ type systemSummary struct {
 	Status       string              `json:"status"`
 	Cpu          float64             `json:"cpu_pct,omitzero"`
 	Mem          float64             `json:"memory_pct,omitzero"`
+	SwapPct      *float64            `json:"swap_pct,omitempty"`
 	Disk         float64             `json:"disk_pct,omitzero"`
 	Inodes       float64             `json:"inodes_pct,omitzero"`    // root filesystem
 	Bandwidth    *uint64             `json:"bandwidth_bps,omitzero"` // aggregate bytes/sec
@@ -204,6 +206,8 @@ type statsSummary struct {
 	AvgMem           float64     `json:"avg_memory_pct"`
 	MaxMem           float64     `json:"max_memory_pct"`
 	MaxMemTime       string      `json:"max_memory_time,omitempty"` // RFC3339
+	AvgSwap          *float64    `json:"avg_swap_pct,omitempty"`
+	MaxSwap          *float64    `json:"max_swap_pct,omitempty"`
 	AvgDisk          float64     `json:"avg_disk_pct"`
 	MaxDisk          float64     `json:"max_disk_pct"`
 	AvgInodes        *float64    `json:"avg_inodes_pct,omitempty"` // over records with inode data
@@ -220,6 +224,7 @@ type statsSample struct {
 	Time      string   `json:"time"` // RFC3339
 	Cpu       float64  `json:"cpu_pct"`
 	Mem       float64  `json:"memory_pct"`
+	SwapPct   *float64 `json:"swap_pct,omitempty"`
 	Disk      float64  `json:"disk_pct"`
 	Inodes    *float64 `json:"inodes_pct,omitempty"` // omitted when not reported
 	NetSent   uint64   `json:"net_sent_bps,omitzero"`
@@ -269,6 +274,7 @@ func newSystemSummary(record *core.Record) systemSummary {
 	if err := record.UnmarshalJSONField("info", &info); err == nil {
 		s.Cpu = info.Cpu
 		s.Mem = info.MemPct
+		s.SwapPct = info.SwapPct
 		s.Disk = info.DiskPct
 		s.Inodes = info.InodesPct
 		s.AgentVersion = info.AgentVersion
@@ -654,7 +660,7 @@ type decodedStat struct {
 func newStatsSample(recordTime string, s system.Stats) statsSample {
 	sample := statsSample{
 		Time: recordTime,
-		Cpu:  s.Cpu, Mem: s.MemPct, Disk: s.DiskPct,
+		Cpu:  s.Cpu, Mem: s.MemPct, SwapPct: s.SwapPct, Disk: s.DiskPct,
 	}
 	if s.InodesTotal > 0 {
 		pct := math.Round(s.InodesUsed/s.InodesTotal*100*100) / 100
@@ -708,6 +714,7 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		return summary
 	}
 	var avgBandwidth, maxBandwidth, avgDiskIO, maxDiskIO [2]float64
+	var swapSum, swapMax, swapCount float64
 	var inodesSum, inodesMax, inodesCount float64
 	count := float64(len(decoded))
 	for _, item := range decoded {
@@ -726,6 +733,11 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		summary.MaxDisk = max(summary.MaxDisk, s.DiskPct)
 		// sample conversion applies the deprecated-field fallbacks
 		sample := newStatsSample("", s)
+		if sample.SwapPct != nil {
+			swapSum += *sample.SwapPct
+			swapMax = max(swapMax, *sample.SwapPct)
+			swapCount++
+		}
 		if sample.Inodes != nil {
 			inodesSum += *sample.Inodes
 			inodesMax = max(inodesMax, *sample.Inodes)
@@ -757,6 +769,9 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 	summary.AvgCpu /= count
 	summary.AvgMem /= count
 	summary.AvgDisk /= count
+	if swapCount > 0 {
+		summary.AvgSwap, summary.MaxSwap = new(swapSum/swapCount), &swapMax
+	}
 	if inodesCount > 0 {
 		avgInodes := inodesSum / inodesCount
 		summary.AvgInodes, summary.MaxInodes = &avgInodes, &inodesMax

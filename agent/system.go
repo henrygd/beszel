@@ -273,6 +273,7 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	a.systemInfo.Cpu = systemStats.Cpu
 	a.systemInfo.LoadAvg = systemStats.LoadAvg
 	a.systemInfo.MemPct = systemStats.MemPct
+	a.systemInfo.SwapPct = systemStats.SwapPct
 	a.systemInfo.DiskPct = systemStats.DiskPct
 	a.systemInfo.InodesPct = 0
 	if systemStats.InodesTotal > 0 {

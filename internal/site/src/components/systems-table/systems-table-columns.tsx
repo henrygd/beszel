@@ -14,6 +14,7 @@ import {
 	ContainerIcon,
 	CpuIcon,
 	HardDriveIcon,
+	Layers3Icon,
 	type LucideIcon,
 	MemoryStickIcon,
 	MonitorIcon,
@@ -199,6 +200,13 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			id: "memory",
 			meta: { label: () => t`Memory`, Icon: MemoryStickIcon },
 			cell: TableCellWithMeter,
+			header: sortableHeader,
+		},
+		{
+			accessorFn: ({ info }) => info.sp,
+			id: "swap",
+			meta: { label: () => t`Swap`, Icon: Layers3Icon },
+			cell: (info) => (info.getValue() === undefined ? null : <TableCellWithMeter {...info} />),
 			header: sortableHeader,
 		},
 		{
