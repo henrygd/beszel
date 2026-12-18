@@ -52,6 +52,19 @@ func TestReadHwmonFans(t *testing.T) {
 	}, fans)
 }
 
+// TestReadHwmonFansCapsLargeReadings verifies that a reading above the uint16
+// range is capped, as on Windows, instead of wrapping around to a low RPM.
+func TestReadHwmonFansCapsLargeReadings(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "hwmon0", "name"), "nct6798\n")
+	writeFile(t, filepath.Join(root, "hwmon0", "fan1_input"), "65535\n")
+	writeFile(t, filepath.Join(root, "hwmon0", "fan2_input"), "65536\n")
+
+	fans, err := readHwmonFans(root)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]uint16{"nct6798_fan1": 65535, "nct6798_fan2": 65535}, fans)
+}
+
 // TestReadHwmonFansLegacyParent verifies legacy hwmon layouts such as applesmc,
 // where the hwmon class node exists but fan attributes live on hwmonN/device.
 func TestReadHwmonFansLegacyParent(t *testing.T) {

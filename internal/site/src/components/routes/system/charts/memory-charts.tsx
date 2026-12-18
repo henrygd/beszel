@@ -2,9 +2,10 @@ import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
 import { Unit } from "@/lib/enums"
+import { $containerFilter } from "@/lib/stores"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
-import { ChartCard, FilterBar, SelectAvgMax } from "../chart-card"
+import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
 
@@ -43,6 +44,7 @@ export function MemoryChart({
 	const maxValSelect = isLongerChart ? <SelectAvgMax max={maxValues} /> : null
 	const lastStats = chartData.systemStats.at(-1)?.stats
 	const totalMem = lastStats?.mem?.[0] ?? gbToBytes(lastStats?.m) ?? 0
+	const hasZfsArc = chartData.systemStats.some((record) => record.stats?.mem?.[3] || record.stats?.mz)
 
 	return (
 		<ChartCard
@@ -51,9 +53,11 @@ export function MemoryChart({
 			title={t`Memory Usage`}
 			description={t`Precise utilization at the recorded time`}
 			cornerEl={maxValSelect}
+			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
+				legend={true}
 				domain={[0, totalMem]}
 				itemSorter={(a, b) => a.order - b.order}
 				maxToggled={showMax}
@@ -70,15 +74,20 @@ export function MemoryChart({
 						stackId: "1",
 						order: 3,
 					},
-					{
-						label: "ZFS ARC",
-						// undefined when zero to keep ZFS ARC out of the tooltip on systems without ZFS
-						dataKey: ({ stats }) => (showMax ? null : (stats?.mem?.[3] ?? gbToBytes(stats?.mz)) || undefined),
-						color: "hsla(175 60% 45% / 0.8)",
-						opacity: 0.5,
-						stackId: "1",
-						order: 2,
-					},
+					...(hasZfsArc
+						? [
+								{
+									label: "ZFS ARC",
+									// undefined when zero to keep ZFS ARC out of the tooltip
+									dataKey: ({ stats }: SystemStatsRecord) =>
+										showMax ? null : (stats?.mem?.[3] ?? gbToBytes(stats?.mz)) || undefined,
+									color: "hsla(175 60% 45% / 0.8)",
+									opacity: 0.5,
+									stackId: "1",
+									order: 2,
+								},
+							]
+						: []),
 					{
 						label: t`Cache / Buffers`,
 						dataKey: ({ stats }) => (showMax ? null : (stats?.mem?.[2] ?? gbToBytes(stats?.mb))),
@@ -99,26 +108,42 @@ export function ContainerMemoryChart({
 	dataEmpty,
 	isPodman,
 	memoryConfig,
+	customData = chartData.containerData,
+	filterStore = $containerFilter,
+	title,
+	description,
 }: {
 	chartData: ChartData
 	grid: boolean
 	dataEmpty: boolean
 	isPodman: boolean
 	memoryConfig: ChartConfig
+	/** series data, defaults to container data */
+	customData?: ChartData["containerData"]
+	/** filter store, defaults to the container filter */
+	filterStore?: typeof $containerFilter
+	title?: string
+	description?: string
 }) {
-	const { filter, dataPoints } = useContainerDataPoints(memoryConfig, (key, data) => data[key]?.m ?? null)
+	const { dataPoints, filteredKeys } = useContainerDataPoints(
+		memoryConfig,
+		(key, data) => data[key]?.m ?? null,
+		filterStore
+	)
 
 	return (
 		<ChartCard
 			empty={dataEmpty}
 			grid={grid}
-			title={dockerOrPodman(t`Docker Memory Usage`, isPodman)}
-			description={t`Memory usage of containers`}
-			cornerEl={<FilterBar />}
+			title={title ?? dockerOrPodman(t`Docker Memory Usage`, isPodman)}
+			description={description ?? t`Memory usage of containers`}
+			cornerEl={<ContainerFilterBar chartConfig={memoryConfig} store={filterStore} />}
+			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
-				customData={chartData.containerData}
+				customData={customData}
+				legend={true}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => {
 					const { value, unit } = formatBytes(val, false, Unit.Bytes, true)
@@ -130,7 +155,7 @@ export function ContainerMemoryChart({
 				}}
 				showTotal={true}
 				reverseStackOrder={true}
-				filter={filter}
+				hiddenKeys={filteredKeys}
 				truncate={true}
 				itemSorter={(a, b) => b.value - a.value}
 			/>

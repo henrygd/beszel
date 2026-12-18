@@ -45,6 +45,10 @@ func (um *UserManager) InitializeOAuthUserRole(e *core.RecordAuthWithOAuth2Reque
 		if e.CreateData == nil {
 			e.CreateData = make(map[string]any)
 		}
+		// Drop role modifiers so the default is always used.
+		for _, key := range []string{"+role", "role+", "role-"} {
+			delete(e.CreateData, key)
+		}
 		e.CreateData["role"] = oauthDefaultRole(e.App)
 	}
 	return e.Next()
@@ -61,7 +65,7 @@ func (um *UserManager) InitializeUserRole(e *core.RecordEvent) error {
 // Initialize user settings with defaults if not set
 func (um *UserManager) InitializeUserSettings(e *core.RecordEvent) error {
 	record := e.Record
-	// intialize settings with defaults (zero values can be ignored)
+	// initialize settings with defaults (zero values can be ignored)
 	settings := struct {
 		ChartTime string   `json:"chartTime"`
 		Emails    []string `json:"emails"`
