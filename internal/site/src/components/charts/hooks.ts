@@ -5,6 +5,7 @@ import type { ReadableAtom } from "nanostores"
 import type { ChartData, SystemStats, SystemStatsRecord } from "@/types"
 import type { DataPoint } from "./area-chart"
 import { $containerFilter, $containerStackFilter, $containerStacks } from "@/lib/stores"
+import { getContainerColors } from "@/lib/container-colors"
 import { containerInStack } from "@/lib/container-stacks"
 
 /** Chart configurations for CPU, memory, network, and disk I/O usage charts */
@@ -38,6 +39,9 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 			diskio: new Map<string, number>(),
 		}
 
+		// Number of records each container appears in
+		const recordCounts = new Map<string, number>()
+
 		// Process each data point to calculate totals
 		for (let i = 0; i < containerData.length; i++) {
 			const stats = containerData[i]
@@ -54,6 +58,8 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 				if (!containerStats) {
 					continue
 				}
+
+				recordCounts.set(containerName, (recordCounts.get(containerName) ?? 0) + 1)
 
 				// Accumulate metrics for CPU, memory, and network
 				const currentCpu = totalUsage.cpu.get(containerName) ?? 0
@@ -72,13 +78,8 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 			}
 		}
 
-		// Assign colors once, ordered by name, so each container keeps the same color across charts
-		const sortedByName = Array.from(totalUsage.cpu.keys()).sort((a, b) => a.localeCompare(b))
-		const colors = new Map<string, string>()
-		for (let i = 0; i < sortedByName.length; i++) {
-			const hue = ((i * 360) / sortedByName.length) % 360
-			colors.set(sortedByName[i], `hsl(${hue}, var(--chart-saturation), var(--chart-lightness))`)
-		}
+		// Assign colors once, so each container keeps the same color across charts
+		const colors = getContainerColors(recordCounts)
 
 		// Generate chart configurations for each metric type, ordered by that metric's usage
 		Object.entries(totalUsage).forEach(([chartType, usageMap]) => {
