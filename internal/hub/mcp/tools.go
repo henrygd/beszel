@@ -40,7 +40,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, power, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -51,7 +51,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
 			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
 			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported. " +
-			"inodes_pct is the root filesystem's inode usage, omitted when not reported.",
+			"inodes_pct is the root filesystem's inode usage, omitted when not reported. " +
+			"power_watts gives average watts per reported system or component power source.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
@@ -142,6 +143,7 @@ type systemCurrent struct {
 	Gpus         map[string]system.GPUData `json:"gpus,omitempty"`         // GPU id -> usage data
 	Filesystems  map[string]fsSummary      `json:"filesystems,omitempty"`  // mount point -> usage
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
+	Power        map[string]float64        `json:"power_watts,omitempty"`  // source -> average watts
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
 	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
 }
@@ -217,17 +219,18 @@ type statsSummary struct {
 }
 
 type statsSample struct {
-	Time      string   `json:"time"` // RFC3339
-	Cpu       float64  `json:"cpu_pct"`
-	Mem       float64  `json:"memory_pct"`
-	Disk      float64  `json:"disk_pct"`
-	Inodes    *float64 `json:"inodes_pct,omitempty"` // omitted when not reported
-	NetSent   uint64   `json:"net_sent_bps,omitzero"`
-	NetRecv   uint64   `json:"net_recv_bps,omitzero"`
-	NetErrors uint64   `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
-	NetDrops  uint64   `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
-	DiskRead  uint64   `json:"disk_read_bps,omitzero"`
-	DiskWrite uint64   `json:"disk_write_bps,omitzero"`
+	Time      string             `json:"time"` // RFC3339
+	Cpu       float64            `json:"cpu_pct"`
+	Mem       float64            `json:"memory_pct"`
+	Disk      float64            `json:"disk_pct"`
+	Inodes    *float64           `json:"inodes_pct,omitempty"` // omitted when not reported
+	NetSent   uint64             `json:"net_sent_bps,omitzero"`
+	NetRecv   uint64             `json:"net_recv_bps,omitzero"`
+	NetErrors uint64             `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
+	NetDrops  uint64             `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
+	DiskRead  uint64             `json:"disk_read_bps,omitzero"`
+	DiskWrite uint64             `json:"disk_write_bps,omitzero"`
+	Power     map[string]float64 `json:"power_watts,omitempty"`
 }
 
 type alertSummary struct {
@@ -401,7 +404,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if err := record.UnmarshalJSONField("stats", &s); err != nil {
 		return nil, err
 	}
-	current := &systemCurrent{}
+	current := &systemCurrent{Power: s.Power}
 	if len(s.Temperatures) > 0 {
 		current.Temperatures = s.Temperatures
 	}
@@ -443,7 +446,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
+		current.Fans == nil && len(current.Power) == 0 && current.Swap == nil && current.Tcp == nil {
 		return nil, nil
 	}
 	return current, nil
@@ -655,6 +658,7 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 	sample := statsSample{
 		Time: recordTime,
 		Cpu:  s.Cpu, Mem: s.MemPct, Disk: s.DiskPct,
+		Power: s.Power,
 	}
 	if s.InodesTotal > 0 {
 		pct := math.Round(s.InodesUsed/s.InodesTotal*100*100) / 100

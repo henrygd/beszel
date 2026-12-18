@@ -51,6 +51,7 @@ type GPUManager struct {
 	lastSnapshots map[uint16]map[string]*gpuSnapshot
 	// Per-card energy snapshots for Intel sysfs power calculation.
 	intelSysfsEnergySnapshots map[string]intelSysfsEnergySnapshot
+	macmonPower               *macmonPowerHistory
 }
 
 // gpuSnapshot stores the last observed incremental values for delta tracking

@@ -438,7 +438,8 @@ func TestMcpGetSystemStats(t *testing.T) {
 	// modern (bytes/s, with per-core usage), legacy network (MB/s) and legacy
 	// disk (MB/s) formats
 	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 80, "mp": 40, "dp": 20, "b": [2]uint64{1000, 2000}, "cpus": []uint16{70, 90},
-		"nie": map[string][4]uint64{"eth0": {1, 2, 3, 4}, "eth1": {10, 0, 0, 20}}}, 30)
+		"nie": map[string][4]uint64{"eth0": {1, 2, 3, 4}, "eth1": {10, 0, 0, 20}},
+		"pw":  map[string]float64{"dc_in": 2.449468, "ane": 0}}, 30)
 	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 40, "mp": 60, "dp": 40, "ns": 1, "nr": 2}, 20)
 	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "mp": 10, "dp": 10, "dr": 2, "dw": 1}, 10)
 
@@ -452,6 +453,8 @@ func TestMcpGetSystemStats(t *testing.T) {
 	// errors and discards are totals over all interfaces and directions
 	require.Equal(t, float64(13), samples[0].(map[string]any)["net_errors"])
 	require.Equal(t, float64(27), samples[0].(map[string]any)["net_discards"])
+	require.Equal(t, map[string]any{"dc_in": 2.449468, "ane": float64(0)}, samples[0].(map[string]any)["power_watts"])
+	require.NotContains(t, samples[1], "power_watts")
 	require.NotContains(t, samples[1], "net_errors")
 	require.NotContains(t, samples[1], "net_discards")
 	// legacy disk MB/s fields are converted to bytes/sec
@@ -1003,6 +1006,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 		"swap": [2]uint64{1073741824, 536870912},
 		"tcp":  [3]uint32{120, 35, 190},
 		"f":    map[string]uint16{"fan1": 1200},
+		"pw":   map[string]float64{"cpu": 0.054275, "ane": 0},
 		"efs":  map[string]any{"mnt/data": map[string]any{"d": 100, "du": 20, "rb": 4096, "wb": 2048}},
 		"bat":  [2]uint8{80, 1},
 		// per-core usage sent by current agents (a byte slice that json/v2
@@ -1016,6 +1020,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	require.Equal(t, float64(30), gpus["u"])
 	require.Equal(t, []any{float64(1073741824), float64(536870912)}, current["swap_bytes"])
 	require.Equal(t, map[string]any{"fan1": float64(1200)}, current["fans"])
+	require.Equal(t, map[string]any{"cpu": 0.054275, "ane": float64(0)}, current["power_watts"])
 	require.Equal(t, map[string]any{"established": float64(120), "time_wait": float64(35), "total": float64(190)}, current["tcp_connections"])
 	filesystems := current["filesystems"].(map[string]any)["mnt/data"].(map[string]any)
 	require.Equal(t, float64(4096), filesystems["read_bps"])

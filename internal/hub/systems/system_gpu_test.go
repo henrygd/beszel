@@ -42,3 +42,17 @@ func TestCreateRecordsGPUUtilization(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateRecordsSystemPower(t *testing.T) {
+	sys, app := newTestSystemWithHub(t)
+	power := map[string]float64{"dc_in": 2.449468, "cpu": 0.054275, "ane": 0}
+	_, err := sys.createRecords(&system.CombinedData{Stats: system.Stats{Power: power}})
+	require.NoError(t, err)
+
+	stored, err := app.FindFirstRecordByData("system_stats", "system", sys.Id)
+	require.NoError(t, err)
+	var stats system.Stats
+	require.NoError(t, stored.UnmarshalJSONField("stats", &stats))
+	require.Equal(t, "1m", stored.GetString("type"))
+	require.Equal(t, power, stats.Power)
+}

@@ -71,8 +71,9 @@ type Stats struct {
 	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`  // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
 	// Per-interface event counts since the previous sample: [errors sent, errors recv, discards sent, discards recv]
 	NetworkInterfaceErrors map[string][4]uint64 `json:"nie,omitempty" cbor:"44,keyasint,omitempty"`
-	InodesTotal            float64              `json:"it,omitzero" cbor:"45,keyasint,omitzero"` // root filesystem inode total
-	InodesUsed             float64              `json:"iu,omitzero" cbor:"46,keyasint,omitzero"` // root filesystem inode used
+	InodesTotal            float64              `json:"it,omitzero" cbor:"45,keyasint,omitzero"`   // root filesystem inode total
+	InodesUsed             float64              `json:"iu,omitzero" cbor:"46,keyasint,omitzero"`   // root filesystem inode used
+	Power                  map[string]float64   `json:"pw,omitempty" cbor:"47,keyasint,omitempty"` // average watts by source; missing keys are unavailable
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.

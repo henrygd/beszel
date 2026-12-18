@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add Apple Silicon system and component power charts using macmon (#3072)
+
 - Add alert for system reboots (#2029)
 
 - Limit chart legends to 5 items on narrow charts (#3070)
