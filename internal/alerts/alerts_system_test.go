@@ -170,6 +170,18 @@ func setDiskAlertValue(info *system.Info, stats *system.Stats, value float64) {
 	stats.DiskPct = value
 }
 
+func setInodesAlertValue(info *system.Info, stats *system.Stats, value float64) {
+	info.InodesPct = value
+	stats.InodesTotal = 100
+	stats.InodesUsed = value
+}
+
+// setExtraFsInodesAlertValue keeps root usage low, so only the extra filesystem can trigger the alert.
+func setExtraFsInodesAlertValue(info *system.Info, stats *system.Stats, value float64) {
+	setInodesAlertValue(info, stats, 5)
+	stats.ExtraFs = map[string]*system.FsStats{"data": {InodesTotal: 1000, InodesUsed: value * 10}}
+}
+
 func setBandwidthAlertValue(info *system.Info, stats *system.Stats, value [2]uint64) {
 	info.BandwidthBytes = value[0] + value[1]
 	stats.Bandwidth = value
@@ -219,6 +231,7 @@ func TestSystemAlertsOneMin(t *testing.T) {
 	}
 	testOneMinuteSystemAlert(t, "Memory", 50, setMemoryAlertValue, 51, 49)
 	testOneMinuteSystemAlert(t, "Disk", 50, setDiskAlertValue, 51, 49)
+	testOneMinuteSystemAlert(t, "Inodes", 50, setInodesAlertValue, 51, 49)
 	testOneMinuteSystemAlert(t, "Bandwidth", 50, setBandwidthAlertValue, [2]uint64{megabytesToBytes(26), megabytesToBytes(25)}, [2]uint64{megabytesToBytes(25), megabytesToBytes(24)})
 	testOneMinuteSystemAlert(t, "GPU", 50, setGPUAlertValue, 51, 49)
 	testOneMinuteSystemAlert(t, "Temperature", 70, setTemperatureAlertValue, 71, 69)
@@ -238,6 +251,8 @@ func TestSystemAlertsTwoMin(t *testing.T) {
 	}
 	testMultiMinuteSystemAlert(t, "Memory", 50, 2, setMemoryAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Disk", 50, 2, setDiskAlertValue, 10, 51, 48)
+	testMultiMinuteSystemAlert(t, "Inodes", 50, 2, setInodesAlertValue, 10, 51, 48)
+	testMultiMinuteSystemAlert(t, "Inodes", 50, 2, setExtraFsInodesAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Bandwidth", 50, 2, setBandwidthAlertValue, [2]uint64{megabytesToBytes(10), megabytesToBytes(10)}, [2]uint64{megabytesToBytes(26), megabytesToBytes(25)}, [2]uint64{megabytesToBytes(10), megabytesToBytes(10)})
 	testMultiMinuteSystemAlert(t, "GPU", 50, 2, setGPUAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Temperature", 70, 2, setTemperatureAlertValue, 10, 71, 67)
@@ -262,7 +277,7 @@ func TestCPUStateAlertWithoutBreakdown(t *testing.T) {
 	})
 }
 
-// TestSystemAlertsOneMinDescriptor checks that one-minute Temperature and Disk
+// TestSystemAlertsOneMinDescriptor checks that one-minute Temperature, Disk and Inodes
 // notifications name the sensor or disk over the threshold, like the averaged path.
 func TestSystemAlertsOneMinDescriptor(t *testing.T) {
 	tests := []struct {
@@ -306,6 +321,24 @@ func TestSystemAlertsOneMinDescriptor(t *testing.T) {
 				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 90}}},
 			},
 			want: "Usage of data averaged 90.00%",
+		},
+		{
+			name:      "root inodes",
+			alertName: "Inodes",
+			data: system.CombinedData{
+				Info:  system.Info{InodesPct: 90},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {InodesTotal: 100, InodesUsed: 40}}},
+			},
+			want: "Inode usage of root averaged 90.00%",
+		},
+		{
+			name:      "extra filesystem inodes",
+			alertName: "Inodes",
+			data: system.CombinedData{
+				Info:  system.Info{InodesPct: 30},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {InodesTotal: 100, InodesUsed: 90}}},
+			},
+			want: "Inode usage of data averaged 90.00%",
 		},
 		{
 			name:      "zfs pool with a display name",
@@ -370,4 +403,40 @@ func TestDiskAlertIgnoresExtraFsWithZeroTotal(t *testing.T) {
 
 		waitForSystemAlert(time.Minute)
 	})
+}
+
+func TestTemperatureAlertUsesUserUnit(t *testing.T) {
+	tests := []struct {
+		name     string
+		unitTemp string
+		want     string
+	}{
+		{"celsius by default", ``, "averaged 71.00°C"},
+		{"fahrenheit from the settings form", `,"unitTemp":"3"`, "averaged 159.80°F"},
+		{"fahrenheit stored as a number", `,"unitTemp":3`, "averaged 159.80°F"},
+		{"celsius selected", `,"unitTemp":"2"`, "averaged 71.00°C"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newSystemAlertTestFixture(t, "Temperature", 1, 70)
+			defer fixture.cleanup()
+
+			alertRecord, err := fixture.hub.FindRecordById("alerts", fixture.alertID)
+			require.NoError(t, err)
+			userSettings, err := fixture.hub.FindFirstRecordByFilter("user_settings", "user={:user}", map[string]any{"user": alertRecord.GetString("user")})
+			require.NoError(t, err)
+			userSettings.Set("settings", `{"emails":["test@example.com"],"webhooks":[]`+test.unitTemp+`}`)
+			require.NoError(t, fixture.hub.Save(userSettings))
+
+			synctest.Test(t, func(t *testing.T) {
+				submitValue(fixture, t, 71, setTemperatureAlertValue)
+				waitForSystemAlert(time.Second)
+
+				require.Equal(t, 1, fixture.hub.TestMailer.TotalSend())
+				assert.Contains(t, fixture.hub.TestMailer.LastMessage().Text, test.want)
+
+				waitForSystemAlert(time.Minute)
+			})
+		})
+	}
 }

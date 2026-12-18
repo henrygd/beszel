@@ -947,7 +947,7 @@ func createTestCombinedData() *system.CombinedData {
 			Mem:       8589934592, // 8GB
 			MemUsed:   4294967296, // 4GB
 			MemPct:    50.0,
-			SwapPct:   25.0,
+			SwapPct:   new(25.0),
 			DiskTotal: 1099511627776, // 1TB
 			DiskUsed:  549755813888,  // 512GB
 			DiskPct:   50.0,
@@ -958,7 +958,7 @@ func createTestCombinedData() *system.CombinedData {
 		Info: system.Info{
 			Uptime:       3600,
 			AgentVersion: "0.12.0",
-			SwapPct:      25.0,
+			SwapPct:      new(25.0),
 		},
 		Containers: []*container.Stats{
 			{

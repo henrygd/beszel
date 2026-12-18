@@ -1,4 +1,5 @@
 import type { RecordModel } from "pocketbase"
+import type { Theme } from "@/components/theme-provider"
 import type { Unit, Os, BatteryState, HourFormat, ConnectionType, ServiceStatus, ServiceSubState } from "@/lib/enums"
 
 // global window properties
@@ -70,6 +71,8 @@ export interface SystemInfo {
 	sp?: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode used percent */
+	ip?: number
 	/** battery percent and state */
 	bat?: [number, BatteryState]
 	/** bandwidth (mb) */
@@ -94,6 +97,8 @@ export interface SystemInfo {
 	efs?: Record<string, number>
 	/** services [totalServices, numFailedServices] */
 	sv?: [number, number]
+	/** unix timestamp of last agent data delivery */
+	ls?: number
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
@@ -147,6 +152,10 @@ export interface SystemStats {
 	du: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode total */
+	it?: number
+	/** root filesystem inode used */
+	iu?: number
 	/** disk I/O bytes [read, write] */
 	dio?: [number, number]
 	/** max disk I/O bytes [read, write] */
@@ -185,8 +194,12 @@ export interface SystemStats {
 	bats?: Record<string, number>
 	/** Wi-Fi RSSI (dBm) by interface */
 	wf?: Record<string, number>
+	/** tcp socket counts [established (incl. close_wait), time_wait, total] (Linux only) */
+	tcp?: [number, number, number]
 	/** network interfaces [upload bytes, download bytes, total upload bytes, total download bytes] */
 	ni?: Record<string, [number, number, number, number]>
+	/** network interface event counts in the record's interval [errors sent, errors recv, discards sent, discards recv] */
+	nie?: Record<string, [number, number, number, number]>
 }
 
 export interface GPUData {
@@ -292,6 +305,10 @@ export interface ExtraFsStats {
 	d: number
 	/** disk used (gb) */
 	du: number
+	/** inode total */
+	it?: number
+	/** inode used */
+	iu?: number
 	/** read per second (bytes) */
 	rb: number
 	/** write per second (bytes) */
@@ -470,6 +487,8 @@ export interface UserSettings {
 	colorCrit?: number
 	hourFormat?: HourFormat
 	layoutWidth?: number
+	theme?: Theme
+	cpuFixed?: boolean
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
@@ -496,9 +515,16 @@ export interface UserSettings {
 	packageUpdateSortMode?: Array<{ id: string; desc: boolean }>
 	alertsHistoryCols?: Record<string, boolean>
 	alertsHistorySortMode?: Array<{ id: string; desc: boolean }>
+	pveCols?: Record<string, boolean>
+	pveSortMode?: Array<{ id: string; desc: boolean }>
+	pveSortModeSystem?: Array<{ id: string; desc: boolean }>
 	grid?: boolean
 	displayMode?: "default" | "tabs"
+	/** Sync hover position across charts (#611) */
+	chartSync?: ChartSync
 }
+
+export type ChartSync = "off" | "crosshair" | "tooltip"
 
 type ChartDataContainer = {
 	created: number | null

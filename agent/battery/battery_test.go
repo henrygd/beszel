@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"howett.net/plist"
 )
 
 func TestPrimarySelection(t *testing.T) {
@@ -45,4 +46,25 @@ func TestNormalizeBatteriesStripsInvalidUTF8(t *testing.T) {
 	for _, b := range bats {
 		assert.True(t, utf8.ValidString(b.Name))
 	}
+}
+
+// A charger serial with invalid XML bytes must not fail the whole decode (#3016).
+func TestSanitizeXML(t *testing.T) {
+	doc := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<array>
+	<dict>
+		<key>SerialString</key>
+		<string>PD` + "\x0e\x1b\xf8\uffff" + `</string>
+		<key>CurrentCapacity</key>
+		<integer>83</integer>
+	</dict>
+</array>
+</plist>`)
+
+	var decoded []struct{ CurrentCapacity int }
+	_, err := plist.Unmarshal(sanitizeXML(doc), &decoded)
+	require.NoError(t, err)
+	require.Len(t, decoded, 1)
+	assert.Equal(t, 83, decoded[0].CurrentCapacity)
 }

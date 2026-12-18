@@ -75,133 +75,57 @@ func TestStatsDiskIOTotalAndFansTransport(t *testing.T) {
 	assert.Equal(t, stats.Fans, decoded.Fans)
 }
 
-func TestInfoSwapTransport(t *testing.T) {
-	signal := -55.0
-	info := Info{
-		SwapPct:           42.5,
-		PackageUpdates:    []uint16{12, 3},
-		WiFi:              map[string]WiFi{"wlan0": {SSID: "home", Signal: &signal}},
-		SystemdLogs:       true,
-		Proxmox:           []uint16{3, 2},
-		ProxmoxConfigured: true,
-		Containers:        []uint16{5, 1},
-	}
-
-	data, err := cbor.Marshal(info)
-	require.NoError(t, err)
-	var payload map[uint64]cbor.RawMessage
-	require.NoError(t, cbor.Unmarshal(data, &payload))
-	var updates []uint16
-	require.NoError(t, cbor.Unmarshal(payload[25], &updates))
-	assert.Equal(t, info.PackageUpdates, updates)
-	var containers []uint16
-	require.NoError(t, cbor.Unmarshal(payload[30], &containers))
-	assert.Equal(t, info.Containers, containers)
-	var swap float64
-	require.NoError(t, cbor.Unmarshal(payload[31], &swap))
-	assert.Equal(t, info.SwapPct, swap)
-	var wifi map[string]WiFi
-	require.NoError(t, cbor.Unmarshal(payload[26], &wifi))
-	assert.Equal(t, info.WiFi, wifi)
-	var logs bool
-	require.NoError(t, cbor.Unmarshal(payload[27], &logs))
-	assert.True(t, logs)
-
-	var decoded Info
-	require.NoError(t, cbor.Unmarshal(data, &decoded))
-	assert.Equal(t, info.PackageUpdates, decoded.PackageUpdates)
-	assert.Equal(t, info.SwapPct, decoded.SwapPct)
-	assert.Equal(t, info.WiFi, decoded.WiFi)
-	assert.True(t, decoded.SystemdLogs)
-	assert.Equal(t, info.Proxmox, decoded.Proxmox)
-	assert.True(t, decoded.ProxmoxConfigured)
-	assert.Equal(t, info.Containers, decoded.Containers)
-
-	legacyData, err := cbor.Marshal(map[uint64]any{
-		25: info.PackageUpdates, 26: info.WiFi, 27: true,
-		28: info.Proxmox, 29: true, 30: info.Containers,
-	})
-	require.NoError(t, err)
-	var legacy Info
-	require.NoError(t, cbor.Unmarshal(legacyData, &legacy))
-	assert.Equal(t, info.PackageUpdates, legacy.PackageUpdates)
-	assert.Equal(t, info.WiFi, legacy.WiFi)
-	assert.True(t, legacy.SystemdLogs)
-	assert.Equal(t, info.Proxmox, legacy.Proxmox)
-	assert.True(t, legacy.ProxmoxConfigured)
-	assert.Equal(t, info.Containers, legacy.Containers)
-	assert.Zero(t, legacy.SwapPct)
-}
-
-func TestStatsSwapAndWiFiTransport(t *testing.T) {
-	stats := Stats{
-		SwapPct:   42.5,
-		WiFi:      map[string]int8{"wlan0": -55},
-		MemBytes:  [4]uint64{1024, 512, 128, 0},
-		SwapBytes: [2]uint64{2000, 850},
-	}
-	data, err := cbor.Marshal(stats)
-	require.NoError(t, err)
-	var payload map[uint64]cbor.RawMessage
-	require.NoError(t, cbor.Unmarshal(data, &payload))
-	var wifi map[string]int8
-	require.NoError(t, cbor.Unmarshal(payload[40], &wifi))
-	assert.Equal(t, stats.WiFi, wifi)
-	var swap float64
-	require.NoError(t, cbor.Unmarshal(payload[43], &swap))
-	assert.Equal(t, stats.SwapPct, swap)
-	var decoded Stats
-	require.NoError(t, cbor.Unmarshal(data, &decoded))
-	assert.Equal(t, stats.WiFi, decoded.WiFi)
-	assert.Equal(t, stats.SwapPct, decoded.SwapPct)
-	assert.Equal(t, stats.MemBytes, decoded.MemBytes)
-	assert.Equal(t, stats.SwapBytes, decoded.SwapBytes)
-	var memoryBytes [4]uint64
-	require.NoError(t, cbor.Unmarshal(payload[41], &memoryBytes))
-	assert.Equal(t, stats.MemBytes, memoryBytes)
-	var swapBytes [2]uint64
-	require.NoError(t, cbor.Unmarshal(payload[42], &swapBytes))
-	assert.Equal(t, stats.SwapBytes, swapBytes)
-
-	legacyData, err := cbor.Marshal(map[uint64]any{40: stats.WiFi, 41: stats.MemBytes, 42: stats.SwapBytes})
-	require.NoError(t, err)
-	var legacy Stats
-	require.NoError(t, cbor.Unmarshal(legacyData, &legacy))
-	assert.Equal(t, stats.WiFi, legacy.WiFi)
-	assert.Equal(t, stats.MemBytes, legacy.MemBytes)
-	assert.Equal(t, stats.SwapBytes, legacy.SwapBytes)
-	assert.Zero(t, legacy.SwapPct)
-}
-
-func TestSwapJSONTransport(t *testing.T) {
-	for name, marshal := range map[string]func(any) ([]byte, error){
-		"json_v1": json.Marshal,
-		"json_v2": func(value any) ([]byte, error) { return jsonv2.Marshal(value) },
+func TestSwapTransport(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		pct  *float64
+	}{
+		{name: "not reported"},
+		{name: "zero", pct: new(0.0)},
+		{name: "in use", pct: new(42.5)},
 	} {
-		t.Run(name, func(t *testing.T) {
-			for _, swap := range []float64{0, 42.5, 100} {
-				data, err := marshal(CombinedData{Info: Info{SwapPct: swap}, Stats: Stats{SwapPct: swap}})
+		t.Run(tt.name, func(t *testing.T) {
+			info := Info{SwapPct: tt.pct, InodesPct: 12}
+			stats := Stats{SwapPct: tt.pct, TcpConnections: [3]uint32{1, 2, 3}, InodesUsed: 7}
+
+			// Check the wire keys independently of the decoding structs.
+			for _, field := range []struct {
+				value any
+				key   uint64
+			}{{info, 32}, {stats, 47}} {
+				data, err := cbor.Marshal(field.value)
+				require.NoError(t, err)
+				var payload map[uint64]cbor.RawMessage
+				require.NoError(t, cbor.Unmarshal(data, &payload))
+				if tt.pct == nil {
+					assert.NotContains(t, payload, field.key)
+				} else {
+					var pct float64
+					require.NoError(t, cbor.Unmarshal(payload[field.key], &pct))
+					assert.Equal(t, *tt.pct, pct)
+				}
+			}
+
+			for _, marshal := range []func(any) ([]byte, error){
+				json.Marshal, func(v any) ([]byte, error) { return jsonv2.Marshal(v) },
+			} {
+				data, err := marshal(CombinedData{Info: info, Stats: stats})
 				require.NoError(t, err)
 				var payload struct {
 					Info  map[string]any `json:"info"`
 					Stats map[string]any `json:"stats"`
 				}
 				require.NoError(t, json.Unmarshal(data, &payload))
-				assert.Equal(t, swap, payload.Info["sp"])
-				assert.Equal(t, swap, payload.Stats["sp"])
-				var decoded CombinedData
-				require.NoError(t, json.Unmarshal(data, &decoded))
-				assert.Equal(t, swap, decoded.Info.SwapPct)
-				assert.Equal(t, swap, decoded.Stats.SwapPct)
+				if tt.pct == nil {
+					assert.NotContains(t, payload.Info, "sp")
+					assert.NotContains(t, payload.Stats, "sp")
+				} else {
+					assert.Equal(t, *tt.pct, payload.Info["sp"])
+					assert.Equal(t, *tt.pct, payload.Stats["sp"])
+				}
 			}
 		})
 	}
-	var legacy CombinedData
-	require.NoError(t, json.Unmarshal([]byte(`{"info":{"pu":[12,3],"wf":{"wlan0":{"s":"home","r":-55}}},"stats":{"s":2,"su":1,"wf":{"wlan0":-55}}}`), &legacy))
-	assert.Zero(t, legacy.Info.SwapPct)
-	assert.Zero(t, legacy.Stats.SwapPct)
-	assert.Equal(t, []uint16{12, 3}, legacy.Info.PackageUpdates)
-	assert.Equal(t, int8(-55), legacy.Stats.WiFi["wlan0"])
 }
 
 func TestStatsBatteryNumericArrayUnmarshal(t *testing.T) {

@@ -43,9 +43,11 @@ export function BandwidthChart({
 				</div>
 			}
 			description={t`Network traffic of public interfaces`}
+			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
+				legend={true}
 				maxToggled={showMax}
 				dataPoints={[
 					{
@@ -198,10 +200,12 @@ export function ContainerNetworkChart({
 			title={title ?? dockerOrPodman(t`Docker Network I/O`, isPodman)}
 			description={description ?? t`Network traffic of containers`}
 			cornerEl={<ContainerFilterBar chartConfig={networkConfig} store={filterStore} />}
+			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
 				customData={customData}
+				legend={true}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => {
 					const { value, unit: tickUnit } = formatBytes(val, true, unit, false)

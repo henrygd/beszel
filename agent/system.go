@@ -218,6 +218,9 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	// network stats (per cache interval)
 	a.updateNetworkStats(cacheTimeMs, &systemStats)
 
+	// tcp connection counts (cheap kernel counters, so read on every call)
+	systemStats.TcpConnections = getTcpConnections()
+
 	// temperatures
 	// TODO: maybe refactor to methods on systemStats
 	a.updateTemperatures(&systemStats)
@@ -272,6 +275,10 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	a.systemInfo.MemPct = systemStats.MemPct
 	a.systemInfo.SwapPct = systemStats.SwapPct
 	a.systemInfo.DiskPct = systemStats.DiskPct
+	a.systemInfo.InodesPct = 0
+	if systemStats.InodesTotal > 0 {
+		a.systemInfo.InodesPct = utils.TwoDecimals(systemStats.InodesUsed / systemStats.InodesTotal * 100)
+	}
 	a.systemInfo.Battery = systemStats.Battery
 	a.systemInfo.Uptime, _ = getUptime()
 	a.systemInfo.BandwidthBytes = systemStats.Bandwidth[0] + systemStats.Bandwidth[1]
@@ -350,16 +357,6 @@ func readLines(r io.Reader) []string {
 		lines = append(lines, scanner.Text())
 	}
 	return lines
-}
-
-// calculateSwapUsage derives the percentage from bytes before rounding the GiB counters.
-func calculateSwapUsage(total, used uint64) (totalGiB, usedGiB, usedPct float64) {
-	totalGiB = utils.BytesToGigabytes(total)
-	usedGiB = utils.BytesToGigabytes(used)
-	if total > 0 {
-		usedPct = utils.TwoDecimals(float64(used) / float64(total) * 100)
-	}
-	return
 }
 
 // calculateHostMemoryUsage derives counters defensively because /proc/meminfo may
