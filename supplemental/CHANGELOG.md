@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Monitor systemd timers by default and show their schedule, last run and next run (#2877)
+- Show the schedule, last run, next run and last result of monitored systemd timers (#3073)
 
 - Save theme preference to user settings so it persists across browsers (#2167)
 
