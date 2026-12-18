@@ -164,6 +164,8 @@
 
 - Fix realtime subscriptions continuing after leaving a page (#3037, #2917)
 
+- Fix temperature alerts ignoring the temperature unit setting in the alert sheet, alert history and notifications (#2962)
+
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 
 - Add sort and column settings to the Proxmox guests table, saved to user settings like other tables (#3039)
