@@ -607,25 +607,44 @@ function SystemdSheet({
 						</div>
 					</div>
 
-					<div>
-						<h3 className="text-sm font-medium mb-3">
-							<Trans>Runtime Metrics</Trans>
-						</h3>
-						<div className="border rounded-md">
-							<table className="w-full text-sm">
-								<tbody>
-									{renderRow("mainPid", t`Main PID`, mainPidValue, true)}
-									{renderRow("execMainPid", t`Exec main PID`, execMainPidValue)}
-									{renderRow("tasks", t`Tasks`, tasks, true)}
-									{renderRow("cpuTime", t`CPU time`, cpuTime)}
-									{renderRow("memory", t`Memory`, memoryCurrent, true)}
-									{renderRow("memoryPeak", capitalize(t`Memory Peak`), memoryPeak)}
-									{renderRow("memoryLimit", t`Memory limit`, memoryLimit)}
-									{renderRow("restarts", t`Restarts`, restartsValue, true)}
-								</tbody>
-							</table>
+					{details?.TimerSchedule && (
+						<div>
+							<h3 className="text-sm font-medium mb-3">
+								<Trans>Timer</Trans>
+							</h3>
+							<div className="border rounded-md">
+								<table className="w-full text-sm">
+									<tbody>
+										{renderRow("schedule", t`Schedule`, details.TimerSchedule.join(", ") || undefined, true)}
+										{renderRow("lastRun", t`Last run`, formatTimestamp(details.LastTriggerUSec), true)}
+										{renderRow("nextRun", t`Next run`, formatTimestamp(details.NextElapseUSec), true)}
+									</tbody>
+								</table>
+							</div>
 						</div>
-					</div>
+					)}
+
+					{!service.name.endsWith(".timer") && (
+						<div>
+							<h3 className="text-sm font-medium mb-3">
+								<Trans>Runtime Metrics</Trans>
+							</h3>
+							<div className="border rounded-md">
+								<table className="w-full text-sm">
+									<tbody>
+										{renderRow("mainPid", t`Main PID`, mainPidValue, true)}
+										{renderRow("execMainPid", t`Exec main PID`, execMainPidValue)}
+										{renderRow("tasks", t`Tasks`, tasks, true)}
+										{renderRow("cpuTime", t`CPU time`, cpuTime)}
+										{renderRow("memory", t`Memory`, memoryCurrent, true)}
+										{renderRow("memoryPeak", capitalize(t`Memory Peak`), memoryPeak)}
+										{renderRow("memoryLimit", t`Memory limit`, memoryLimit)}
+										{renderRow("restarts", t`Restarts`, restartsValue, true)}
+									</tbody>
+								</table>
+							</div>
+						</div>
+					)}
 
 					<div className="hidden has-[tr]:block">
 						<h3 className="text-sm font-medium mb-3">

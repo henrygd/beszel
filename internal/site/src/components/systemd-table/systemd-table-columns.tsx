@@ -18,6 +18,7 @@ import { t } from "@lingui/core/macro"
 function getSubStateColor(subState: ServiceSubState) {
 	switch (subState) {
 		case ServiceSubState.Running:
+		case ServiceSubState.Waiting:
 			return "bg-green-500"
 		case ServiceSubState.Failed:
 			return "bg-red-500"
