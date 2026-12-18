@@ -47,6 +47,11 @@ func setCollectionAuthSettings(app core.App) error {
 	if err := app.Save(superusersCollection); err != nil {
 		return err
 	}
+
+	// configure an OIDC provider from OIDC_* env vars
+	if err := configureOIDC(usersCollection); err != nil {
+		return err
+	}
 	if err := app.Save(usersCollection); err != nil {
 		return err
 	}
