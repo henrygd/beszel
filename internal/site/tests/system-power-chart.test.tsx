@@ -8,6 +8,7 @@ mock.module("@lingui/core/macro", () => ({ t: (strings: TemplateStringsArray) =>
 const { formatPower, SystemPowerChart, systemPowerPoints } = await import(
 	"../src/components/routes/system/charts/system-power-chart"
 )
+const { ChartLegendContent } = await import("../src/components/ui/chart")
 
 function record(pw?: Record<string, number>): SystemStatsRecord {
 	return {
@@ -44,6 +45,18 @@ describe("system power chart", () => {
 		expect(points.map(({ label }) => label)).toEqual(["DC input", "System estimate", "CPU", "Neural Engine"])
 		expect(history.map(points[0].dataKey)).toEqual([2.449468, undefined, undefined])
 		expect(history.map(points[3].dataKey)).toEqual([0, undefined, undefined])
+	})
+
+	test("puts extra series in an interactive menu on narrow charts", () => {
+		const payload = ["DC input", "System estimate", "Chip", "CPU", "GPU", "Neural Engine", "Memory (DRAM)"].map(
+			(value) => ({ value })
+		)
+		const html = renderToStaticMarkup(
+			<ChartLegendContent chartWidth={390} payload={payload} onSeriesToggle={() => {}} />
+		)
+		expect(html.match(/aria-pressed=/g)).toHaveLength(5)
+		expect(html).toContain('aria-haspopup="menu"')
+		expect(html).toContain(">+2</button>")
 	})
 
 	test("formats watts without rounding sub-watt readings to zero", () => {

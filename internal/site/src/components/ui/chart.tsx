@@ -3,6 +3,7 @@ import * as React from "react"
 import * as RechartsPrimitive from "recharts"
 import { chartTimeData, cn, formatNumber } from "@/lib/utils"
 import type { ChartTimes } from "@/types"
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "./dropdown-menu"
 import { Separator } from "./separator"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
 import type { AxisDomain } from "recharts/types/util/types"
@@ -381,6 +382,9 @@ const ChartLegend = RechartsPrimitive.Legend
 
 /** Max number of items listed in a chart legend; the rest are shown in a "+N" tooltip */
 const LEGEND_LIMIT = 10
+/** Limit for narrow charts, such as two per row, so the legend doesn't take up much of the chart */
+const LEGEND_LIMIT_NARROW = 5
+const LEGEND_NARROW_WIDTH = 900
 
 const ChartLegendContent = React.forwardRef<
 	HTMLDivElement,
@@ -391,14 +395,17 @@ const ChartLegendContent = React.forwardRef<
 			reverse?: boolean
 			/** Item names to leave out of the legend */
 			exclude?: Set<string>
+			/** Width of the chart, passed in by recharts */
+			chartWidth?: number
 			onSeriesToggle?: (label: string) => void
 		}
->(({ className, payload, verticalAlign = "bottom", reverse = false, exclude, onSeriesToggle }, ref) => {
+>(({ className, payload, verticalAlign = "bottom", reverse = false, exclude, chartWidth, onSeriesToggle }, ref) => {
 	const items = (reverse ? [...(payload ?? [])].reverse() : (payload ?? [])).filter((item) => !exclude?.has(item.value))
 	if (!items.length) {
 		return null
 	}
-	const overflow = items.slice(LEGEND_LIMIT)
+	const limit = chartWidth && chartWidth < LEGEND_NARROW_WIDTH ? LEGEND_LIMIT_NARROW : LEGEND_LIMIT
+	const overflow = items.slice(limit)
 
 	return (
 		<div
@@ -409,7 +416,7 @@ const ChartLegendContent = React.forwardRef<
 				className
 			)}
 		>
-			{items.slice(0, LEGEND_LIMIT).map((item) => (
+			{items.slice(0, limit).map((item) => (
 				<ChartLegendItem key={item.value} item={item} onSeriesToggle={onSeriesToggle} />
 			))}
 			{overflow.length > 0 && <ChartLegendOverflow items={overflow} onSeriesToggle={onSeriesToggle} />}
@@ -420,7 +427,7 @@ ChartLegendContent.displayName = "ChartLegend"
 
 type LegendPayloadItem = NonNullable<RechartsPrimitive.LegendProps["payload"]>[number]
 
-/** "+N" that shows the hidden legend items in a tooltip on hover */
+/** "+N" shows the hidden legend items. */
 function ChartLegendOverflow({
 	items,
 	onSeriesToggle,
@@ -431,18 +438,39 @@ function ChartLegendOverflow({
 	// React events bubble through the tooltip portal to the recharts wrapper, which would
 	// otherwise treat moving over the (plot-overlapping) tooltip as hovering the chart
 	const stopPropagation = (e: React.MouseEvent) => e.stopPropagation()
+	const trigger = (
+		<button type="button" className="text-muted-foreground hover:text-foreground" onMouseMove={stopPropagation}>
+			+{items.length}
+		</button>
+	)
+
+	if (onSeriesToggle) {
+		return (
+			<DropdownMenu modal={false}>
+				<DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+				<DropdownMenuContent onMouseMove={stopPropagation}>
+					{items.map((item) => (
+						<DropdownMenuCheckboxItem
+							key={item.value}
+							checked={!item.inactive}
+							onSelect={(event) => event.preventDefault()}
+							onCheckedChange={() => onSeriesToggle(item.value)}
+						>
+							<ChartLegendItem item={item} />
+						</DropdownMenuCheckboxItem>
+					))}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		)
+	}
 
 	return (
 		<Tooltip>
-			<TooltipTrigger asChild>
-				<button type="button" className="text-muted-foreground hover:text-foreground" onMouseMove={stopPropagation}>
-					+{items.length}
-				</button>
-			</TooltipTrigger>
+			<TooltipTrigger asChild>{trigger}</TooltipTrigger>
 			<TooltipContent className="rounded-lg px-2.5 py-1.5 text-xs shadow-xl" onMouseMove={stopPropagation}>
 				<div className="grid gap-1.5 max-h-72 overflow-y-auto">
 					{items.map((item) => (
-						<ChartLegendItem key={item.value} item={item} onSeriesToggle={onSeriesToggle} />
+						<ChartLegendItem key={item.value} item={item} />
 					))}
 				</div>
 			</TooltipContent>

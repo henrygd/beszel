@@ -2,6 +2,10 @@
 
 - Add Apple Silicon system and component power charts using macmon
 
+- Limit chart legends to 5 items on narrow charts (#3070)
+
+- Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
+
 - Add inode usage charts and alerts (#2610)
 
 - Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
