@@ -97,6 +97,7 @@ const (
 	collectorSourceIntelSysfs   collectorSource = "intel_sysfs"
 	collectorSourceAmdSysfs     collectorSource = "amd_sysfs"
 	collectorSourceRocmSMI      collectorSource = collectorSource(rocmSmiCmd)
+	collectorSourceRadeontop    collectorSource = collectorSource(radeontopCmd)
 	collectorSourceMacmon       collectorSource = collectorSource(macmonCmd)
 	collectorSourcePowermetrics collectorSource = collectorSource(powermetricsCmd)
 	collectorGroupNvidia        string          = "nvidia"
@@ -114,6 +115,7 @@ func isValidCollectorSource(source collectorSource) bool {
 		collectorSourceIntelSysfs,
 		collectorSourceAmdSysfs,
 		collectorSourceRocmSMI,
+		collectorSourceRadeontop,
 		collectorSourceMacmon,
 		collectorSourcePowermetrics:
 		return true
@@ -125,6 +127,7 @@ func isValidCollectorSource(source collectorSource) bool {
 type gpuCapabilities struct {
 	hasNvidiaSmi    bool
 	hasRocmSmi      bool
+	hasRadeontop    bool
 	hasAmdSysfs     bool
 	hasTegrastats   bool
 	hasIntelGpuTop  bool
@@ -538,6 +541,9 @@ func (gm *GPUManager) discoverGpuCapabilities() gpuCapabilities {
 	if _, err := exec.LookPath(rocmSmiCmd); err == nil {
 		caps.hasRocmSmi = true
 	}
+	if _, err := exec.LookPath(radeontopCmd); err == nil && caps.hasAmdSysfs {
+		caps.hasRadeontop = true
+	}
 	if _, err := exec.LookPath(tegraStatsCmd); err == nil {
 		caps.hasTegrastats = true
 	}
@@ -671,6 +677,15 @@ func (gm *GPUManager) collectorDefinitions(caps gpuCapabilities) map[collectorSo
 			start: func(_ func()) bool {
 				gm.startRocmSmiCollector(4300 * time.Millisecond)
 				return true
+			},
+		},
+		// Opt-in only (GPU_COLLECTOR=radeontop): never part of the automatic order. Usage comes from
+		// radeontop's GRBM counters; name, memory, temperature and power still come from amdgpu sysfs.
+		collectorSourceRadeontop: {
+			group:     collectorGroupAmd,
+			available: caps.hasRadeontop,
+			start: func(_ func()) bool {
+				return gm.startRadeontopCollector()
 			},
 		},
 		collectorSourceNVTop: {
