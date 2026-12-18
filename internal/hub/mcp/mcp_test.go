@@ -403,8 +403,8 @@ func TestMcpInodes(t *testing.T) {
 	require.NotContains(t, data["summary"], "max_inodes_pct")
 	require.NotContains(t, callTool(t, session, "get_system", map[string]any{"system": "user-system-1"}), "inodes_pct")
 
-	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 600, "ip": 60}, 30)
-	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 800, "ip": 80,
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 600}, 30)
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 800,
 		"efs": map[string]any{
 			"data":  map[string]any{"d": 100, "du": 20, "it": 5000, "iu": 1234},
 			"empty": map[string]any{"d": 100, "du": 0, "it": 5000},

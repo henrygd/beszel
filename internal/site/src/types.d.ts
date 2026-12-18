@@ -151,8 +151,6 @@ export interface SystemStats {
 	it?: number
 	/** root filesystem inode used */
 	iu?: number
-	/** root filesystem inode used percent */
-	ip?: number
 	/** disk I/O bytes [read, write] */
 	dio?: [number, number]
 	/** max disk I/O bytes [read, write] */

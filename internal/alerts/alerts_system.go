@@ -302,15 +302,11 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 				if alert.mapSums == nil {
 					alert.mapSums = make(map[string]float32, len(stats.ExtraFs)+1)
 				}
-				if _, ok := alert.mapSums["root"]; !ok {
-					alert.mapSums["root"] = 0.0
+				if stats.InodesTotal > 0 {
+					alert.mapSums["root"] += float32(stats.InodesUsed / stats.InodesTotal * 100)
 				}
-				alert.mapSums["root"] += float32(stats.Inodes)
 				for key, fs := range stats.ExtraFs {
 					if fs.InodesTotal > 0 {
-						if _, ok := alert.mapSums[key]; !ok {
-							alert.mapSums[key] = 0.0
-						}
 						alert.mapSums[key] += float32(fs.InodesUsed / fs.InodesTotal * 100)
 					}
 				}
@@ -379,8 +375,7 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			alert.val = float64(maxPct / float32(alert.count))
 		case "Inodes":
 			maxPct := float32(0)
-			for key, value := range alert.mapSums {
-				sumPct := float32(value)
+			for key, sumPct := range alert.mapSums {
 				if sumPct > maxPct {
 					maxPct = sumPct
 					alert.descriptor = inodeAlertDescriptor(key)

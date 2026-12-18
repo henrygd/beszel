@@ -657,7 +657,8 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		Cpu:  s.Cpu, Mem: s.MemPct, Disk: s.DiskPct,
 	}
 	if s.InodesTotal > 0 {
-		sample.Inodes = &s.InodesPct
+		pct := math.Round(s.InodesUsed/s.InodesTotal*100*100) / 100
+		sample.Inodes = &pct
 	}
 	switch {
 	case s.Bandwidth[0] > 0 || s.Bandwidth[1] > 0:
@@ -723,13 +724,13 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		}
 		summary.AvgDisk += s.DiskPct
 		summary.MaxDisk = max(summary.MaxDisk, s.DiskPct)
-		if s.InodesTotal > 0 {
-			inodesSum += s.InodesPct
-			inodesMax = max(inodesMax, s.InodesPct)
-			inodesCount++
-		}
 		// sample conversion applies the deprecated-field fallbacks
 		sample := newStatsSample("", s)
+		if sample.Inodes != nil {
+			inodesSum += *sample.Inodes
+			inodesMax = max(inodesMax, *sample.Inodes)
+			inodesCount++
+		}
 		avgBandwidth[0] += float64(sample.NetSent)
 		avgBandwidth[1] += float64(sample.NetRecv)
 		avgDiskIO[0] += float64(sample.DiskRead)

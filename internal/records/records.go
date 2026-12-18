@@ -337,7 +337,6 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		if stats.InodesTotal > 0 {
 			sum.InodesTotal += stats.InodesTotal
 			sum.InodesUsed += stats.InodesUsed
-			sum.InodesPct += stats.InodesPct
 			inodeCount++
 		}
 		sum.NetworkSent += stats.NetworkSent
@@ -563,7 +562,6 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	if inodeCount > 0 {
 		sum.InodesTotal = twoDecimals(sum.InodesTotal / inodeCount)
 		sum.InodesUsed = twoDecimals(sum.InodesUsed / inodeCount)
-		sum.InodesPct = twoDecimals(sum.InodesPct / inodeCount)
 	}
 	sum.DiskIO[0] = sum.DiskIO[0] / uint64(count)
 	sum.DiskIO[1] = sum.DiskIO[1] / uint64(count)

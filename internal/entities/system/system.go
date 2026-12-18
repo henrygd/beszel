@@ -73,7 +73,6 @@ type Stats struct {
 	NetworkInterfaceErrors map[string][4]uint64 `json:"nie,omitempty" cbor:"44,keyasint,omitempty"`
 	InodesTotal            float64              `json:"it,omitzero" cbor:"45,keyasint,omitzero"` // root filesystem inode total
 	InodesUsed             float64              `json:"iu,omitzero" cbor:"46,keyasint,omitzero"` // root filesystem inode used
-	InodesPct              float64              `json:"ip,omitzero" cbor:"47,keyasint,omitzero"` // root filesystem inode used percent
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.

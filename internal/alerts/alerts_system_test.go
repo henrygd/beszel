@@ -172,9 +172,14 @@ func setDiskAlertValue(info *system.Info, stats *system.Stats, value float64) {
 
 func setInodesAlertValue(info *system.Info, stats *system.Stats, value float64) {
 	info.InodesPct = value
-	stats.InodesPct = value
 	stats.InodesTotal = 100
 	stats.InodesUsed = value
+}
+
+// setExtraFsInodesAlertValue keeps root usage low, so only the extra filesystem can trigger the alert.
+func setExtraFsInodesAlertValue(info *system.Info, stats *system.Stats, value float64) {
+	setInodesAlertValue(info, stats, 5)
+	stats.ExtraFs = map[string]*system.FsStats{"data": {InodesTotal: 1000, InodesUsed: value * 10}}
 }
 
 func setBandwidthAlertValue(info *system.Info, stats *system.Stats, value [2]uint64) {
@@ -247,6 +252,7 @@ func TestSystemAlertsTwoMin(t *testing.T) {
 	testMultiMinuteSystemAlert(t, "Memory", 50, 2, setMemoryAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Disk", 50, 2, setDiskAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Inodes", 50, 2, setInodesAlertValue, 10, 51, 48)
+	testMultiMinuteSystemAlert(t, "Inodes", 50, 2, setExtraFsInodesAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Bandwidth", 50, 2, setBandwidthAlertValue, [2]uint64{megabytesToBytes(10), megabytesToBytes(10)}, [2]uint64{megabytesToBytes(26), megabytesToBytes(25)}, [2]uint64{megabytesToBytes(10), megabytesToBytes(10)})
 	testMultiMinuteSystemAlert(t, "GPU", 50, 2, setGPUAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Temperature", 70, 2, setTemperatureAlertValue, 10, 71, 67)

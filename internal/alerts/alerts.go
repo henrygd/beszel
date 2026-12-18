@@ -55,7 +55,8 @@ type SystemAlertStats struct {
 	CpuBreakdown []float64                     `json:"cpub"`
 	Mem          float64                       `json:"mp"`
 	Disk         float64                       `json:"dp"`
-	Inodes       float64                       `json:"ip"`
+	InodesTotal  float64                       `json:"it"`
+	InodesUsed   float64                       `json:"iu"`
 	Bandwidth    [2]uint64                     `json:"b"`
 	GPU          map[string]SystemAlertGPUData `json:"g"`
 	Temperatures map[string]float32            `json:"t"`
