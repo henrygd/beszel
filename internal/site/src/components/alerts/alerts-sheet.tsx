@@ -37,6 +37,24 @@ const roundToStep = (val: number, step: number) => Number((Math.round(val / step
 /** Number input step and minimum for a unit, which may be finer than the slider */
 const getInputRange = ({ min, step, inputStep = step }: AlertUnit) => ({ step: inputStep, min: Math.min(min, inputStep) })
 
+/** Convert a base-unit value to a selectable unit, clamped to its input range */
+function convertToUnit(value: number, unit: AlertUnit) {
+	const inputRange = getInputRange(unit)
+	const converted = roundToStep(value / unit.factor, inputRange.step)
+	return Math.min(Math.max(converted, inputRange.min), unit.max)
+}
+
+function DurationUnitLabel({ unit, value }: { unit: string; value: number }) {
+	switch (unit) {
+		case "hours":
+			return <Plural value={value} one="hour" other="hours" />
+		case "days":
+			return <Plural value={value} one="day" other="days" />
+		default:
+			return <Plural value={value} one="minute" other="minutes" />
+	}
+}
+
 /** Index of the unit to display a stored value in: the largest unit whose input range and step fit it */
 function getUnitIndex(units: AlertUnit[], value: number) {
 	for (let i = units.length - 1; i > 0; i--) {
@@ -269,7 +287,22 @@ export function AlertContent({
 	const hasControls = !(noThreshold && noDuration)
 
 	const [checked, setChecked] = useState(global ? false : !!alert)
-	const [min, setMin] = useState(alert?.min || (noDuration ? 0 : 10))
+	const { durationUnits } = alertData
+	const defaultDuration = durationUnits?.[0]
+		? durationUnits[0].min * durationUnits[0].factor
+		: noDuration
+			? 0
+			: 10
+	const storedDuration = alert?.min || defaultDuration
+	const [min, setMin] = useState(storedDuration)
+	const [durationUnitIndex, setDurationUnitIndex] = useState(() =>
+		durationUnits ? getUnitIndex(durationUnits, storedDuration) : 0
+	)
+	const durationUnit = durationUnits?.[durationUnitIndex]
+	const durationFactor = durationUnit?.factor ?? 1
+	const durationMin = durationUnit?.min ?? 1
+	const durationMax = durationUnit?.max ?? 60
+	const durationDisplayValue = durationUnit ? min / durationFactor : min
 	const { units } = alertData
 	const storedValue = alert?.value ?? (noThreshold ? 0 : (alertData.start ?? 80))
 	const [unitIndex, setUnitIndex] = useState(() => (units ? getUnitIndex(units, storedValue) : 0))
@@ -417,10 +450,8 @@ export function AlertContent({
 											value={String(unitIndex)}
 											onValueChange={(index) => {
 												const next = units[Number(index)]
-												const nextInput = getInputRange(next)
 												// convert the current threshold to the new unit, clamped to its range
-												const val = roundToStep((value * factor) / next.factor, nextInput.step)
-												const clamped = Math.min(Math.max(val, nextInput.min), next.max)
+												const clamped = convertToUnit(value * factor, next)
 												setUnitIndex(Number(index))
 												setValue(clamped)
 												sendUpsert(min, clamped, next.factor)
@@ -450,35 +481,74 @@ export function AlertContent({
 											{` `}
 										</>
 									)}
-									<Trans>
-										For <strong className="text-foreground">{min}</strong>{" "}
-										<Plural value={min} one="minute" other="minutes" />
-									</Trans>
+									{durationUnit ? (
+										<Trans>
+											For <strong className="text-foreground">{durationDisplayValue}</strong>{" "}
+											<DurationUnitLabel unit={durationUnit.unit} value={durationDisplayValue} />
+										</Trans>
+									) : (
+										<Trans>
+											For <strong className="text-foreground">{min}</strong>{" "}
+											<Plural value={min} one="minute" other="minutes" />
+										</Trans>
+									)}
 								</p>
 								<div className="flex gap-3 items-center">
 									<Slider
 										aria-labelledby={`t${name}`}
-										value={[min]}
-										onValueCommit={(val) => sendUpsert(val[0], value)}
-										onValueChange={(val) => setMin(val[0])}
-										min={1}
-										max={60}
+										value={[durationDisplayValue]}
+										onValueCommit={(val) => {
+											const nextMin = Math.round(val[0] * durationFactor)
+											setMin(nextMin)
+											sendUpsert(nextMin, value)
+										}}
+										onValueChange={(val) => setMin(Math.round(val[0] * durationFactor))}
+										min={durationMin}
+										max={durationMax}
+										step={durationUnit?.step ?? 1}
 									/>
 									<Input
 										type="number"
-										value={min}
+										value={durationDisplayValue}
 										onChange={(e) => {
 											let val = parseInt(e.target.value, 10)
 											if (!Number.isNaN(val)) {
-												val = Math.max(1, Math.min(val, 60))
-												setMin(val)
-												sendUpsert(val, value)
+												val = Math.max(durationMin, Math.min(val, durationMax))
+												const nextMin = Math.round(val * durationFactor)
+												setMin(nextMin)
+												sendUpsert(nextMin, value)
 											}
 										}}
-										min={1}
-										max={60}
+										min={durationMin}
+										max={durationMax}
+										step={durationUnit?.step ?? 1}
 										className="w-16 h-8 text-center px-1"
 									/>
+									{durationUnits && (
+										<Select
+											value={String(durationUnitIndex)}
+											onValueChange={(index) => {
+												const nextIndex = Number(index)
+												const nextUnit = durationUnits[nextIndex]
+												const nextValue = convertToUnit(min, nextUnit)
+												const nextMin = Math.round(nextValue * nextUnit.factor)
+												setDurationUnitIndex(nextIndex)
+												setMin(nextMin)
+												sendUpsert(nextMin, value)
+											}}
+										>
+											<SelectTrigger className="w-auto shrink-0 h-8 gap-1.5 px-2.5">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{durationUnits.map(({ unit }, i) => (
+													<SelectItem key={unit} value={String(i)}>
+														<DurationUnitLabel unit={unit} value={2} />
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									)}
 								</div>
 							</div>
 						)}
