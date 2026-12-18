@@ -60,6 +60,27 @@ func TestAverageSystemStatsSlice_SingleRecord(t *testing.T) {
 	assert.Equal(t, uint8(1), result.Battery[1])
 }
 
+// Records without inode data (older agents, unsupported filesystems) must not be averaged as zero.
+func TestAverageSystemStatsSlice_Inodes(t *testing.T) {
+	input := []system.Stats{
+		{ExtraFs: map[string]*system.FsStats{"/data": {DiskTotal: 100}, "/boot": {DiskTotal: 1}}},
+		{InodesTotal: 1000, InodesUsed: 600},
+		{
+			InodesTotal: 1000, InodesUsed: 800,
+			ExtraFs: map[string]*system.FsStats{"/data": {DiskTotal: 100, InodesTotal: 2000, InodesUsed: 500}, "/boot": {DiskTotal: 1}},
+		},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	assert.Equal(t, 1000.0, result.InodesTotal)
+	assert.Equal(t, 700.0, result.InodesUsed)
+	assert.Equal(t, 2000.0, result.ExtraFs["/data"].InodesTotal)
+	assert.Equal(t, 500.0, result.ExtraFs["/data"].InodesUsed)
+	assert.Zero(t, result.ExtraFs["/boot"].InodesTotal)
+	assert.Zero(t, result.ExtraFs["/boot"].InodesUsed)
+}
+
 func TestAverageSystemStatsSlice_BasicAveraging(t *testing.T) {
 	input := []system.Stats{
 		{
@@ -289,6 +310,22 @@ func TestAverageSystemStatsSlice_Temperatures(t *testing.T) {
 	assert.Equal(t, 80.0, result.Temperatures["gpu"])
 }
 
+// Tests that a sensor missing from some records is averaged over the records
+// that reported it, not as zero in the others.
+func TestAverageSystemStatsSlice_TemperatureSensorInSomeRecords(t *testing.T) {
+	input := []system.Stats{
+		{Temperatures: map[string]float64{"cpu": 60.0, "gpu": 70.0}},
+		{Temperatures: map[string]float64{"cpu": 80.0}},
+		{Temperatures: map[string]float64{"cpu": 70.0, "gpu": 90.0}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	require.NotNil(t, result.Temperatures)
+	assert.Equal(t, 70.0, result.Temperatures["cpu"])
+	assert.Equal(t, 80.0, result.Temperatures["gpu"])
+}
+
 // Tests that fan speeds are averaged and records without fan data are excluded.
 func TestAverageSystemStatsSlice_Fans(t *testing.T) {
 	input := []system.Stats{
@@ -309,6 +346,22 @@ func TestAverageSystemStatsSlice_Fans(t *testing.T) {
 	require.NotNil(t, result.Fans)
 	assert.Equal(t, uint16(55_000), result.Fans["cpu"])
 	assert.Equal(t, uint16(1_500), result.Fans["case"])
+}
+
+// Tests that a fan missing from some records is averaged over the records
+// that reported it, not as zero in the others.
+func TestAverageSystemStatsSlice_FanInSomeRecords(t *testing.T) {
+	input := []system.Stats{
+		{Fans: map[string]uint16{"cpu": 1_000, "case": 800}},
+		{Fans: map[string]uint16{"cpu": 2_000}},
+		{Fans: map[string]uint16{"cpu": 3_000, "case": 1_200}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	require.NotNil(t, result.Fans)
+	assert.Equal(t, uint16(2_000), result.Fans["cpu"])
+	assert.Equal(t, uint16(1_000), result.Fans["case"])
 }
 
 func TestAverageSystemStatsSlice_TcpConnections(t *testing.T) {
@@ -376,6 +429,8 @@ func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 				"/data": {
 					DiskTotal:         1000.0,
 					DiskUsed:          400.0,
+					InodesTotal:       10000.0,
+					InodesUsed:        4000.0,
 					DiskReadBytes:     5000,
 					DiskWriteBytes:    10000,
 					MaxDiskReadBytes:  6000,
@@ -391,6 +446,8 @@ func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 				"/data": {
 					DiskTotal:         1000.0,
 					DiskUsed:          600.0,
+					InodesTotal:       10000.0,
+					InodesUsed:        6000.0,
 					DiskReadBytes:     15000,
 					DiskWriteBytes:    20000,
 					MaxDiskReadBytes:  16000,
@@ -409,6 +466,8 @@ func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 	fs := result.ExtraFs["/data"]
 	assert.Equal(t, 1000.0, fs.DiskTotal)
 	assert.Equal(t, 500.0, fs.DiskUsed)
+	assert.Equal(t, 10000.0, fs.InodesTotal)
+	assert.Equal(t, 5000.0, fs.InodesUsed)
 	assert.Equal(t, uint64(10000), fs.DiskReadBytes)
 	assert.Equal(t, uint64(15000), fs.DiskWriteBytes)
 	assert.Equal(t, uint64(16000), fs.MaxDiskReadBytes)

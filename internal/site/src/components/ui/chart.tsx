@@ -381,6 +381,9 @@ const ChartLegend = RechartsPrimitive.Legend
 
 /** Max number of items listed in a chart legend; the rest are shown in a "+N" tooltip */
 const LEGEND_LIMIT = 10
+/** Limit for narrow charts, such as two per row, so the legend doesn't take up much of the chart */
+const LEGEND_LIMIT_NARROW = 5
+const LEGEND_NARROW_WIDTH = 900
 
 const ChartLegendContent = React.forwardRef<
 	HTMLDivElement,
@@ -391,13 +394,16 @@ const ChartLegendContent = React.forwardRef<
 			reverse?: boolean
 			/** Item names to leave out of the legend */
 			exclude?: Set<string>
+			/** Width of the chart, passed in by recharts */
+			chartWidth?: number
 		}
->(({ className, payload, verticalAlign = "bottom", reverse = false, exclude }, ref) => {
+>(({ className, payload, verticalAlign = "bottom", reverse = false, exclude, chartWidth }, ref) => {
 	const items = (reverse ? [...(payload ?? [])].reverse() : (payload ?? [])).filter((item) => !exclude?.has(item.value))
 	if (!items.length) {
 		return null
 	}
-	const overflow = items.slice(LEGEND_LIMIT)
+	const limit = chartWidth && chartWidth < LEGEND_NARROW_WIDTH ? LEGEND_LIMIT_NARROW : LEGEND_LIMIT
+	const overflow = items.slice(limit)
 
 	return (
 		<div
@@ -408,7 +414,7 @@ const ChartLegendContent = React.forwardRef<
 				className
 			)}
 		>
-			{items.slice(0, LEGEND_LIMIT).map((item) => (
+			{items.slice(0, limit).map((item) => (
 				<ChartLegendItem key={item.value} item={item} />
 			))}
 			{overflow.length > 0 && <ChartLegendOverflow items={overflow} />}

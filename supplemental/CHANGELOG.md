@@ -1,5 +1,13 @@
 ## Unreleased
 
+- Limit chart legends to 5 items on narrow charts (#3070)
+
+- Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
+
+- Add inode usage charts and alerts (#2610)
+
+- Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
+
 - Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
 
 - Add a network errors and discards chart, with a breakdown per interface (#2436)
@@ -9,6 +17,8 @@
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
 - Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
+
+- Fix fan speeds above 65,535 RPM wrapping around to a wrong value on Linux (#3068)
 
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
