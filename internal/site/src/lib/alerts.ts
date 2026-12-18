@@ -109,7 +109,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     name: () => t`Load Average 1m`,
     unit: "",
     icon: HourglassIcon,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     min: 0.1,
     start: 10,
     step: 0.1,
@@ -119,7 +119,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     name: () => t`Load Average 5m`,
     unit: "",
     icon: HourglassIcon,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     min: 0.1,
     start: 10,
     step: 0.1,
@@ -130,7 +130,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     unit: "",
     icon: HourglassIcon,
     min: 0.1,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     start: 10,
     step: 0.1,
     desc: () => t`Triggers when 15 minute load average exceeds a threshold`,

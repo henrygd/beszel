@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/henrygd/beszel/internal/entities/container"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/records"
 
@@ -288,6 +289,22 @@ func TestAverageSystemStatsSlice_Temperatures(t *testing.T) {
 	assert.Equal(t, 80.0, result.Temperatures["gpu"])
 }
 
+// Tests that a sensor missing from some records is averaged over the records
+// that reported it, not as zero in the others.
+func TestAverageSystemStatsSlice_TemperatureSensorInSomeRecords(t *testing.T) {
+	input := []system.Stats{
+		{Temperatures: map[string]float64{"cpu": 60.0, "gpu": 70.0}},
+		{Temperatures: map[string]float64{"cpu": 80.0}},
+		{Temperatures: map[string]float64{"cpu": 70.0, "gpu": 90.0}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	require.NotNil(t, result.Temperatures)
+	assert.Equal(t, 70.0, result.Temperatures["cpu"])
+	assert.Equal(t, 80.0, result.Temperatures["gpu"])
+}
+
 // Tests that fan speeds are averaged and records without fan data are excluded.
 func TestAverageSystemStatsSlice_Fans(t *testing.T) {
 	input := []system.Stats{
@@ -308,6 +325,38 @@ func TestAverageSystemStatsSlice_Fans(t *testing.T) {
 	require.NotNil(t, result.Fans)
 	assert.Equal(t, uint16(55_000), result.Fans["cpu"])
 	assert.Equal(t, uint16(1_500), result.Fans["case"])
+}
+
+// Tests that a fan missing from some records is averaged over the records
+// that reported it, not as zero in the others.
+func TestAverageSystemStatsSlice_FanInSomeRecords(t *testing.T) {
+	input := []system.Stats{
+		{Fans: map[string]uint16{"cpu": 1_000, "case": 800}},
+		{Fans: map[string]uint16{"cpu": 2_000}},
+		{Fans: map[string]uint16{"cpu": 3_000, "case": 1_200}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	require.NotNil(t, result.Fans)
+	assert.Equal(t, uint16(2_000), result.Fans["cpu"])
+	assert.Equal(t, uint16(1_000), result.Fans["case"])
+}
+
+func TestAverageSystemStatsSlice_TcpConnections(t *testing.T) {
+	input := []system.Stats{
+		{TcpConnections: [3]uint32{10, 4, 20}},
+		{TcpConnections: [3]uint32{15, 7, 31}},
+		{
+			// No tcp data (older or non-Linux agent) - should not affect averaging
+			Cpu: 30.0,
+		},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	assert.Equal(t, [3]uint32{13, 6, 26}, result.TcpConnections)
+	assert.Equal(t, [3]uint32{}, records.AverageSystemStatsSlice([]system.Stats{{}, {}}).TcpConnections)
 }
 
 func TestAverageSystemStatsSlice_NetworkInterfaces(t *testing.T) {
@@ -334,6 +383,21 @@ func TestAverageSystemStatsSlice_NetworkInterfaces(t *testing.T) {
 	// [0] and [1] are averaged, [2] and [3] are max
 	assert.Equal(t, [4]uint64{150, 300, 300, 500}, result.NetworkInterfaces["eth0"])
 	assert.Equal(t, [4]uint64{100, 110, 170, 180}, result.NetworkInterfaces["eth1"])
+}
+
+func TestAverageSystemStatsSlice_NetworkInterfaceErrors(t *testing.T) {
+	input := []system.Stats{
+		{NetworkInterfaceErrors: map[string][4]uint64{"eth0": {0, 1, 0, 2}}},
+		{}, // older agents don't send error counts
+		{NetworkInterfaceErrors: map[string][4]uint64{"eth0": {0, 0, 3, 1}, "eth1": {5, 0, 0, 0}}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	// event counts are summed, not averaged
+	assert.Equal(t, map[string][4]uint64{"eth0": {0, 1, 3, 3}, "eth1": {5, 0, 0, 0}}, result.NetworkInterfaceErrors)
+	assert.Equal(t, [4]uint64{0, 1, 0, 2}, input[0].NetworkInterfaceErrors["eth0"], "input should not be modified")
+	assert.Nil(t, records.AverageSystemStatsSlice([]system.Stats{{}, {}}).NetworkInterfaceErrors)
 }
 
 func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
@@ -502,6 +566,23 @@ func TestAverageSystemStatsSlice_GPUData(t *testing.T) {
 	require.NotNil(t, gpu.Engines)
 	assert.Equal(t, 70.0, gpu.Engines["3D"])
 	assert.Equal(t, 20.0, gpu.Engines["Video"])
+}
+
+func TestAverageSystemStatsSlice_GPUPowerPkg(t *testing.T) {
+	input := []system.Stats{
+		{GPUData: map[string]system.GPUData{
+			"0": {Name: "Intel iGPU", Power: 2.0, PowerPkg: 10.0, Count: 1.0},
+		}},
+		{GPUData: map[string]system.GPUData{
+			"0": {Name: "Intel iGPU", Power: 4.0, PowerPkg: 20.0, Count: 1.0},
+		}},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	require.NotNil(t, result.GPUData)
+	assert.Equal(t, 3.0, result.GPUData["0"].Power)
+	assert.Equal(t, 15.0, result.GPUData["0"].PowerPkg)
 }
 
 func TestAverageSystemStatsSlice_MultipleGPUs(t *testing.T) {
@@ -924,4 +1005,27 @@ func TestAverageContainerStatsRecords(t *testing.T) {
 	assert.Equal(t, "web", result[1].Name)
 	assert.Equal(t, 15.0, result[1].Cpu)
 	assert.Equal(t, 150.0, result[1].Mem)
+}
+
+func TestAverageProxmoxStatsSlice(t *testing.T) {
+	assert.Empty(t, records.AverageProxmoxStatsSlice(nil))
+
+	result := records.AverageProxmoxStatsSlice([][]proxmox.GuestStats{
+		{
+			{VMID: 101, Name: "db", Cpu: 10, Mem: 100, NetIO: [2]uint64{100, 200}, DiskIO: [2]uint64{300, 400}},
+			{VMID: 100, Name: "web", Cpu: 20, Mem: 200},
+		},
+		{
+			{VMID: 101, Name: "db-renamed", Cpu: 30, Mem: 300, NetIO: [2]uint64{300, 400}, DiskIO: [2]uint64{500, 600}},
+		},
+	})
+	require.Len(t, result, 2)
+	// sorted by vmid; a guest missing from a record (stopped) counts as zero
+	assert.Equal(t, proxmox.GuestStats{VMID: 100, Name: "web", Cpu: 10, Mem: 100}, result[0])
+	assert.Equal(t, proxmox.GuestStats{VMID: 101, Name: "db-renamed", Cpu: 20, Mem: 200, NetIO: [2]uint64{200, 300}, DiskIO: [2]uint64{400, 500}}, result[1])
+}
+
+func TestAverageProxmoxStatsInvalidJSON(t *testing.T) {
+	result := records.AverageProxmoxStats([]records.StatsRecord{{Stats: []byte(`not json`)}})
+	assert.Empty(t, result)
 }
