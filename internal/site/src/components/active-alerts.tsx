@@ -1,5 +1,5 @@
 import { $activeAlerts, alertInfo, formatAlertValue } from "@/lib/alerts"
-import { $alerts, $allSystemsById } from "@/lib/stores"
+import { $alerts, $allSystemsById, $userSettings } from "@/lib/stores"
 import { useBrowserStorage } from "@/lib/utils"
 import type { AlertRecord } from "@/types"
 import { Plural, Trans } from "@lingui/react/macro"
@@ -11,6 +11,8 @@ import { $router } from "./router"
 
 function AlertTriggeredDesc({ alert }: { alert: AlertRecord }) {
 	const info = alertInfo[alert.name as keyof typeof alertInfo]
+	// re-render when the unit changes, because formatAlertValue reads it without subscribing
+	useStore($userSettings, { keys: ["unitTemp"] })
 	if (info.triggeredDesc) {
 		return info.triggeredDesc()
 	}

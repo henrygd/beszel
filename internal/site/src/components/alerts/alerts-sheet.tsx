@@ -18,7 +18,7 @@ import { alertInfo } from "@/lib/alerts"
 import { pb } from "@/lib/api"
 import { Unit } from "@/lib/enums"
 import { $alerts, $systems, $userSettings } from "@/lib/stores"
-import { cn, debounceByKey } from "@/lib/utils"
+import { cn, debounceByKey, toFixedFloat } from "@/lib/utils"
 import type { AlertInfo, AlertRecord, AlertUnit, SystemRecord } from "@/types"
 
 const Slider = lazy(() => import("@/components/ui/slider"))
@@ -282,12 +282,14 @@ export function AlertContent({
 	const unit = units?.[unitIndex]
 	const factor = unit?.factor ?? 1
 	const unitLabel = fahrenheit ? "°F" : (unit?.unit ?? alertData.unit)
-	// the default 1 to 99 °C range in whole degrees Fahrenheit
-	const { min: valueMin, max: valueMax, step = 1 } = fahrenheit ? { min: 34, max: 210 } : (unit ?? alertData)
+	const { min: valueMin, max: valueMax, step = 1 } = unit ?? alertData
 	const { min: inputMin, step: inputStep } = unit ? getInputRange(unit) : { min: valueMin, step }
+	// 34 to 210 is the default 1 to 99 °C range in whole degrees Fahrenheit. Typed values aren't
+	// clamped to it, because clamping on each keystroke would turn the "1" of "160" into 34.
+	const [rangeMin, rangeMax] = fahrenheit ? [34, 210] : [valueMin ?? 1, valueMax ?? 99]
 	/** Threshold value in the selected unit */
 	const [value, setValue] = useState(() =>
-		fahrenheit ? Math.round(storedValue * 1.8 + 32) : Number((storedValue / factor).toFixed(6))
+		fahrenheit ? toFixedFloat(storedValue * 1.8 + 32, 2) : Number((storedValue / factor).toFixed(6))
 	)
 
 	const Icon = alertData.icon
@@ -396,8 +398,8 @@ export function AlertContent({
 										onValueCommit={(val) => sendUpsert(min, val[0])}
 										onValueChange={(val) => setValue(val[0])}
 										step={step}
-										min={valueMin ?? 1}
-										max={valueMax ?? 99}
+										min={rangeMin}
+										max={rangeMax}
 									/>
 									<Input
 										type="number"
@@ -416,8 +418,8 @@ export function AlertContent({
 											}
 										}}
 										step={inputStep}
-										min={inputMin ?? 1}
-										max={valueMax ?? 99}
+										min={inputMin ?? rangeMin}
+										max={rangeMax}
 										className="w-16 h-8 text-center px-1"
 									/>
 									{units && (
