@@ -233,8 +233,7 @@ type Info struct {
 	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
 	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
 
-	InodesPct        float64            `json:"ip,omitzero" cbor:"31,keyasint,omitzero"`    // root filesystem inode used percent
-	ExtraFsInodesPct map[string]float64 `json:"eip,omitempty" cbor:"32,keyasint,omitempty"` // extra filesystem inode used percent
+	InodesPct float64 `json:"ip,omitzero" cbor:"31,keyasint,omitzero"` // root filesystem inode used percent
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

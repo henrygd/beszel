@@ -70,8 +70,6 @@ export interface SystemInfo {
 	dp: number
 	/** root filesystem inode used percent */
 	ip?: number
-	/** extra filesystem inode used percent */
-	eip?: Record<string, number>
 	/** battery percent and state */
 	bat?: [number, BatteryState]
 	/** bandwidth (mb) */
