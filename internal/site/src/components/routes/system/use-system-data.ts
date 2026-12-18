@@ -381,6 +381,10 @@ export function useSystemData(id: string) {
 			) {
 				return
 			}
+			// open menus use these keys for typeahead and item navigation
+			if (e.target instanceof Element && e.target.closest('[role="menu"]')) {
+				return
+			}
 
 			const isLeft = e.key === "ArrowLeft" || e.key === "h"
 			const isRight = e.key === "ArrowRight" || e.key === "l"

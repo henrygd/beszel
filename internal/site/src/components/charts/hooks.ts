@@ -5,7 +5,7 @@ import { atom, type ReadableAtom } from "nanostores"
 import type { ChartData, SystemStats, SystemStatsRecord } from "@/types"
 import type { DataPoint } from "./area-chart"
 import { $containerSelection, $containerStackFilter, $containerStacks } from "@/lib/stores"
-import { containerInStack } from "@/lib/container-stacks"
+import { filterByStacks } from "@/lib/container-stacks"
 
 /** Chart configurations for CPU, memory, network, and disk I/O usage charts */
 export interface ContainerChartConfigs {
@@ -162,16 +162,15 @@ export function useContainerDataPoints(
 					.split(" ")
 					.filter((term) => term.length > 0)
 			: []
-		const selected = new Set(selection)
+		const inStacks = new Set(filterByStacks(Object.keys(chartConfig), stackFilter, stacks))
+		// selected containers outside the selected stacks are ignored, so the two filters can't exclude everything
+		const selected = new Set(filterByStacks(selection, stackFilter, stacks))
 		const filtered = new Set<string>()
 		// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
 		const points: DataPoint<Record<string, any>>[] = []
 		for (const key of Object.keys(chartConfig)) {
 			// containers outside the selection or selected stacks are removed entirely so the y axis rescales
-			if (
-				(selected.size > 0 && !selected.has(key)) ||
-				(stackFilter.size > 0 && ![...stackFilter].some((stack) => containerInStack(key, stack, stacks)))
-			) {
+			if (!inStacks.has(key) || (selected.size > 0 && !selected.has(key))) {
 				filtered.add(key)
 				continue
 			}

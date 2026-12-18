@@ -11,6 +11,7 @@ import {
 	$maxValues,
 	type $proxmoxFilter,
 } from "@/lib/stores"
+import { filterByStacks } from "@/lib/container-stacks"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 import { cn } from "@/lib/utils"
 import Spinner from "../../spinner"
@@ -72,25 +73,34 @@ export function FilterBar({ store }: { store: typeof $proxmoxFilter }) {
 	)
 }
 
-/** Container multiselect shared by all container charts */
+/** Container multiselect shared by all container charts. Only offers containers in the selected stacks. */
 export function ContainerSelect({ names, className }: { names: string[]; className?: string }) {
-	const selection = useStore($containerSelection)
+	const containerSelection = useStore($containerSelection)
+	const stackFilter = useStore($containerStackFilter)
+	const stacks = useStore($containerStacks)
 	const { t } = useLingui()
 	const id = useId()
 
-	const options = useMemo(() => {
+	const { available, selection, options } = useMemo(() => {
+		const available = filterByStacks(names, stackFilter, stacks)
+		const selection = filterByStacks(containerSelection, stackFilter, stacks)
 		// keep selected containers that are missing from the current data so they can be deselected
-		return Array.from(new Set([...names, ...selection]))
+		const options = Array.from(new Set([...available, ...selection]))
 			.sort((a, b) => a.localeCompare(b))
 			.map((name) => ({ id: name, label: name }))
-	}, [names, selection])
+		return { available, selection, options }
+	}, [names, containerSelection, stackFilter, stacks])
 
 	return (
 		<MultiSelect
 			id={id}
 			options={options}
 			selectedIds={new Set(selection)}
-			onChange={(ids) => $containerSelection.set(Array.from(ids))}
+			onChange={(ids) => {
+				// store "everything" as no selection, so containers that start later are shown too
+				const allSelected = available.every((name) => ids.has(name))
+				$containerSelection.set(allSelected ? [] : Array.from(ids))
+			}}
 			className={cn("sm:w-44", className)}
 			contentClassName="min-w-64"
 			align="end"

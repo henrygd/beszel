@@ -8,3 +8,15 @@ export function containerInStack(name: string, stack: string, stacks: Record<str
 	}
 	return name.startsWith(`${stack}_`) || name.startsWith(`${stack}-`)
 }
+
+/** Names of the containers that belong to any of the selected stacks. An empty filter keeps all of them. */
+export function filterByStacks(
+	names: readonly string[],
+	stackFilter: ReadonlySet<string>,
+	stacks: Record<string, string>
+) {
+	if (!stackFilter.size) {
+		return [...names]
+	}
+	return names.filter((name) => [...stackFilter].some((stack) => containerInStack(name, stack, stacks)))
+}
