@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
+
 - Add alert for system reboots (#2029)
 
 - Limit chart legends to 5 items on narrow charts (#3070)
