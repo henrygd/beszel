@@ -146,20 +146,27 @@ func (dm *dockerManager) registryImageDigest(registry, repository, tag string) (
 		host = "registry-1.docker.io"
 	}
 	manifestURL := "https://" + host + "/v2/" + repository + "/manifests/" + url.PathEscape(tag)
-	req, err := http.NewRequest(http.MethodHead, manifestURL, nil)
-	if err != nil {
-		return "", fmt.Errorf("create manifest request: %w", err)
-	}
-	req.Header.Set("Accept", imageManifestAccept)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
 
-	resp, err := client.Do(req)
+	resp, err := dm.doManifestRequest(client, manifestURL, token)
 	if err != nil {
 		return "", fmt.Errorf("fetch manifest %s:%s: %w", registry, repository, err)
 	}
 	defer resp.Body.Close()
+
+	// Some registries (e.g. Forgejo/Gitea) require an anonymous bearer token
+	// obtained from the realm advertised in a WWW-Authenticate challenge.
+	if resp.StatusCode == http.StatusUnauthorized && token == "" {
+		challengeToken, challengeErr := dm.bearerTokenFromChallenge(client, resp.Header.Get("Www-Authenticate"))
+		if challengeErr == nil && challengeToken != "" {
+			resp.Body.Close()
+			resp, err = dm.doManifestRequest(client, manifestURL, challengeToken)
+			if err != nil {
+				return "", fmt.Errorf("fetch manifest %s:%s: %w", registry, repository, err)
+			}
+			defer resp.Body.Close()
+		}
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("manifest request for %s:%s failed: %s", repository, tag, responseStatus(resp))
 	}
@@ -170,6 +177,115 @@ func (dm *dockerManager) registryImageDigest(registry, repository, tag string) (
 		return "", fmt.Errorf("manifest request for %s:%s returned invalid digest: %w", repository, tag, err)
 	}
 	return d.String(), nil
+}
+
+func (dm *dockerManager) doManifestRequest(client *http.Client, manifestURL, token string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodHead, manifestURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create manifest request: %w", err)
+	}
+	req.Header.Set("Accept", imageManifestAccept)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return client.Do(req)
+}
+
+func (dm *dockerManager) bearerTokenFromChallenge(client *http.Client, header string) (string, error) {
+	params, ok := parseBearerChallenge(header)
+	if !ok {
+		return "", fmt.Errorf("no bearer challenge")
+	}
+	realm := params["realm"]
+	if realm == "" {
+		return "", fmt.Errorf("bearer challenge missing realm")
+	}
+	authURL, err := url.Parse(realm)
+	if err != nil {
+		return "", fmt.Errorf("parse bearer realm: %w", err)
+	}
+	query := authURL.Query()
+	if service := params["service"]; service != "" && query.Get("service") == "" {
+		query.Set("service", service)
+	}
+	if scope := params["scope"]; scope != "" && query.Get("scope") == "" {
+		query.Set("scope", scope)
+	}
+	authURL.RawQuery = query.Encode()
+
+	req, err := http.NewRequest(http.MethodGet, authURL.String(), nil)
+	if err != nil {
+		return "", fmt.Errorf("create registry auth request: %w", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("fetch registry auth token: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("registry auth request failed: %s", responseStatus(resp))
+	}
+
+	var tokenResponse struct {
+		Token       string `json:"token"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tokenResponse); err != nil {
+		return "", fmt.Errorf("decode registry auth response: %w", err)
+	}
+	token := strings.TrimSpace(tokenResponse.Token)
+	if token == "" {
+		token = strings.TrimSpace(tokenResponse.AccessToken)
+	}
+	if token == "" {
+		return "", fmt.Errorf("registry auth response contained no token")
+	}
+	return token, nil
+}
+
+func parseBearerChallenge(header string) (map[string]string, bool) {
+	header = strings.TrimSpace(header)
+	if len(header) < 6 || !strings.EqualFold(header[:6], "bearer") {
+		return nil, false
+	}
+	rest := strings.TrimSpace(header[6:])
+	if rest == "" {
+		return nil, false
+	}
+	params := map[string]string{}
+	for len(rest) > 0 {
+		eq := strings.IndexByte(rest, '=')
+		if eq <= 0 {
+			break
+		}
+		key := strings.ToLower(strings.TrimSpace(rest[:eq]))
+		rest = strings.TrimSpace(rest[eq+1:])
+		var value string
+		if strings.HasPrefix(rest, "\"") {
+			rest = rest[1:]
+			end := strings.IndexByte(rest, '"')
+			if end < 0 {
+				value = rest
+				rest = ""
+			} else {
+				value = rest[:end]
+				rest = strings.TrimSpace(rest[end+1:])
+			}
+		} else {
+			comma := strings.IndexByte(rest, ',')
+			if comma < 0 {
+				value = strings.TrimSpace(rest)
+				rest = ""
+			} else {
+				value = strings.TrimSpace(rest[:comma])
+				rest = strings.TrimSpace(rest[comma+1:])
+			}
+		}
+		params[key] = value
+		rest = strings.TrimPrefix(rest, ",")
+		rest = strings.TrimSpace(rest)
+	}
+	return params, true
 }
 
 func (dm *dockerManager) registryToken(client *http.Client, registry, repository string) (string, error) {
