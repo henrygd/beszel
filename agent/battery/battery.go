@@ -2,10 +2,12 @@
 package battery
 
 import (
+	"bytes"
 	"errors"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -70,4 +72,15 @@ func Primary(batteries []Battery) (Battery, bool) {
 		return a.Name < b.Name
 	})
 	return ordered[0], true
+}
+
+// sanitizeXML blanks out characters that would fail the plist decode. Chargers
+// can report a serial with raw control characters or invalid UTF-8 (#3016).
+func sanitizeXML(b []byte) []byte {
+	return bytes.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return ' '
+	}, b)
 }

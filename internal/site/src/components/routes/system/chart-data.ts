@@ -7,6 +7,8 @@ import type {
 	ChartTimes,
 	ContainerStatsRecord,
 	NetworkMonitorStatsRecord,
+	PveGuestStats,
+	PveStatsRecord,
 	SystemStatsRecord,
 } from "@/types"
 
@@ -52,7 +54,9 @@ export function appendData<T extends { created: string | number | null }>(
 	return result
 }
 
-export async function getStats<T extends SystemStatsRecord | ContainerStatsRecord | NetworkMonitorStatsRecord>(
+export async function getStats<
+	T extends SystemStatsRecord | ContainerStatsRecord | PveStatsRecord | NetworkMonitorStatsRecord,
+>(
 	collection: string,
 	systemId: string,
 	chartTime: ChartTimes,
@@ -72,7 +76,7 @@ export async function getStats<T extends SystemStatsRecord | ContainerStatsRecor
 }
 
 /** Fetch all stats of the given tier inside a custom range */
-export async function getRangeStats<T extends SystemStatsRecord | ContainerStatsRecord>(
+export async function getRangeStats<T extends SystemStatsRecord | ContainerStatsRecord | PveStatsRecord>(
 	collection: string,
 	systemId: string,
 	chartTime: ChartTimes,
@@ -109,6 +113,33 @@ export function makeContainerPoint(created: number, stats: ContainerStatsRecord[
 		;(point as Record<string, unknown>)[container.n] = container
 	}
 	return point
+}
+
+/** Chart series key for a Proxmox guest. Includes the vmid because guest names need not be unique. */
+export function pveGuestKey(guest: Pick<PveGuestStats, "i" | "n">): string {
+	return `${guest.n} (${guest.i})`
+}
+
+export function makePveData(records: PveStatsRecord[]): ChartDataContainer[] {
+	const result = [] as ChartDataContainer[]
+	for (const { created, stats } of records) {
+		if (!created) {
+			result.push({ created: null } as ChartDataContainer)
+			continue
+		}
+		result.push(makePvePoint(new Date(created).getTime(), stats))
+	}
+	return result
+}
+
+/** Transform Proxmox guest samples into a chart point shaped like container data. */
+export function makePvePoint(created: number, stats: PveGuestStats[]): ChartDataContainer {
+	const point = { created } as Record<string, unknown>
+	for (const guest of stats) {
+		const n = pveGuestKey(guest)
+		point[n] = { n, c: guest.c, m: guest.m, b: guest.b, d: guest.d }
+	}
+	return point as ChartDataContainer
 }
 
 export function dockerOrPodman(str: string, isPodman: boolean): string {

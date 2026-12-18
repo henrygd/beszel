@@ -69,6 +69,7 @@ type dockerManager struct {
 	excludeContainers    []string                    // Patterns to exclude containers by name
 	nameTemplate         *containerNameTemplate      // Optional template to build container names from labels
 	usingPodman          bool                        // Whether the Docker Engine API is running on Podman
+	includeStopped       bool                        // Whether to report stopped containers (DOCKER_STOPPED_CONTAINERS=true)
 
 	registryClient       *http.Client                  // Client for registry requests; nil uses a client with a 10-second timeout
 	imageUpdatesDisabled bool                          // Whether image update checks are disabled by configuration
@@ -138,9 +139,14 @@ func (dm *dockerManager) shouldExcludeContainer(name string) bool {
 	return false
 }
 
-// Returns stats for all running containers with cache-time-aware delta tracking
+// Returns stats for running containers with cache-time-aware delta tracking.
+// Stopped containers are included only when DOCKER_STOPPED_CONTAINERS=true.
 func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats, error) {
-	resp, err := dm.client.Get("http://localhost/containers/json")
+	listUrl := "http://localhost/containers/json"
+	if dm.includeStopped {
+		listUrl += "?all=1"
+	}
+	resp, err := dm.client.Get(listUrl)
 	if err != nil {
 		return nil, err
 	}
@@ -178,10 +184,11 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 
 	for _, ctr := range dm.apiContainerList {
 		ctr.IdShort = ctr.Id[:12]
+		name := ctr.Names[0][1:]
 
 		// Skip this container if it matches the exclusion pattern
-		if dm.shouldExcludeContainer(ctr.Names[0][1:]) {
-			slog.Debug("Excluding container", "name", ctr.Names[0][1:])
+		if dm.shouldExcludeContainer(name) {
+			slog.Debug("Excluding container", "name", name)
 			continue
 		}
 
@@ -192,6 +199,36 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 			// if so, remove old container data
 			dm.deleteContainerStatsSync(ctr.IdShort)
 		}
+
+		// Non-running containers: populate basic info without fetching stats
+		if dm.includeStopped && ctr.State != "running" {
+			statusText, _ := parseDockerStatus(ctr.Status)
+			updateAvailable := dm.cachedImageUpdate(ctr.Image)
+			displayName := ctr.DisplayName
+			if displayName == "" {
+				displayName = name
+			}
+			dm.containerStatsMutex.Lock()
+			stats, initialized := dm.containerStatsMap[ctr.IdShort]
+			if !initialized {
+				stats = &container.Stats{Name: displayName, Id: ctr.IdShort, Image: ctr.Image}
+				dm.containerStatsMap[ctr.IdShort] = stats
+			}
+			stats.Name = displayName
+			stats.Status = statusText
+			stats.Health = container.DockerHealthNone
+			stats.Image = ctr.Image
+			stats.Stack = ctr.StackLabels.Stack()
+			stats.UpdateAvailable = updateAvailable
+			stats.Cpu = 0
+			stats.Mem = 0
+			stats.Bandwidth = [2]uint64{0, 0}
+			stats.NetworkSent = 0
+			stats.NetworkRecv = 0
+			dm.containerStatsMutex.Unlock()
+			continue
+		}
+
 		dm.queue()
 		go func(ctr *container.ApiInfo) {
 			defer dm.dequeue()
@@ -559,6 +596,7 @@ func (dm *dockerManager) updateContainerStats(ctr *container.ApiInfo, cacheTimeM
 	stats.Health = health
 
 	stats.Image = ctr.Image
+	stats.Stack = ctr.StackLabels.Stack()
 	stats.UpdateAvailable = updateAvailable
 
 	if len(ctr.Ports) > 0 {
@@ -730,6 +768,12 @@ func newDockerManager(agent *Agent) *dockerManager {
 		}
 	}
 
+	includeStopped := false
+	if value, _ := utils.GetEnv("DOCKER_STOPPED_CONTAINERS"); value == "true" {
+		includeStopped = true
+		slog.Info("DOCKER_STOPPED_CONTAINERS", "enabled", true)
+	}
+
 	manager := &dockerManager{
 		agent: agent,
 		client: &http.Client{
@@ -741,6 +785,7 @@ func newDockerManager(agent *Agent) *dockerManager {
 		apiContainerList:     []*container.ApiInfo{},
 		excludeContainers:    excludeContainers,
 		nameTemplate:         nameTemplate,
+		includeStopped:       includeStopped,
 		imageUpdatesDisabled: dockerImageCheck == "false",
 
 		// Initialize cache-time-aware tracking structures
@@ -843,6 +888,12 @@ func (dm *dockerManager) decodeContainerList(resp *http.Response) error {
 		return err
 	}
 	if dm.nameTemplate == nil {
+		// Reused entries keep fields missing from the response, so drop last poll's stack labels
+		for _, ctr := range dm.apiContainerList[:cap(dm.apiContainerList)] {
+			if ctr != nil {
+				ctr.StackLabels = container.StackLabels{}
+			}
+		}
 		dm.apiContainerList = dm.apiContainerList[:0]
 		return json.Unmarshal(dm.buf.Bytes(), &dm.apiContainerList)
 	}
@@ -859,6 +910,11 @@ func (dm *dockerManager) decodeContainerList(resp *http.Response) error {
 	dm.apiContainerList = dm.apiContainerList[:0]
 	for _, ctr := range dm.labeledList {
 		ctr.ApiInfo.Labels = ctr.Labels
+		// The label map shadows StackLabels in this decode, so fill it from the map
+		ctr.ApiInfo.StackLabels = container.StackLabels{
+			SwarmStack:     ctr.Labels[container.SwarmStackLabel],
+			ComposeProject: ctr.Labels[container.ComposeProjectLabel],
+		}
 		dm.apiContainerList = append(dm.apiContainerList, &ctr.ApiInfo)
 	}
 	return nil

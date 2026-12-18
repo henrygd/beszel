@@ -9,10 +9,14 @@ import {
 	$allSystemsById,
 	$allSystemsByName,
 	$chartRange,
+	$chartSync,
 	$chartTime,
 	$containerFilter,
+	$containerStackFilter,
+	$containerStacks,
 	$direction,
 	$maxValues,
+	$proxmoxFilter,
 	$systems,
 	$userSettings,
 	getUserChartTime,
@@ -20,7 +24,11 @@ import {
 import { chartTimeData, listen, parseSemVer } from "@/lib/utils"
 import type {
 	ChartData,
+	ChartSync,
+	ContainerRecord,
 	ContainerStatsRecord,
+	PveGuestStats,
+	PveStatsRecord,
 	SystemDetailsRecord,
 	SystemInfo,
 	SystemRecord,
@@ -28,7 +36,16 @@ import type {
 	SystemStatsRecord,
 } from "@/types"
 import { $router, navigate } from "../../router"
-import { appendData, cache, getRangeStats, getStats, makeContainerData, makeContainerPoint } from "./chart-data"
+import {
+	appendData,
+	cache,
+	getRangeStats,
+	getStats,
+	makeContainerData,
+	makeContainerPoint,
+	makePveData,
+	makePvePoint,
+} from "./chart-data"
 
 export type SystemData = ReturnType<typeof useSystemData>
 
@@ -39,6 +56,7 @@ export function useSystemData(id: string) {
 	const presetChartTime = useStore($chartTime)
 	const chartTime = range ? range.chartTime : presetChartTime
 	const maxValues = useStore($maxValues)
+	const chartSync = useStore($chartSync)
 	const [grid, _setGrid] = useState<boolean>(
 		() => $userSettings.get().grid ?? JSON.parse(localStorage.getItem("besz-grid") ?? "null") ?? true
 	)
@@ -75,6 +93,10 @@ export function useSystemData(id: string) {
 		$userSettings.setKey("displayMode", v)
 		queueUserSettings({ displayMode: v })
 	}, [])
+	const setChartSync = useCallback((v: ChartSync) => {
+		$userSettings.setKey("chartSync", v)
+		queueUserSettings({ chartSync: v })
+	}, [])
 	const [activeTab, setActiveTabRaw] = useState("core")
 	const [mountedTabs, setMountedTabs] = useState(() => new Set<string>(["core"]))
 	const tabsRef = useRef<string[]>(["core", "disk"])
@@ -86,6 +108,7 @@ export function useSystemData(id: string) {
 	const [system, setSystem] = useState({} as SystemRecord)
 	const [systemStats, setSystemStats] = useState([] as SystemStatsRecord[])
 	const [containerData, setContainerData] = useState([] as ChartData["containerData"])
+	const [pveData, setPveData] = useState([] as ChartData["containerData"])
 	const persistChartTime = useRef(false)
 	const statsRequestId = useRef(0)
 	const [chartLoading, setChartLoading] = useState(true)
@@ -100,8 +123,12 @@ export function useSystemData(id: string) {
 			persistChartTime.current = false
 			setSystemStats([])
 			setContainerData([])
+			setPveData([])
 			setDetails({} as SystemDetailsRecord)
 			$containerFilter.set("")
+			$proxmoxFilter.set("")
+			$containerStackFilter.set(new Set())
+			$containerStacks.set({})
 		}
 	}, [id])
 
@@ -134,6 +161,7 @@ export function useSystemData(id: string) {
 		if (!system.id || system.info?.m) {
 			return
 		}
+		let cancelled = false
 		pb.collection<SystemDetailsRecord>("system_details")
 			.getOne(system.id, {
 				fields: "hostname,kernel,cores,threads,sockets,cpu,os,os_name,arch,memory,podman",
@@ -141,8 +169,56 @@ export function useSystemData(id: string) {
 					"Cache-Control": "public, max-age=60",
 				},
 			})
-			.then(setDetails)
+			.then((details) => {
+				if (!cancelled) setDetails(details)
+			})
+			.catch((error) => {
+				if (!cancelled) console.error("Failed to fetch system details", error)
+			})
+		return () => {
+			cancelled = true
+		}
 	}, [system.id])
+
+	// Share chart config computation for all container charts
+	const containerChartConfigs = useContainerChartConfigs(containerData)
+	const pveChartConfigs = useContainerChartConfigs(pveData)
+
+	// Container names in the charts. Stacks only need to be refetched when this set changes,
+	// not on every system update.
+	const containerNamesKey = useMemo(
+		() => Object.keys(containerChartConfigs.cpu).sort().join("\n"),
+		[containerChartConfigs]
+	)
+
+	// fetch container stacks for the chart stack filter (stacks are not kept in the stats history)
+	useEffect(() => {
+		if (!system.id || !containerNamesKey) {
+			return
+		}
+		let cancelled = false
+		pb.collection<ContainerRecord>("containers")
+			.getFullList({
+				fields: "name,stack",
+				filter: pb.filter("system={:system} && stack!=''", { system: system.id }),
+			})
+			.then((items) => {
+				if (cancelled) {
+					return
+				}
+				const stacks: Record<string, string> = {}
+				for (const { name, stack } of items) {
+					if (stack) {
+						stacks[name] = stack
+					}
+				}
+				$containerStacks.set(stacks)
+			})
+			.catch(() => {})
+		return () => {
+			cancelled = true
+		}
+	}, [system.id, containerNamesKey])
 
 	// subscribe to realtime metrics if chart time is 1m
 	useEffect(() => {
@@ -164,7 +240,7 @@ export function useSystemData(id: string) {
 		pb.realtime
 			.subscribe(
 				`rt_metrics`,
-				(data: { container: ContainerStatsRecord[]; info: SystemInfo; stats: SystemStats }) => {
+				(data: { container: ContainerStatsRecord[]; pve?: PveGuestStats[]; info: SystemInfo; stats: SystemStats }) => {
 					if (cancelled) {
 						return
 					}
@@ -174,17 +250,24 @@ export function useSystemData(id: string) {
 						data.container?.length > 0
 							? makeContainerPoint(now, data.container as unknown as ContainerStatsRecord["stats"])
 							: null
+					const pvePoint = data.pve?.length ? makePvePoint(now, data.pve) : null
 					// on first message, make sure we clear out data from other time periods
 					if (isFirst) {
 						isFirst = false
 						setSystemStats([statsPoint])
 						setContainerData(containerPoint ? [containerPoint] : [])
+						setPveData(pvePoint ? [pvePoint] : [])
 						return
 					}
 					setSystemStats((prev) => appendData(prev, [statsPoint], expectedInterval, 60))
 					if (containerPoint) {
 						setContainerData((prev) => appendData(prev, [containerPoint], expectedInterval, 60))
 					}
+					setPveData((prev) => {
+						if (!pvePoint && !prev.length) return prev
+						// Keep the window moving even when no guests are running.
+						return appendData(prev, [pvePoint ?? makePvePoint(now, [])], expectedInterval, 60)
+					})
 				},
 				{ query: { system: system.id } }
 			)
@@ -214,9 +297,6 @@ export function useSystemData(id: string) {
 		}
 	}, [systemStats, containerData, direction])
 
-	// Share chart config computation for all container charts
-	const containerChartConfigs = useContainerChartConfigs(containerData)
-
 	// get stats for a custom range. Past data doesn't change, so it is fetched once per range.
 	useEffect(() => {
 		const requestId = ++statsRequestId.current
@@ -229,7 +309,10 @@ export function useSystemData(id: string) {
 		Promise.allSettled([
 			getRangeStats<SystemStatsRecord>("system_stats", systemId, chartTime, range),
 			getRangeStats<ContainerStatsRecord>("container_stats", systemId, chartTime, range),
-		]).then(([systemStats, containerStats]) => {
+			system.info?.pvc
+				? getRangeStats<PveStatsRecord>("pve_stats", systemId, chartTime, range)
+				: Promise.resolve([] as PveStatsRecord[]),
+		]).then(([systemStats, containerStats, pveStats]) => {
 			if (requestId !== statsRequestId.current) {
 				return
 			}
@@ -240,8 +323,9 @@ export function useSystemData(id: string) {
 					? appendData([], makeContainerData(containerStats.value), expectedInterval)
 					: []
 			)
+			setPveData(pveStats.status === "fulfilled" ? appendData([], makePveData(pveStats.value), expectedInterval) : [])
 		})
-	}, [system.id, range, chartTime])
+	}, [system.id, system.info?.pvc, range, chartTime])
 
 	// get stats when system "changes." (Not just system to system,
 	// also when new info comes in via systemManager realtime connection, indicating an update)
@@ -259,14 +343,17 @@ export function useSystemData(id: string) {
 		const { expectedInterval } = chartTimeData[chartTime]
 		const ss_cache_key = `${systemId}_${chartTime}_system_stats`
 		const cs_cache_key = `${systemId}_${chartTime}_container_stats`
+		const ps_cache_key = `${systemId}_${chartTime}_pve_stats`
 
 		const cachedSystemStats = cache.get(ss_cache_key) as SystemStatsRecord[] | undefined
 		const cachedContainerData = cache.get(cs_cache_key) as ChartData["containerData"] | undefined
+		const cachedPveData = cache.get(ps_cache_key) as ChartData["containerData"] | undefined
 
 		// Render from cache immediately if available
 		if (cachedSystemStats?.length) {
 			setSystemStats(cachedSystemStats)
 			setContainerData(cachedContainerData || [])
+			setPveData(cachedPveData || [])
 			setChartLoading(false)
 
 			// Skip the fetch if the latest cached point is recent enough that no new point is expected yet
@@ -281,7 +368,11 @@ export function useSystemData(id: string) {
 		Promise.allSettled([
 			getStats<SystemStatsRecord>("system_stats", systemId, chartTime, cachedSystemStats),
 			getStats<ContainerStatsRecord>("container_stats", systemId, chartTime, cachedContainerData),
-		]).then(([systemStats, containerStats]) => {
+			// skip the request for systems without Proxmox configured
+			system.info?.pvc || cachedPveData?.length
+				? getStats<PveStatsRecord>("pve_stats", systemId, chartTime, cachedPveData)
+				: Promise.resolve([] as PveStatsRecord[]),
+		]).then(([systemStats, containerStats, pveStats]) => {
 			// Ignore responses for a previous system or chart time
 			if (requestId !== statsRequestId.current) {
 				return
@@ -303,6 +394,13 @@ export function useSystemData(id: string) {
 				cache.set(cs_cache_key, containerData)
 			}
 			setContainerData(containerData)
+			// make new proxmox stats
+			let pveData = (cache.get(ps_cache_key) || []) as ChartData["containerData"]
+			if (pveStats.status === "fulfilled" && pveStats.value.length) {
+				pveData = appendData(pveData, makePveData(pveStats.value), expectedInterval, 100)
+				cache.set(ps_cache_key, pveData)
+			}
+			setPveData(pveData)
 		})
 	}, [system, chartTime, range])
 
@@ -403,11 +501,15 @@ export function useSystemData(id: string) {
 		containerData,
 		chartData,
 		containerChartConfigs,
+		pveData,
+		pveChartConfigs,
 		details,
 		grid,
 		setGrid,
 		displayMode,
 		setDisplayMode,
+		chartSync,
+		setChartSync,
 		activeTab,
 		setActiveTab,
 		mountedTabs,

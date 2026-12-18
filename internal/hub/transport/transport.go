@@ -26,6 +26,12 @@ type Transport interface {
 	Close()
 }
 
+// AgentError is an error the agent sent in response to a request, as opposed to
+// a problem communicating with the agent.
+type AgentError string
+
+func (e AgentError) Error() string { return string(e) }
+
 // UnmarshalResponse unmarshals an AgentResponse into the destination type.
 // It first checks the generic Data field (0.19+ agents), then falls back
 // to legacy typed fields for backward compatibility with 0.18.0 agents.
