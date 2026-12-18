@@ -8,6 +8,7 @@ import { SystemStatus } from "@/lib/enums"
 import {
 	$allSystemsById,
 	$allSystemsByName,
+	$chartRange,
 	$chartSync,
 	$chartTime,
 	$containerFilter,
@@ -38,6 +39,7 @@ import { $router, navigate } from "../../router"
 import {
 	appendData,
 	cache,
+	getRangeStats,
 	getStats,
 	makeContainerData,
 	makeContainerPoint,
@@ -50,7 +52,9 @@ export type SystemData = ReturnType<typeof useSystemData>
 export function useSystemData(id: string) {
 	const direction = useStore($direction)
 	const systems = useStore($systems)
-	const chartTime = useStore($chartTime)
+	const range = useStore($chartRange)
+	const presetChartTime = useStore($chartTime)
+	const chartTime = range ? range.chartTime : presetChartTime
 	const maxValues = useStore($maxValues)
 	const chartSync = useStore($chartSync)
 	const [grid, _setGrid] = useState<boolean>(
@@ -114,6 +118,7 @@ export function useSystemData(id: string) {
 		return () => {
 			if (!persistChartTime.current) {
 				$chartTime.set(getUserChartTime())
+				$chartRange.set(null)
 			}
 			persistChartTime.current = false
 			setSystemStats([])
@@ -286,14 +291,49 @@ export function useSystemData(id: string) {
 			systemStats,
 			containerData,
 			chartTime,
+			range: range ?? undefined,
 			orientation: direction === "rtl" ? "right" : "left",
 			agentVersion,
 		}
 	}, [systemStats, containerData, direction])
 
+	// get stats for a custom range. Past data doesn't change, so it is fetched once per range.
+	useEffect(() => {
+		const requestId = ++statsRequestId.current
+		if (!system.id || !range) {
+			return
+		}
+		const systemId = system.id
+		const { expectedInterval } = chartTimeData[chartTime]
+		setChartLoading(true)
+		Promise.allSettled([
+			getRangeStats<SystemStatsRecord>("system_stats", systemId, chartTime, range),
+			getRangeStats<ContainerStatsRecord>("container_stats", systemId, chartTime, range),
+			system.info?.pvc
+				? getRangeStats<PveStatsRecord>("pve_stats", systemId, chartTime, range)
+				: Promise.resolve([] as PveStatsRecord[]),
+		]).then(([systemStats, containerStats, pveStats]) => {
+			if (requestId !== statsRequestId.current) {
+				return
+			}
+			setChartLoading(false)
+			setSystemStats(systemStats.status === "fulfilled" ? appendData([], systemStats.value, expectedInterval) : [])
+			setContainerData(
+				containerStats.status === "fulfilled"
+					? appendData([], makeContainerData(containerStats.value), expectedInterval)
+					: []
+			)
+			setPveData(pveStats.status === "fulfilled" ? appendData([], makePveData(pveStats.value), expectedInterval) : [])
+		})
+	}, [system.id, system.info?.pvc, range, chartTime])
+
 	// get stats when system "changes." (Not just system to system,
 	// also when new info comes in via systemManager realtime connection, indicating an update)
 	useEffect(() => {
+		// the custom range effect above owns the request id while a range is set
+		if (range) {
+			return
+		}
 		const requestId = ++statsRequestId.current
 		if (!system.id || !chartTime || chartTime === "1m") {
 			return
@@ -362,7 +402,7 @@ export function useSystemData(id: string) {
 			}
 			setPveData(pveData)
 		})
-	}, [system, chartTime])
+	}, [system, chartTime, range])
 
 	// keyboard navigation between systems
 	// in tabs mode: arrow keys switch tabs, shift+arrow switches systems

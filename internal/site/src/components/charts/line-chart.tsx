@@ -96,7 +96,13 @@ export default function LineChartDefault({
 		maxToggled: displayMaxToggled,
 		axis: XAxis,
 	} = useChartSnapshot(
-		{ data: customData ?? chartData.systemStats ?? [], points: dataPoints, maxToggled, chartTime: chartData.chartTime },
+		{
+			data: customData ?? chartData.systemStats ?? [],
+			points: dataPoints,
+			maxToggled,
+			chartTime: chartData.chartTime,
+			range: chartData.range,
+		},
 		isIntersecting
 	)
 	const hasRightAxis = !!displayPoints?.some((dp) => dp.yAxisId === "right")
