@@ -52,7 +52,7 @@ export function copyLinuxCommand(port = "45876", publicKey: string, token: strin
 		brew ? "/brew" : ""
 	)} -o /tmp/install-agent.sh && chmod +x /tmp/install-agent.sh && /tmp/install-agent.sh -p ${port} -k "${publicKey}" -t "${token}" -url "${getHubURL()}"`
 	// brew script does not support --china-mirrors
-	if (!brew && (i18n.locale + navigator.language).includes("zh-CN")) {
+	if (!brew && (i18n.locale + navigator.language).includes("zh-CN") && !globalThis.BESZEL.NO_CHINA_MIRRORS) {
 		cmd += ` --china-mirrors`
 	}
 	copyToClipboard(cmd)

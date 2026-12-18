@@ -18,6 +18,8 @@ type PublicAppInfo struct {
 	// AUTO_LOGIN is true when AUTO_LOGIN or TRUSTED_AUTH_HEADER is configured, so the
 	// login page knows to try an anonymous auth refresh before showing the form.
 	AUTO_LOGIN bool `json:",omitzero"`
+	// NO_CHINA_MIRRORS disables automatically appending --china-mirrors to copied Linux agent install commands.
+	NO_CHINA_MIRRORS bool `json:",omitzero"`
 }
 
 // modifyIndexHTML injects the public app information into the index.html content
@@ -70,5 +72,8 @@ func getPublicAppInfo(hub *Hub) PublicAppInfo {
 	autoLogin, _ := utils.GetEnv("AUTO_LOGIN")
 	trustedHeader, _ := utils.GetEnv("TRUSTED_AUTH_HEADER")
 	info.AUTO_LOGIN = autoLogin != "" || trustedHeader != ""
+	if val, _ := utils.GetEnv("NO_CHINA_MIRRORS"); strings.EqualFold(val, "true") || val == "1" {
+		info.NO_CHINA_MIRRORS = true
+	}
 	return info
 }
