@@ -279,8 +279,7 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 		a.systemInfo.InodesPct = utils.TwoDecimals(systemStats.InodesUsed / systemStats.InodesTotal * 100)
 	}
 	a.systemInfo.Battery = systemStats.Battery
-	systemStats.Uptime, _ = getUptime()
-	a.systemInfo.Uptime = systemStats.Uptime
+	a.systemInfo.Uptime, _ = getUptime()
 	a.systemInfo.BandwidthBytes = systemStats.Bandwidth[0] + systemStats.Bandwidth[1]
 	a.systemInfo.Threads = a.systemDetails.Threads
 

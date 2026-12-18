@@ -193,17 +193,8 @@ func (sys *System) update() error {
 	migrateDeprecatedFields(data, !sys.detailsFetched.Load())
 	sys.data = data
 
-	prevUptime := sys.getPrevUptime()
-
 	// create system records
-	systemRecord, err := sys.createRecords(data)
-
-	// Detect reboot: uptime decreased since last recorded stats
-	if err == nil && prevUptime > 0 && data.Info.Uptime < prevUptime {
-		if alertErr := sys.manager.hub.HandleRebootAlert(systemRecord); alertErr != nil {
-			sys.manager.hub.Logger().Error("Error handling reboot alert", "err", alertErr)
-		}
-	}
+	_, err = sys.createRecords(data)
 
 	// if details were included and fetched successfully, mark details as fetched and update smart interval if set by agent
 	if err == nil && data.Details != nil {
@@ -268,28 +259,16 @@ func (sys *System) handlePaused() {
 	}
 }
 
-// getPrevUptime returns the uptime from the most recent system_stats record, or 0 if unavailable.
-func (sys *System) getPrevUptime() uint64 {
-	var row struct {
-		Stats []byte `db:"stats"`
+// maxRebootGap limits reboot alerts to quick reboots. Longer outages are left to the status alert.
+const maxRebootGap = time.Hour
+
+// hasRebooted reports whether uptime went backwards since the last recorded update.
+// Zero means the uptime is unknown, such as when the agent failed to read it.
+func hasRebooted(prev, current system.Info, now time.Time) bool {
+	if prev.Uptime == 0 || current.Uptime == 0 || current.Uptime >= prev.Uptime {
+		return false
 	}
-	err := sys.manager.hub.DB().
-		Select("stats").
-		From("system_stats").
-		Where(dbx.NewExp("system={:system} AND type='1m'", dbx.Params{"system": sys.Id})).
-		OrderBy("created DESC").
-		Limit(1).
-		One(&row)
-	if err != nil || len(row.Stats) == 0 {
-		return 0
-	}
-	var partial struct {
-		Uptime uint64 `json:"u"`
-	}
-	if err := json.Unmarshal(row.Stats, &partial); err != nil {
-		return 0
-	}
-	return partial.Uptime
+	return now.Sub(time.Unix(prev.LastSeen, 0)) <= maxRebootGap
 }
 
 // createRecords updates the system record and adds system_stats, container_stats, and related records
@@ -302,6 +281,10 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		return nil, err
 	}
 	hub := sys.manager.hub
+	// compare with the previous info before it's overwritten below
+	var prevInfo system.Info
+	_ = systemRecord.UnmarshalJSONField("info", &prevInfo)
+	rebooted := hasRebooted(prevInfo, data.Info, time.Now())
 	savedMonitorProbes := make(map[string]int64)
 	err = hub.RunInTransaction(func(txApp core.App) error {
 		// add system_stats record
@@ -417,6 +400,11 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 	if err == nil {
 		if alertErr := hub.HandleNetworkMonitorAlerts(systemRecord, data.Monitors); alertErr != nil {
 			hub.Logger().Error("Error handling network monitor alerts", "err", alertErr)
+		}
+		if rebooted {
+			if alertErr := hub.HandleRebootAlert(systemRecord); alertErr != nil {
+				hub.Logger().Error("Error handling reboot alert", "err", alertErr)
+			}
 		}
 	}
 	return systemRecord, err
