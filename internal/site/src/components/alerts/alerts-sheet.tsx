@@ -408,7 +408,8 @@ export function AlertContent({
 												// keep values on the step grid so the unit can be inferred on reload
 												if (unit) val = roundToStep(val, inputStep)
 												// certificate thresholds are whole days, down thresholds whole checks
-												else if (alertKey === "NetworkMonitorCert" || alertKey === "NetworkMonitorDown") val = Math.round(val)
+												else if (alertKey === "NetworkMonitorCert" || alertKey === "NetworkMonitorDown")
+													val = Math.round(val)
 												if (valueMax != null) val = Math.min(val, valueMax)
 												if (inputMin != null) val = Math.max(val, inputMin)
 												setValue(val)
