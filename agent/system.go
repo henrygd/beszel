@@ -230,6 +230,7 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 
 	// GPU data
 	if a.gpuManager != nil {
+		systemStats.Power = a.gpuManager.macmonPowerStats(cacheTimeMs)
 		// reset high gpu percent
 		a.systemInfo.GpuPct = 0
 		// get current GPU data

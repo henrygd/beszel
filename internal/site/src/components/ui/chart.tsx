@@ -391,8 +391,9 @@ const ChartLegendContent = React.forwardRef<
 			reverse?: boolean
 			/** Item names to leave out of the legend */
 			exclude?: Set<string>
+			onSeriesToggle?: (label: string) => void
 		}
->(({ className, payload, verticalAlign = "bottom", reverse = false, exclude }, ref) => {
+>(({ className, payload, verticalAlign = "bottom", reverse = false, exclude, onSeriesToggle }, ref) => {
 	const items = (reverse ? [...(payload ?? [])].reverse() : (payload ?? [])).filter((item) => !exclude?.has(item.value))
 	if (!items.length) {
 		return null
@@ -409,9 +410,9 @@ const ChartLegendContent = React.forwardRef<
 			)}
 		>
 			{items.slice(0, LEGEND_LIMIT).map((item) => (
-				<ChartLegendItem key={item.value} item={item} />
+				<ChartLegendItem key={item.value} item={item} onSeriesToggle={onSeriesToggle} />
 			))}
-			{overflow.length > 0 && <ChartLegendOverflow items={overflow} />}
+			{overflow.length > 0 && <ChartLegendOverflow items={overflow} onSeriesToggle={onSeriesToggle} />}
 		</div>
 	)
 })
@@ -420,7 +421,13 @@ ChartLegendContent.displayName = "ChartLegend"
 type LegendPayloadItem = NonNullable<RechartsPrimitive.LegendProps["payload"]>[number]
 
 /** "+N" that shows the hidden legend items in a tooltip on hover */
-function ChartLegendOverflow({ items }: { items: LegendPayloadItem[] }) {
+function ChartLegendOverflow({
+	items,
+	onSeriesToggle,
+}: {
+	items: LegendPayloadItem[]
+	onSeriesToggle?: (label: string) => void
+}) {
 	// React events bubble through the tooltip portal to the recharts wrapper, which would
 	// otherwise treat moving over the (plot-overlapping) tooltip as hovering the chart
 	const stopPropagation = (e: React.MouseEvent) => e.stopPropagation()
@@ -435,7 +442,7 @@ function ChartLegendOverflow({ items }: { items: LegendPayloadItem[] }) {
 			<TooltipContent className="rounded-lg px-2.5 py-1.5 text-xs shadow-xl" onMouseMove={stopPropagation}>
 				<div className="grid gap-1.5 max-h-72 overflow-y-auto">
 					{items.map((item) => (
-						<ChartLegendItem key={item.value} item={item} />
+						<ChartLegendItem key={item.value} item={item} onSeriesToggle={onSeriesToggle} />
 					))}
 				</div>
 			</TooltipContent>
@@ -443,14 +450,29 @@ function ChartLegendOverflow({ items }: { items: LegendPayloadItem[] }) {
 	)
 }
 
-function ChartLegendItem({ item }: { item: LegendPayloadItem }) {
+function ChartLegendItem({
+	item,
+	onSeriesToggle,
+}: {
+	item: LegendPayloadItem
+	onSeriesToggle?: (label: string) => void
+}) {
+	const Component = onSeriesToggle ? "button" : "div"
 	return (
-		<div className="flex items-center gap-1.5 text-muted-foreground">
+		<Component
+			className={cn("flex items-center gap-1.5 text-muted-foreground", {
+				"cursor-pointer rounded-sm hover:text-foreground": onSeriesToggle,
+				"opacity-50 line-through": onSeriesToggle && item.inactive,
+			})}
+			type={onSeriesToggle ? "button" : undefined}
+			aria-pressed={onSeriesToggle ? !item.inactive : undefined}
+			onClick={onSeriesToggle ? () => onSeriesToggle(item.value) : undefined}
+		>
 			<div className="h-2 w-2 shrink-0 rounded-[2px]" style={{ backgroundColor: item.color }} />
 			<span className="truncate max-w-40" title={item.value}>
 				{item.value}
 			</span>
-		</div>
+		</Component>
 	)
 }
 

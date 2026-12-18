@@ -165,7 +165,14 @@ type macmonTemp struct {
 }
 
 type macmonSample struct {
-	GPUPower    float64    `json:"gpu_power"`     // watts (macmon reports fractional values)
+	DCInPower   float64    `json:"dc_in_power"`
+	SystemPower float64    `json:"sys_power"`
+	AllPower    float64    `json:"all_power"`
+	ChipPower   float64    `json:"chip_power"`
+	CPUPower    float64    `json:"cpu_power"`
+	GPUPower    float64    `json:"gpu_power"`
+	ANEPower    float64    `json:"ane_power"`
+	RAMPower    float64    `json:"ram_power"`
 	GPURAMPower float64    `json:"gpu_ram_power"` // watts
 	GPUUsage    []float64  `json:"gpu_usage"`     // [freq_mhz, usage] where usage is typically 0..1
 	Temp        macmonTemp `json:"temp"`
@@ -186,17 +193,24 @@ func (gm *GPUManager) collectMacmonPipe() (err error) {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-
-	// Ensure we always reap the child to avoid zombies on any return path and
-	// propagate a non-zero exit code if no other error was set.
+	// Reap the child on all exit paths, including a scanner error.
 	defer func() {
 		_ = stdout.Close()
-		if cmd.ProcessState == nil || !cmd.ProcessState.Exited() {
-			_ = cmd.Process.Kill()
-		}
+		_ = cmd.Process.Kill()
 		if waitErr := cmd.Wait(); err == nil && waitErr != nil {
 			err = waitErr
 		}
+	}()
+	return gm.readMacmonPipe(stdout)
+}
+
+func (gm *GPUManager) readMacmonPipe(stdout io.Reader) error {
+	defer func() {
+		gm.Lock()
+		if gm.macmonPower != nil {
+			*gm.macmonPower = macmonPowerHistory{}
+		}
+		gm.Unlock()
 	}()
 
 	scanner := bufio.NewScanner(stdout)
@@ -219,9 +233,18 @@ func (gm *GPUManager) collectMacmonPipe() (err error) {
 	return nil
 }
 
-// parseMacmonLine parses a single macmon JSON line and updates Apple GPU metrics.
+// parseMacmonLine updates Apple GPU and system power metrics from one sample.
 func (gm *GPUManager) parseMacmonLine(line []byte) bool {
-	var sample macmonSample
+	return gm.parseMacmonSample(line, time.Now())
+}
+
+func (gm *GPUManager) parseMacmonSample(line []byte, at time.Time) bool {
+	// With encoding/json v1, null leaves a float unchanged. Start with a
+	// negative sentinel so an explicit zero remains a valid reading.
+	sample := macmonSample{
+		DCInPower: -1, SystemPower: -1, AllPower: -1, ChipPower: -1,
+		CPUPower: -1, GPUPower: -1, ANEPower: -1, RAMPower: -1,
+	}
 	if err := json.Unmarshal(line, &sample); err != nil {
 		return false
 	}
@@ -235,13 +258,21 @@ func (gm *GPUManager) parseMacmonLine(line []byte) bool {
 		}
 	}
 
-	// Consider the line valid if it contains at least one GPU metric.
-	if usage == 0 && sample.GPUPower == 0 && sample.Temp.GPUTempAvg == 0 {
-		return false
-	}
+	gpuPower := max(sample.GPUPower, 0)
+	hasGPU := usage != 0 || gpuPower != 0 || sample.Temp.GPUTempAvg != 0
+	power := sample.powerReadings(at)
 
 	gm.Lock()
 	defer gm.Unlock()
+	if power.hasReadings && gm.macmonPower == nil {
+		gm.macmonPower = &macmonPowerHistory{}
+	}
+	if gm.macmonPower != nil {
+		gm.macmonPower.add(power)
+	}
+	if !hasGPU {
+		return power.hasReadings
+	}
 
 	gpu, ok := gm.GpuDataMap[appleGPUID]
 	if !ok {
@@ -251,7 +282,7 @@ func (gm *GPUManager) parseMacmonLine(line []byte) bool {
 	gpu.Temperature = sample.Temp.GPUTempAvg
 	gpu.Usage += usage
 	// macmon reports power in watts; include VRAM power if present.
-	gpu.Power += sample.GPUPower + sample.GPURAMPower
+	gpu.Power += gpuPower + sample.GPURAMPower
 	gpu.Count++
 	return true
 }

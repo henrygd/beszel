@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add Apple Silicon system and component power charts using macmon
+
 - Add inode usage charts and alerts (#2610)
 
 - Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)

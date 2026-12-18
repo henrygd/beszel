@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from "react"
+import { type ReactNode, useCallback, useMemo, useState } from "react"
 import { CartesianGrid, Line, LineChart, YAxis } from "recharts"
 import {
 	ChartContainer,
@@ -45,6 +45,7 @@ export default function LineChartDefault({
 	domain2,
 	max2,
 	legend,
+	interactiveLegend,
 	itemSorter,
 	showTotal = false,
 	reverseStackOrder = false,
@@ -72,6 +73,7 @@ export default function LineChartDefault({
 	/** Domain for the right axis, when any dataPoint uses it. */
 	domain2?: AxisDomain
 	legend?: boolean
+	interactiveLegend?: boolean
 	showTotal?: boolean
 	// biome-ignore lint/suspicious/noExplicitAny: recharts tooltip item interop
 	itemSorter?: (a: any, b: any) => number
@@ -85,6 +87,14 @@ export default function LineChartDefault({
 	connectNulls?: boolean
 }) {
 	const { yAxisWidth, updateYAxisWidth } = useYAxisWidth()
+	const [hiddenSeries, setHiddenSeries] = useState<Set<string>>()
+	const toggleSeries = useCallback((label: string) => {
+		setHiddenSeries((current) => {
+			const next = new Set(current)
+			if (!next.delete(label)) next.add(label)
+			return next
+		})
+	}, [])
 	// fixed width for the secondary axis rather than measured, since its labels (e.g. loss %) are short
 	// and predictable, and this avoids depending on a second async width-measurement pass to settle
 	const rightAxisWidth = 38
@@ -125,6 +135,7 @@ export default function LineChartDefault({
 					yAxisId={dataPoint.yAxisId ?? "left"}
 					dataKey={dataPoint.dataKey}
 					name={dataPoint.label}
+					hide={hiddenSeries?.has(dataPoint.label)}
 					type="monotoneX"
 					dot={dataPoint.dot ?? (connectNulls ? false : isolatedDot)}
 					strokeWidth={1.5}
@@ -139,7 +150,7 @@ export default function LineChartDefault({
 				/>
 			)
 		})
-	}, [linesKey, displayMaxToggled, connectNulls])
+	}, [linesKey, displayMaxToggled, connectNulls, hiddenSeries])
 
 	return useMemo(() => {
 		if (displayData.length === 0) {
@@ -214,9 +225,30 @@ export default function LineChartDefault({
 						}
 					/>
 					{Lines}
-					{legend && <ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />}
+					{legend && (
+						<ChartLegend
+							content={
+								<ChartLegendContent
+									exclude={hiddenKeys}
+									onSeriesToggle={interactiveLegend ? toggleSeries : undefined}
+								/>
+							}
+						/>
+					)}
 				</LineChart>
 			</ChartContainer>
 		)
-	}, [displayData, yAxisWidth, hasRightAxis, filter, hiddenKeys, Lines, XAxis, chartSync])
+	}, [
+		displayData,
+		yAxisWidth,
+		hasRightAxis,
+		filter,
+		hiddenKeys,
+		Lines,
+		XAxis,
+		chartSync,
+		legend,
+		interactiveLegend,
+		toggleSeries,
+	])
 }

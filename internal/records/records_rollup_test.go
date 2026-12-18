@@ -211,6 +211,13 @@ func TestLongerRecordsKeepValidInputs(t *testing.T) {
 					}
 					stats := fmt.Sprintf(`{"cpu":%d}`, cpu)
 					switch collection {
+					case "system_stats":
+						switch i {
+						case 0:
+							stats = fmt.Sprintf(`{"cpu":%d,"pw":{"dc_in":2.449468,"ane":0}}`, cpu)
+						case 1:
+							stats = fmt.Sprintf(`{"cpu":%d,"pw":{"dc_in":3.129468,"gpu":0.011977}}`, cpu)
+						}
 					case "container_stats":
 						stats = fmt.Sprintf(`[{"n":"test","c":%d}]`, cpu)
 					case "pve_stats":
@@ -227,11 +234,10 @@ func TestLongerRecordsKeepValidInputs(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, rollups, 1, "valid shorter inputs must produce a rollup")
 				if collection == "system_stats" {
-					var stats struct {
-						CPU float64 `json:"cpu"`
-					}
+					var stats system.Stats
 					require.NoError(t, rollups[0].UnmarshalJSONField("stats", &stats))
-					require.Equal(t, tc.wantCPU, stats.CPU)
+					require.Equal(t, tc.wantCPU, stats.Cpu)
+					require.InDeltaMapValues(t, map[string]float64{"dc_in": 2.789468, "ane": 0, "gpu": 0.011977}, stats.Power, 1e-12)
 				} else {
 					var stats []struct {
 						CPU float64 `json:"c"`

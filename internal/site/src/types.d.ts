@@ -183,6 +183,8 @@ export interface SystemStats {
 	z?: Record<string, ZfsPool>
 	/** GPU data */
 	g?: Record<string, GPUData>
+	/** average watts by source */
+	pw?: Record<string, number>
 	/** battery percent and state */
 	bat?: [number, BatteryState]
 	/** battery percentages by device name */

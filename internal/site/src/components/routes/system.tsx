@@ -16,6 +16,7 @@ import { NetworkErrorsChart } from "./system/charts/network-errors-chart"
 import { WiFiChart } from "./system/charts/wifi-chart"
 import { TcpConnectionsChart } from "./system/charts/tcp-connections-chart"
 import { GpuPowerChart, GpuCharts } from "./system/charts/gpu-charts"
+import { SystemPowerChart } from "./system/charts/system-power-chart"
 import { ProxmoxCharts } from "./system/charts/proxmox-charts"
 import {
 	LazyContainersTable,
@@ -159,6 +160,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 					<TemperatureChart {...coreProps} />
 
 					<FanChart {...coreProps} />
+					<SystemPowerChart {...coreProps} />
 
 					<BatteryChart system={system} {...coreProps} />
 					<WiFiChart system={system} {...coreProps} />
@@ -265,6 +267,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemStats={systemStats} />
 						<TemperatureChart {...coreProps} setPageBottomExtraMargin={setPageBottomExtraMargin} />
 						<FanChart {...coreProps} />
+						<SystemPowerChart {...coreProps} />
 						<BatteryChart system={system} {...coreProps} />
 						{pageBottomExtraMargin > 0 && <div style={{ marginBottom: pageBottomExtraMargin }}></div>}
 					</div>

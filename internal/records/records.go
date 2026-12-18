@@ -297,6 +297,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	tempCounts := make(map[string]float64)
 	var fanSums map[string]uint64
 	fanCounts := make(map[string]uint64)
+	var powerCounts map[string]float64
 	// inode data is missing from older agents and some filesystems, so count only records that have it
 	inodeCount := 0.0
 	fsInodeCounts := make(map[string]float64)
@@ -312,6 +313,14 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		for id, signal := range stats.WiFi {
 			wifiSums[id] += int(signal)
 			wifiCounts[id]++
+		}
+		if len(stats.Power) > 0 && sum.Power == nil {
+			sum.Power = make(map[string]float64, len(stats.Power))
+			powerCounts = make(map[string]float64, len(stats.Power))
+		}
+		for source, watts := range stats.Power {
+			sum.Power[source] += watts
+			powerCounts[source]++
 		}
 
 		sum.Cpu += stats.Cpu
@@ -605,6 +614,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	// Average temperatures
 	for key := range sum.Temperatures {
 		sum.Temperatures[key] = twoDecimals(sum.Temperatures[key] / tempCounts[key])
+	}
+	for source, watts := range sum.Power {
+		sum.Power[source] = watts / powerCounts[source]
 	}
 
 	// Average fan speeds
