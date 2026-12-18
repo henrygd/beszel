@@ -342,7 +342,7 @@ func TestCheckDnf(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fakeCommands(t, map[string]string{
-				"dnf": `case "$*" in *--security*) cat "` + testDataPath(t, tt.security) + `" ;; *) cat "` + testDataPath(t, tt.updates) + `" ;; esac
+				"dnf": `case "$*" in *check-update*--security*) cat "` + testDataPath(t, tt.security) + `" ;; *) cat "` + testDataPath(t, tt.updates) + `" ;; esac
 exit 100`,
 				"rpm": `cat "` + testDataPath(t, tt.installed) + `"
 exit 1`,
@@ -361,7 +361,7 @@ exit 1`,
 
 	t.Run("security query fails", func(t *testing.T) {
 		fakeCommands(t, map[string]string{
-			"dnf": `case "$*" in *--security*) exit 1 ;; esac
+			"dnf": `case "$*" in *check-update*--security*) exit 1 ;; esac
 echo "bash.x86_64 5.1.8-9.el9 baseos"
 exit 100`,
 			"rpm": `echo "bash.x86_64 5.1.8-6.el9_1"`,
@@ -403,7 +403,7 @@ exit 1`,
 		staleFile := filepath.Join(t.TempDir(), "stale")
 		// fake dnf5 copies the system cache only when its own copy is missing
 		fakeCommands(t, map[string]string{
-			"dnf": `case "$*" in *--security*) exit 0 ;; esac
+			"dnf": `case "$*" in *check-update*--security*) exit 0 ;; esac
 if [ -e "` + repomd + `" ]; then echo stale >> "` + staleFile + `"; fi
 mkdir -p "$(dirname "` + repomd + `")" && touch "` + repomd + `"`,
 		})
@@ -414,6 +414,53 @@ mkdir -p "$(dirname "` + repomd + `")" && touch "` + repomd + `"`,
 		_, err = check(context.Background())
 		require.NoError(t, err)
 		assert.NoFileExists(t, staleFile)
+	})
+
+	// An unreadable repo is skipped on the first check, which still lists updates
+	// from the repos the agent can read (#2928).
+	t.Run("unreadable repo is skipped", func(t *testing.T) {
+		fakeCommands(t, map[string]string{
+			"dnf": `case "$*" in
+*check-update*--security*) exit 1 ;;
+*skip_if_unavailable*) echo "bash.x86_64 5.1.8-9.el9 baseos"; exit 100 ;;
+*) echo "Error: Cannot read file" >&2; exit 1 ;;
+esac`,
+			"rpm": `echo "bash.x86_64 5.1.8-6.el9_1"`,
+		})
+		result, err := newDnfCheck(t.TempDir())(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []uint16{1}, result.counts)
+		assert.Equal(t, []system.PackageUpdate{{Name: "bash", Current: "5.1.8-6.el9_1", Available: "5.1.8-9.el9"}}, result.packages)
+	})
+
+	// With every repo skipped, check-update prints nothing and exits 0. That must
+	// not be reported as zero updates (e.g. a fresh host before dnf makecache).
+	t.Run("all repos skipped is an error", func(t *testing.T) {
+		fakeCommands(t, map[string]string{
+			"dnf": `case "$*" in
+*repoquery*) exit 0 ;;
+*skip_if_unavailable*) echo "Ignoring repositories: baseos, appstream" >&2; exit 0 ;;
+*) echo "Error: Cache-only enabled but no cache for 'baseos'" >&2; exit 1 ;;
+esac`,
+		})
+		_, err := newDnfCheck(t.TempDir())(context.Background())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "no cache for 'baseos'")
+	})
+
+	// An unreadable repo plus readable repos with nothing to update is a real zero.
+	t.Run("unreadable repo with no other updates", func(t *testing.T) {
+		fakeCommands(t, map[string]string{
+			"dnf": `case "$*" in
+*repoquery*) echo "bash-0:5.1.8-6.el9_1.x86_64" ;;
+*skip_if_unavailable*) exit 0 ;;
+*) echo "Error: Cannot read file" >&2; exit 1 ;;
+esac`,
+		})
+		result, err := newDnfCheck(t.TempDir())(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []uint16{0, 0}, result.counts)
+		assert.Empty(t, result.packages)
 	})
 }
 

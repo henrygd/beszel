@@ -68,6 +68,8 @@ export interface SystemInfo {
 	mp: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode used percent */
+	ip?: number
 	/** battery percent and state */
 	bat?: [number, BatteryState]
 	/** bandwidth (mb) */
@@ -92,6 +94,8 @@ export interface SystemInfo {
 	efs?: Record<string, number>
 	/** services [totalServices, numFailedServices] */
 	sv?: [number, number]
+	/** unix timestamp of last agent data delivery */
+	ls?: number
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
@@ -143,6 +147,10 @@ export interface SystemStats {
 	du: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode total */
+	it?: number
+	/** root filesystem inode used */
+	iu?: number
 	/** disk I/O bytes [read, write] */
 	dio?: [number, number]
 	/** max disk I/O bytes [read, write] */
@@ -181,8 +189,12 @@ export interface SystemStats {
 	bats?: Record<string, number>
 	/** Wi-Fi RSSI (dBm) by interface */
 	wf?: Record<string, number>
+	/** tcp socket counts [established (incl. close_wait), time_wait, total] (Linux only) */
+	tcp?: [number, number, number]
 	/** network interfaces [upload bytes, download bytes, total upload bytes, total download bytes] */
 	ni?: Record<string, [number, number, number, number]>
+	/** network interface event counts in the record's interval [errors sent, errors recv, discards sent, discards recv] */
+	nie?: Record<string, [number, number, number, number]>
 }
 
 export interface GPUData {
@@ -288,6 +300,10 @@ export interface ExtraFsStats {
 	d: number
 	/** disk used (gb) */
 	du: number
+	/** inode total */
+	it?: number
+	/** inode used */
+	iu?: number
 	/** read per second (bytes) */
 	rb: number
 	/** write per second (bytes) */
@@ -466,6 +482,7 @@ export interface UserSettings {
 	colorCrit?: number
 	hourFormat?: HourFormat
 	layoutWidth?: number
+	cpuFixed?: boolean
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
@@ -479,6 +496,8 @@ export interface UserSettings {
 	containerSortModeSystem?: Array<{ id: string; desc: boolean }>
 	/** whether the containers table is grouped by stack */
 	containerGroupByStack?: boolean
+	/** whether the all-systems network monitors table is grouped by name */
+	monitorGroupByName?: boolean
 	systemdCols?: Record<string, boolean>
 	systemdSortMode?: Array<{ id: string; desc: boolean }>
 	smartCols?: Record<string, boolean>
@@ -490,9 +509,16 @@ export interface UserSettings {
 	packageUpdateSortMode?: Array<{ id: string; desc: boolean }>
 	alertsHistoryCols?: Record<string, boolean>
 	alertsHistorySortMode?: Array<{ id: string; desc: boolean }>
+	pveCols?: Record<string, boolean>
+	pveSortMode?: Array<{ id: string; desc: boolean }>
+	pveSortModeSystem?: Array<{ id: string; desc: boolean }>
 	grid?: boolean
 	displayMode?: "default" | "tabs"
+	/** Sync hover position across charts (#611) */
+	chartSync?: ChartSync
 }
+
+export type ChartSync = "off" | "crosshair" | "tooltip"
 
 type ChartDataContainer = {
 	created: number | null
@@ -770,6 +796,8 @@ export interface UpdateInfo {
 export interface NetworkMonitorRecord {
 	id: string
 	system: string
+	/** Optional display name; the target is shown when empty. */
+	name: string
 	target: string
 	protocol: "icmp" | "tcp" | "http" | "dns"
 	port: number

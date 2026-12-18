@@ -95,6 +95,21 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			}
 			val = maxUsedPct
 			descriptor = diskAlertDescriptor(maxKey)
+		case "Inodes":
+			maxUsedPct := data.Info.InodesPct
+			maxKey := "root"
+			for key, fs := range data.Stats.ExtraFs {
+				if fs == nil || fs.InodesTotal <= 0 {
+					continue
+				}
+				usedPct := fs.InodesUsed / fs.InodesTotal * 100
+				if usedPct > maxUsedPct {
+					maxUsedPct = usedPct
+					maxKey = key
+				}
+			}
+			val = maxUsedPct
+			descriptor = inodeAlertDescriptor(maxKey)
 		case "Temperature":
 			// DashboardTemp may be a single PRIMARY_SENSOR or leave out GPU
 			// temperatures, so check every sensor like the averaged path below.
@@ -283,6 +298,18 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 						alert.mapSums[zfsKey] += float32(pool.Used / pool.Total * 100)
 					}
 				}
+			case "Inodes":
+				if alert.mapSums == nil {
+					alert.mapSums = make(map[string]float32, len(stats.ExtraFs)+1)
+				}
+				if stats.InodesTotal > 0 {
+					alert.mapSums["root"] += float32(stats.InodesUsed / stats.InodesTotal * 100)
+				}
+				for key, fs := range stats.ExtraFs {
+					if fs.InodesTotal > 0 {
+						alert.mapSums[key] += float32(fs.InodesUsed / fs.InodesTotal * 100)
+					}
+				}
 			case "Temperature":
 				if alert.mapSums == nil {
 					alert.mapSums = make(map[string]float32, len(stats.Temperatures))
@@ -343,6 +370,15 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 							alert.descriptor = diskAlertDescriptor(zfsDiskAlertKey(zfsPoolName(poolKey, pool)))
 						}
 					}
+				}
+			}
+			alert.val = float64(maxPct / float32(alert.count))
+		case "Inodes":
+			maxPct := float32(0)
+			for key, sumPct := range alert.mapSums {
+				if sumPct > maxPct {
+					maxPct = sumPct
+					alert.descriptor = inodeAlertDescriptor(key)
 				}
 			}
 			alert.val = float64(maxPct / float32(alert.count))
@@ -407,6 +443,10 @@ func diskAlertDescriptor(key string) string {
 	return fmt.Sprintf("Usage of %s", key)
 }
 
+func inodeAlertDescriptor(key string) string {
+	return fmt.Sprintf("Inode usage of %s", key)
+}
+
 func hasRepresentativeBattery(legacy [2]uint8, batteries map[string]uint8) bool {
 	return legacy != [2]uint8{} || len(batteries) > 0
 }
@@ -418,9 +458,12 @@ func (am *AlertManager) sendSystemAlert(alert SystemAlertData) {
 	if state, ok := cpuStateAlerts[alert.name]; ok {
 		alert.name = state.label
 	}
-	// change Disk to Disk usage
+	// change Disk / Inodes to usage labels
 	if alert.name == "Disk" {
 		alert.name += " usage"
+	}
+	if alert.name == "Inodes" {
+		alert.name = "Inode usage"
 	}
 	// format LoadAvg5 and LoadAvg15
 	if after, ok := strings.CutPrefix(alert.name, "LoadAvg"); ok {

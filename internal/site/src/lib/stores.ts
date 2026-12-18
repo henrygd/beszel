@@ -1,5 +1,5 @@
 import { atom, computed, map, type ReadableAtom } from "nanostores"
-import type { AlertMap, ChartTimes, SystemRecord, UpdateInfo, UserSettings } from "@/types"
+import type { AlertMap, ChartSync, ChartTimes, SystemRecord, UpdateInfo, UserSettings } from "@/types"
 import { pb } from "./api"
 import { Unit } from "./enums"
 
@@ -89,6 +89,14 @@ export function hydrateUserSettings(settings: UserSettings) {
 	$userSettings.set(settings)
 	$chartTime.set(getUserChartTime(settings))
 }
+
+/** Whether hovering one chart shows the same point in time on all other charts */
+const chartSyncModes: ReadonlySet<ChartSync> = new Set(["off", "crosshair", "tooltip"])
+
+// unknown or stale saved values fall back to "off" so sync state always matches a radio option
+export const $chartSync: ReadableAtom<ChartSync> = computed($userSettings, (settings) =>
+	settings.chartSync && chartSyncModes.has(settings.chartSync) ? settings.chartSync : "off"
+)
 
 /** Containers selected in the container charts. Empty shows all containers. */
 export const $containerSelection = atom<string[]>([])

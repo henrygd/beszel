@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro"
 import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
-import { BoxesIcon, ContainerIcon, XIcon } from "lucide-react"
+import { ContainerIcon, ListFilterIcon, XIcon } from "lucide-react"
 import React, { type JSX, memo, useCallback, useEffect, useId, useMemo, useState } from "react"
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select"
 import {
@@ -115,10 +115,10 @@ function StackSelect({ options }: { options: MultiSelectOption[] }) {
 			options={options}
 			selectedIds={stackFilter}
 			onChange={(ids) => $containerStackFilter.set(ids)}
-			className="sm:w-44"
+			className="sm:w-40"
 			contentClassName="min-w-64"
 			align="end"
-			icon={BoxesIcon}
+			icon={ListFilterIcon}
 			selectedLabel={(count) => t`${count} of ${options.length}`}
 			placeholder={t({ message: "All stacks", context: "Docker stack" })}
 			searchPlaceholder={t({ message: "Search stacks", context: "Docker stack" })}

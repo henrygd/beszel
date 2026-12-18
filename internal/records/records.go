@@ -293,11 +293,18 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	var cpuCoresSums []uint64
 	// accumulate cpu breakdown [user, system, iowait, steal, idle]
 	var cpuBreakdownSums []float64
-	tempCount := float64(0)
+	// per-sensor sample counts, so a sensor missing from some samples is not averaged as zero
+	tempCounts := make(map[string]float64)
 	var fanSums map[string]uint64
-	fanCount := uint64(0)
+	fanCounts := make(map[string]uint64)
+	// inode data is missing from older agents and some filesystems, so count only records that have it
+	inodeCount := 0.0
+	fsInodeCounts := make(map[string]float64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
+	// uint32 could overflow when summing many records
+	var tcpSums [3]uint64
+	tcpCount := uint64(0)
 
 	// Accumulate totals
 	for i := range records {
@@ -327,6 +334,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.DiskTotal += stats.DiskTotal
 		sum.DiskUsed += stats.DiskUsed
 		sum.DiskPct += stats.DiskPct
+		if stats.InodesTotal > 0 {
+			sum.InodesTotal += stats.InodesTotal
+			sum.InodesUsed += stats.InodesUsed
+			inodeCount++
+		}
 		sum.NetworkSent += stats.NetworkSent
 		sum.NetworkRecv += stats.NetworkRecv
 		sum.LoadAvg[0] += stats.LoadAvg[0]
@@ -338,6 +350,13 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.DiskIO[1] += stats.DiskIO[1]
 		for i := range stats.DiskIoStats {
 			sum.DiskIoStats[i] += stats.DiskIoStats[i]
+		}
+		// older and non-Linux agents omit tcp connections, so don't average them in as zero
+		if stats.TcpConnections != [3]uint32{} {
+			for i, v := range stats.TcpConnections {
+				tcpSums[i] += uint64(v)
+			}
+			tcpCount++
 		}
 		if hasBattery(stats.Battery, stats.Batteries) {
 			batterySum += int(stats.Battery[0])
@@ -387,14 +406,26 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			}
 		}
 
+		// Sum network interface errors and discards. These are event counts, so they are not averaged.
+		if len(stats.NetworkInterfaceErrors) > 0 && sum.NetworkInterfaceErrors == nil {
+			sum.NetworkInterfaceErrors = make(map[string][4]uint64, len(stats.NetworkInterfaceErrors))
+		}
+		for key, value := range stats.NetworkInterfaceErrors {
+			counts := sum.NetworkInterfaceErrors[key]
+			for i := range counts {
+				counts[i] += value[i]
+			}
+			sum.NetworkInterfaceErrors[key] = counts
+		}
+
 		// Accumulate temperatures
 		if stats.Temperatures != nil {
 			if sum.Temperatures == nil {
 				sum.Temperatures = make(map[string]float64, len(stats.Temperatures))
 			}
-			tempCount++
 			for key, value := range stats.Temperatures {
 				sum.Temperatures[key] += value
+				tempCounts[key]++
 			}
 		}
 
@@ -403,9 +434,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			if fanSums == nil {
 				fanSums = make(map[string]uint64, len(stats.Fans))
 			}
-			fanCount++
 			for key, value := range stats.Fans {
 				fanSums[key] += uint64(value)
+				fanCounts[key]++
 			}
 		}
 
@@ -424,6 +455,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				fs := sum.ExtraFs[key]
 				fs.DiskTotal += value.DiskTotal
 				fs.DiskUsed += value.DiskUsed
+				if value.InodesTotal > 0 {
+					fs.InodesTotal += value.InodesTotal
+					fs.InodesUsed += value.InodesUsed
+					fsInodeCounts[key]++
+				}
 				fs.DiskReadBytes += value.DiskReadBytes
 				fs.DiskWriteBytes += value.DiskWriteBytes
 				fs.MaxDiskReadBytes = max(fs.MaxDiskReadBytes, value.MaxDiskReadBytes, value.DiskReadBytes)
@@ -523,6 +559,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
 	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)
+	if inodeCount > 0 {
+		sum.InodesTotal = twoDecimals(sum.InodesTotal / inodeCount)
+		sum.InodesUsed = twoDecimals(sum.InodesUsed / inodeCount)
+	}
 	sum.DiskIO[0] = sum.DiskIO[0] / uint64(count)
 	sum.DiskIO[1] = sum.DiskIO[1] / uint64(count)
 	for i := range sum.DiskIoStats {
@@ -535,6 +575,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.LoadAvg[2] = twoDecimals(sum.LoadAvg[2] / count)
 	sum.Bandwidth[0] = sum.Bandwidth[0] / uint64(count)
 	sum.Bandwidth[1] = sum.Bandwidth[1] / uint64(count)
+	if tcpCount > 0 {
+		for i := range tcpSums {
+			sum.TcpConnections[i] = uint32(math.Round(float64(tcpSums[i]) / float64(tcpCount)))
+		}
+	}
 	if batteryCount > 0 {
 		sum.Battery[0] = uint8(batterySum / batteryCount)
 	}
@@ -558,17 +603,15 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	}
 
 	// Average temperatures
-	if sum.Temperatures != nil && tempCount > 0 {
-		for key := range sum.Temperatures {
-			sum.Temperatures[key] = twoDecimals(sum.Temperatures[key] / tempCount)
-		}
+	for key := range sum.Temperatures {
+		sum.Temperatures[key] = twoDecimals(sum.Temperatures[key] / tempCounts[key])
 	}
 
 	// Average fan speeds
-	if fanSums != nil && fanCount > 0 {
+	if fanSums != nil {
 		sum.Fans = make(map[string]uint16, len(fanSums))
 		for key, value := range fanSums {
-			sum.Fans[key] = uint16(value / fanCount)
+			sum.Fans[key] = uint16(value / fanCounts[key])
 		}
 	}
 
@@ -578,6 +621,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			fs := sum.ExtraFs[key]
 			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
 			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
+			if inodeCount := fsInodeCounts[key]; inodeCount > 0 {
+				fs.InodesTotal = twoDecimals(fs.InodesTotal / inodeCount)
+				fs.InodesUsed = twoDecimals(fs.InodesUsed / inodeCount)
+			}
 			fs.DiskReadBytes = fs.DiskReadBytes / uint64(count)
 			fs.DiskWriteBytes = fs.DiskWriteBytes / uint64(count)
 			for i := range fs.DiskIoStats {
