@@ -182,24 +182,6 @@ export function toFixedFloat(num: number, digits: number) {
 	return parseFloat((digits === 0 ? Math.ceil(num) : num).toFixed(digits))
 }
 
-/** Format a large count compactly (e.g. 1.2M, 850K) */
-export function formatCompactCount(num: number): string {
-	if (!Number.isFinite(num)) {
-		return "-"
-	}
-	const abs = Math.abs(num)
-	if (abs >= 1_000_000_000) {
-		return `${toFixedFloat(num / 1_000_000_000, abs >= 10_000_000_000 ? 0 : 1)}B`
-	}
-	if (abs >= 1_000_000) {
-		return `${toFixedFloat(num / 1_000_000, abs >= 10_000_000 ? 0 : 1)}M`
-	}
-	if (abs >= 1_000) {
-		return `${toFixedFloat(num / 1_000, abs >= 10_000 ? 0 : 1)}K`
-	}
-	return `${toFixedFloat(num, abs >= 10 ? 0 : 1)}`
-}
-
 /** Locale used for number formatting: the app's selected language, not the browser's */
 function numberLocale() {
 	return i18n.locale || undefined
@@ -230,6 +212,26 @@ export function formatRelativeTime(ageSeconds: number) {
 /** Format number using the app's selected language (e.g. decimal and grouping separators) */
 export function formatNumber(num: number) {
 	return num.toLocaleString(numberLocale(), { numberingSystem: "latn" })
+}
+
+const compactFormatters = new Map<string, Intl.NumberFormat>()
+
+/** Format a large count compactly in the app's selected language (e.g. 1.2M, 850K) */
+export function formatCompactCount(num: number) {
+	if (!Number.isFinite(num)) {
+		return "-"
+	}
+	const locale = numberLocale()
+	let formatter = compactFormatters.get(locale ?? "")
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			notation: "compact",
+			maximumFractionDigits: 1,
+			numberingSystem: "latn",
+		})
+		compactFormatters.set(locale ?? "", formatter)
+	}
+	return formatter.format(num)
 }
 
 /** Format an amount of a time unit in the app's selected language (e.g. "7 days", "7 Tage") */

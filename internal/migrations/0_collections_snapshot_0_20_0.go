@@ -84,8 +84,7 @@ func init() {
 					"SystemdFailed",
 					"CPUIOWait",
 					"CPUSteal",
-					"NetworkMonitorLoss",
-					"Inodes"
+					"NetworkMonitorLoss"
 				]
 			},
 			{

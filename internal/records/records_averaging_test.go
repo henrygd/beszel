@@ -73,6 +73,27 @@ func TestAverageSystemStatsSlice_Inodes(t *testing.T) {
 	assert.Equal(t, 50.0, result.InodesPct)
 }
 
+// Records without inode data (older agents, unsupported filesystems) must not be averaged as zero.
+func TestAverageSystemStatsSlice_InodesMissingFromSomeRecords(t *testing.T) {
+	input := []system.Stats{
+		{ExtraFs: map[string]*system.FsStats{"/data": {DiskTotal: 100}, "/boot": {DiskTotal: 1}}},
+		{
+			InodesTotal: 1000, InodesUsed: 800, InodesPct: 80,
+			ExtraFs: map[string]*system.FsStats{"/data": {DiskTotal: 100, InodesTotal: 2000, InodesUsed: 500}, "/boot": {DiskTotal: 1}},
+		},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	assert.Equal(t, 1000.0, result.InodesTotal)
+	assert.Equal(t, 800.0, result.InodesUsed)
+	assert.Equal(t, 80.0, result.InodesPct)
+	assert.Equal(t, 2000.0, result.ExtraFs["/data"].InodesTotal)
+	assert.Equal(t, 500.0, result.ExtraFs["/data"].InodesUsed)
+	assert.Zero(t, result.ExtraFs["/boot"].InodesTotal)
+	assert.Zero(t, result.ExtraFs["/boot"].InodesUsed)
+}
+
 func TestAverageSystemStatsSlice_BasicAveraging(t *testing.T) {
 	input := []system.Stats{
 		{

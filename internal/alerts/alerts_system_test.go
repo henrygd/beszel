@@ -271,7 +271,7 @@ func TestCPUStateAlertWithoutBreakdown(t *testing.T) {
 	})
 }
 
-// TestSystemAlertsOneMinDescriptor checks that one-minute Temperature and Disk
+// TestSystemAlertsOneMinDescriptor checks that one-minute Temperature, Disk and Inodes
 // notifications name the sensor or disk over the threshold, like the averaged path.
 func TestSystemAlertsOneMinDescriptor(t *testing.T) {
 	tests := []struct {
@@ -315,6 +315,24 @@ func TestSystemAlertsOneMinDescriptor(t *testing.T) {
 				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {DiskTotal: 100, DiskUsed: 90}}},
 			},
 			want: "Usage of data averaged 90.00%",
+		},
+		{
+			name:      "root inodes",
+			alertName: "Inodes",
+			data: system.CombinedData{
+				Info:  system.Info{InodesPct: 90},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {InodesTotal: 100, InodesUsed: 40}}},
+			},
+			want: "Inode usage of root averaged 90.00%",
+		},
+		{
+			name:      "extra filesystem inodes",
+			alertName: "Inodes",
+			data: system.CombinedData{
+				Info:  system.Info{InodesPct: 30},
+				Stats: system.Stats{ExtraFs: map[string]*system.FsStats{"data": {InodesTotal: 100, InodesUsed: 90}}},
+			},
+			want: "Inode usage of data averaged 90.00%",
 		},
 		{
 			name:      "zfs pool with a display name",

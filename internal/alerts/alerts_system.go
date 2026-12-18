@@ -97,15 +97,19 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			descriptor = diskAlertDescriptor(maxKey)
 		case "Inodes":
 			maxUsedPct := data.Info.InodesPct
-			for _, fs := range data.Stats.ExtraFs {
-				if fs.InodesTotal > 0 {
-					usedPct := fs.InodesUsed / fs.InodesTotal * 100
-					if usedPct > maxUsedPct {
-						maxUsedPct = usedPct
-					}
+			maxKey := "root"
+			for key, fs := range data.Stats.ExtraFs {
+				if fs == nil || fs.InodesTotal <= 0 {
+					continue
+				}
+				usedPct := fs.InodesUsed / fs.InodesTotal * 100
+				if usedPct > maxUsedPct {
+					maxUsedPct = usedPct
+					maxKey = key
 				}
 			}
 			val = maxUsedPct
+			descriptor = inodeAlertDescriptor(maxKey)
 		case "Temperature":
 			// DashboardTemp may be a single PRIMARY_SENSOR or leave out GPU
 			// temperatures, so check every sensor like the averaged path below.

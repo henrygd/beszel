@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add inode usage charts and alerts (#2610)
+
 - Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
 
 - Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
