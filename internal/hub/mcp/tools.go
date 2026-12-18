@@ -35,7 +35,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	h := &mcphub{app: app}
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_systems",
-		Description: "List monitored systems visible to the authenticated user with current CPU, memory, disk, bandwidth, temperature, battery, Wi-Fi signal and status. " +
+		Description: "List monitored systems visible to the authenticated user with current CPU, memory, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
 			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors.",
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
@@ -50,7 +50,8 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"by default the finest resolution still holding the start of the range is used. " +
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
 			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
-			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported.",
+			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported. " +
+			"inodes_pct is the root filesystem's inode usage, omitted when not reported.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
@@ -104,6 +105,7 @@ type systemSummary struct {
 	Cpu          float64             `json:"cpu_pct,omitzero"`
 	Mem          float64             `json:"memory_pct,omitzero"`
 	Disk         float64             `json:"disk_pct,omitzero"`
+	Inodes       float64             `json:"inodes_pct,omitzero"`    // root filesystem
 	Bandwidth    *uint64             `json:"bandwidth_bps,omitzero"` // aggregate bytes/sec
 	Temp         float64             `json:"temp_c,omitzero"`        // highest sensor temperature, or the agent's PRIMARY_SENSOR if set
 	LoadAvg      *[3]float64         `json:"load_avg,omitzero"`
@@ -152,10 +154,12 @@ type tcpConnections struct {
 }
 
 type fsSummary struct {
-	Total   float64 `json:"total_gb"`
-	Used    float64 `json:"used_gb"`
-	ReadPs  uint64  `json:"read_bps,omitzero"`
-	WritePs uint64  `json:"write_bps,omitzero"`
+	Total       float64 `json:"total_gb"`
+	Used        float64 `json:"used_gb"`
+	ReadPs      uint64  `json:"read_bps,omitzero"`
+	WritePs     uint64  `json:"write_bps,omitzero"`
+	InodesTotal uint64  `json:"inodes_total,omitzero"`
+	InodesUsed  *uint64 `json:"inodes_used,omitempty"` // omitted when the filesystem doesn't report inodes
 }
 
 type batteryInfo struct {
@@ -202,6 +206,8 @@ type statsSummary struct {
 	MaxMemTime       string      `json:"max_memory_time,omitempty"` // RFC3339
 	AvgDisk          float64     `json:"avg_disk_pct"`
 	MaxDisk          float64     `json:"max_disk_pct"`
+	AvgInodes        *float64    `json:"avg_inodes_pct,omitempty"` // over records with inode data
+	MaxInodes        *float64    `json:"max_inodes_pct,omitempty"`
 	AvgBandwidth     *[2]float64 `json:"avg_bandwidth_bps,omitzero"`  // [sent, recv]
 	MaxBandwidth     *[2]float64 `json:"max_bandwidth_bps,omitzero"`  // [sent, recv]
 	MaxBandwidthTime [2]string   `json:"max_bandwidth_time,omitzero"` // [sent, recv] RFC3339, empty if zero
@@ -211,16 +217,17 @@ type statsSummary struct {
 }
 
 type statsSample struct {
-	Time      string  `json:"time"` // RFC3339
-	Cpu       float64 `json:"cpu_pct"`
-	Mem       float64 `json:"memory_pct"`
-	Disk      float64 `json:"disk_pct"`
-	NetSent   uint64  `json:"net_sent_bps,omitzero"`
-	NetRecv   uint64  `json:"net_recv_bps,omitzero"`
-	NetErrors uint64  `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
-	NetDrops  uint64  `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
-	DiskRead  uint64  `json:"disk_read_bps,omitzero"`
-	DiskWrite uint64  `json:"disk_write_bps,omitzero"`
+	Time      string   `json:"time"` // RFC3339
+	Cpu       float64  `json:"cpu_pct"`
+	Mem       float64  `json:"memory_pct"`
+	Disk      float64  `json:"disk_pct"`
+	Inodes    *float64 `json:"inodes_pct,omitempty"` // omitted when not reported
+	NetSent   uint64   `json:"net_sent_bps,omitzero"`
+	NetRecv   uint64   `json:"net_recv_bps,omitzero"`
+	NetErrors uint64   `json:"net_errors,omitzero"`   // events in the interval, all interfaces and directions
+	NetDrops  uint64   `json:"net_discards,omitzero"` // events in the interval, all interfaces and directions
+	DiskRead  uint64   `json:"disk_read_bps,omitzero"`
+	DiskWrite uint64   `json:"disk_write_bps,omitzero"`
 }
 
 type alertSummary struct {
@@ -263,6 +270,7 @@ func newSystemSummary(record *core.Record) systemSummary {
 		s.Cpu = info.Cpu
 		s.Mem = info.MemPct
 		s.Disk = info.DiskPct
+		s.Inodes = info.InodesPct
 		s.AgentVersion = info.AgentVersion
 		s.Temp = info.DashboardTemp
 		s.Uptime = info.Uptime
@@ -425,6 +433,10 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 			if summary.ReadPs == 0 && (fs.DiskReadPs > 0 || fs.DiskWritePs > 0) {
 				summary.ReadPs = uint64(fs.DiskReadPs * 1024 * 1024)
 				summary.WritePs = uint64(fs.DiskWritePs * 1024 * 1024)
+			}
+			if fs.InodesTotal > 0 {
+				used := uint64(fs.InodesUsed)
+				summary.InodesTotal, summary.InodesUsed = uint64(fs.InodesTotal), &used
 			}
 			filesystems[name] = summary
 		}
@@ -644,6 +656,9 @@ func newStatsSample(recordTime string, s system.Stats) statsSample {
 		Time: recordTime,
 		Cpu:  s.Cpu, Mem: s.MemPct, Disk: s.DiskPct,
 	}
+	if s.InodesTotal > 0 {
+		sample.Inodes = &s.InodesPct
+	}
 	switch {
 	case s.Bandwidth[0] > 0 || s.Bandwidth[1] > 0:
 		sample.NetSent, sample.NetRecv = s.Bandwidth[0], s.Bandwidth[1]
@@ -692,6 +707,7 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		return summary
 	}
 	var avgBandwidth, maxBandwidth, avgDiskIO, maxDiskIO [2]float64
+	var inodesSum, inodesMax, inodesCount float64
 	count := float64(len(decoded))
 	for _, item := range decoded {
 		s := item.stats
@@ -707,6 +723,11 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		}
 		summary.AvgDisk += s.DiskPct
 		summary.MaxDisk = max(summary.MaxDisk, s.DiskPct)
+		if s.InodesTotal > 0 {
+			inodesSum += s.InodesPct
+			inodesMax = max(inodesMax, s.InodesPct)
+			inodesCount++
+		}
 		// sample conversion applies the deprecated-field fallbacks
 		sample := newStatsSample("", s)
 		avgBandwidth[0] += float64(sample.NetSent)
@@ -735,6 +756,10 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 	summary.AvgCpu /= count
 	summary.AvgMem /= count
 	summary.AvgDisk /= count
+	if inodesCount > 0 {
+		avgInodes := inodesSum / inodesCount
+		summary.AvgInodes, summary.MaxInodes = &avgInodes, &inodesMax
+	}
 	summary.AvgBandwidth = f([2]float64{avgBandwidth[0] / count, avgBandwidth[1] / count})
 	summary.MaxBandwidth = f(maxBandwidth)
 	summary.AvgDiskIO = f([2]float64{avgDiskIO[0] / count, avgDiskIO[1] / count})
