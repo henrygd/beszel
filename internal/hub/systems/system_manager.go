@@ -67,6 +67,7 @@ type hubLike interface {
 	HandleSystemAlerts(systemRecord *core.Record, data *system.CombinedData) error
 	HandleNetworkMonitorAlerts(systemRecord *core.Record, results map[string]monitor.Result) error
 	HandleStatusAlerts(status string, systemRecord *core.Record) error
+	HandleRebootAlert(systemRecord *core.Record) error
 	HandleContainerAlerts(systemRecord *core.Record, data *system.CombinedData, fetchLogs func(containerID string) (string, error)) error
 	CancelPendingStatusAlerts(systemID string)
 	CancelPendingContainerAlerts(systemID string)
@@ -188,12 +189,12 @@ func (sm *SystemManager) onRecordAfterCreateSuccess(e *core.RecordEvent) error {
 }
 
 // onRecordUpdate is called before a system record is updated in the database.
-// It clears system info when the status is changed to paused.
+// It clears system info when the status is changed to paused, keeping the agent version and last seen time.
 func (sm *SystemManager) onRecordUpdate(e *core.RecordEvent) error {
 	if e.Record.GetString("status") == paused {
 		var prevInfo system.Info
 		e.Record.UnmarshalJSONField("info", &prevInfo)
-		e.Record.Set("info", system.Info{AgentVersion: prevInfo.AgentVersion})
+		e.Record.Set("info", system.Info{AgentVersion: prevInfo.AgentVersion, LastSeen: prevInfo.LastSeen})
 	}
 	return e.Next()
 }

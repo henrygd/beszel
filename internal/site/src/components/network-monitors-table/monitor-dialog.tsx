@@ -159,19 +159,17 @@ const BulkMonitorSchema = v.object({
 	name: v.optional(v.pipe(v.string(), v.trim())),
 })
 
-function normalizeHttpTarget(target: string, port = 0) {
+export function normalizeHttpTarget(target: string, port = 0) {
 	const useExplicitPort = port > 0 && port !== 80 && port !== 443
-	const hasOriginOnlyTarget = /^https?:\/\/[^/?#]+$/i.test(target)
-	if (!/^https?:\/\//i.test(target)) {
-		const scheme = port === 80 ? "http" : "https"
-		return `${scheme}://${target}${useExplicitPort ? `:${port}` : ""}`
-	}
+	const scheme = port === 80 ? "http" : "https"
+	const urlTarget = /^https?:\/\//i.test(target) ? target : `${scheme}://${target}`
+	const hasOriginOnlyTarget = /^https?:\/\/[^/?#]+$/i.test(urlTarget)
 
 	let parsedUrl: URL
 	try {
-		parsedUrl = new URL(target)
+		parsedUrl = new URL(urlTarget)
 	} catch {
-		return target
+		return urlTarget
 	}
 
 	if (!parsedUrl.port && useExplicitPort) {
@@ -180,7 +178,7 @@ function normalizeHttpTarget(target: string, port = 0) {
 
 	// avoid converting "http://localhost:8090" to "http://localhost:8090/" - keep the original formatting if the URL is just an origin
 	if (hasOriginOnlyTarget && parsedUrl.pathname === "/" && !parsedUrl.search && !parsedUrl.hash) {
-		return parsedUrl.origin
+		return parsedUrl.toString().slice(0, -1)
 	}
 
 	return parsedUrl.toString()
@@ -438,7 +436,7 @@ export function MultiSelect<T extends MultiSelectOption>({
 					variant="outline"
 					className={cn("relative w-full min-w-0 ps-10 pe-10 justify-start font-normal text-start", className)}
 				>
-					<Icon className="size-3.5 absolute start-4 top-1/2 -translate-y-1/2 opacity-85" />
+					<Icon className="size-4 absolute start-4 top-1/2 -translate-y-1/2 opacity-85" />
 					<span className="truncate">
 						{selectedIds.size === 0
 							? placeholder
@@ -458,7 +456,7 @@ export function MultiSelect<T extends MultiSelectOption>({
 					}
 				}}
 				align="start"
-				className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] flex flex-col overflow-hidden"
+				className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56 max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] flex flex-col overflow-hidden"
 			>
 				<div className="shrink-0 border-b mb-1">
 					<div className="flex items-center gap-2 px-2.5">

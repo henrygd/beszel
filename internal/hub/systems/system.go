@@ -259,6 +259,18 @@ func (sys *System) handlePaused() {
 	}
 }
 
+// maxRebootGap limits reboot alerts to quick reboots. Longer outages are left to the status alert.
+const maxRebootGap = time.Hour
+
+// hasRebooted reports whether uptime went backwards since the last recorded update.
+// Zero means the uptime is unknown, such as when the agent failed to read it.
+func hasRebooted(prev, current system.Info, now time.Time) bool {
+	if prev.Uptime == 0 || current.Uptime == 0 || current.Uptime >= prev.Uptime {
+		return false
+	}
+	return now.Sub(time.Unix(prev.LastSeen, 0)) <= maxRebootGap
+}
+
 // createRecords updates the system record and adds system_stats, container_stats, and related records
 func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error) {
 	sys.recordsMu.Lock()
@@ -269,6 +281,10 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		return nil, err
 	}
 	hub := sys.manager.hub
+	// compare with the previous info before it's overwritten below
+	var prevInfo system.Info
+	_ = systemRecord.UnmarshalJSONField("info", &prevInfo)
+	rebooted := hasRebooted(prevInfo, data.Info, time.Now())
 	savedMonitorProbes := make(map[string]int64)
 	err = hub.RunInTransaction(func(txApp core.App) error {
 		// add system_stats record
@@ -347,6 +363,7 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		// update system record (do this last because it triggers alerts and we need above records to be inserted first)
 		systemRecord.Set("status", up)
 		data.Info.Containers = getContainerCounts(data.Containers)
+		data.Info.LastSeen = time.Now().Unix()
 		// Distinguish an idle GPU from a system without GPU data (#2312)
 		info := struct {
 			system.Info
@@ -383,6 +400,11 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 	if err == nil {
 		if alertErr := hub.HandleNetworkMonitorAlerts(systemRecord, data.Monitors); alertErr != nil {
 			hub.Logger().Error("Error handling network monitor alerts", "err", alertErr)
+		}
+		if rebooted {
+			if alertErr := hub.HandleRebootAlert(systemRecord); alertErr != nil {
+				hub.Logger().Error("Error handling reboot alert", "err", alertErr)
+			}
 		}
 	}
 	return systemRecord, err

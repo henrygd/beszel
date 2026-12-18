@@ -12,7 +12,9 @@ import { RootDiskCharts, ExtraFsCharts } from "./system/charts/disk-charts"
 import { ZfsCharts } from "./system/charts/storage-pool-charts"
 import { BandwidthChart, ContainerNetworkChart } from "./system/charts/network-charts"
 import { TemperatureChart, FanChart, BatteryChart } from "./system/charts/sensor-charts"
+import { NetworkErrorsChart } from "./system/charts/network-errors-chart"
 import { WiFiChart } from "./system/charts/wifi-chart"
+import { TcpConnectionsChart } from "./system/charts/tcp-connections-chart"
 import { GpuPowerChart, GpuCharts } from "./system/charts/gpu-charts"
 import { ProxmoxCharts } from "./system/charts/proxmox-charts"
 import {
@@ -80,6 +82,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	const maybeHasSmartData = compareSemVer(chartData.agentVersion, SEMVER_0_15_0) >= 0
 	const hasContainersTable = hasContainers && compareSemVer(chartData.agentVersion, SEMVER_0_14_0) >= 0
 	const hasSystemd = system.info.sv
+	const os = details?.os ?? system.info.os
 	const hasGpu = system.info.g !== undefined || hasGpuData || hasGpuPowerData
 	const hasProxmox = pveData.length > 0 || !!system.info?.pvc
 	const hasZfs = Object.keys(systemStats.at(-1)?.stats?.z ?? {}).length > 0
@@ -144,6 +147,10 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 							networkConfig={containerChartConfigs.network}
 						/>
 					)}
+
+					<NetworkErrorsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} os={os} />
+
+					<TcpConnectionsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
 
 					<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemStats={systemStats} />
 
@@ -268,7 +275,9 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						<>
 							<div className="grid xl:grid-cols-2 gap-4">
 								<BandwidthChart {...coreProps} systemStats={systemStats} />
+								<NetworkErrorsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} os={os} />
 								<WiFiChart system={system} {...coreProps} />
+								<TcpConnectionsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
 							</div>
 							{hasNetworkMonitors && <LazyNetworkMonitorsTable systemId={system.id} />}
 						</>
