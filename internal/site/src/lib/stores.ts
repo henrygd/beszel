@@ -88,6 +88,7 @@ export function getUserChartTime(settings: UserSettings = $userSettings.get()): 
 export function hydrateUserSettings(settings: UserSettings) {
 	$userSettings.set(settings)
 	$chartTime.set(getUserChartTime(settings))
+	$maxValues.set(settings.chartValue === "max")
 }
 
 /** Whether hovering one chart shows the same point in time on all other charts */
