@@ -164,7 +164,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     name: () => t`Reboot`,
     unit: "",
     icon: RotateCcwIcon,
-    desc: () => t`Triggers when the system restarts unexpectedly`,
+    desc: () => t`Triggers when the system restarts`,
     noDuration: true,
     noThreshold: true,
   },
