@@ -1,11 +1,12 @@
-import type { JSX } from "react"
 import { useLingui } from "@lingui/react/macro"
 import * as React from "react"
 import * as RechartsPrimitive from "recharts"
-import { chartTimeData, cn } from "@/lib/utils"
-import type { ChartData } from "@/types"
+import { chartTimeData, cn, formatNumber } from "@/lib/utils"
+import type { ChartTimes } from "@/types"
 import { Separator } from "./separator"
-import { AxisDomain } from "recharts/types/util/types"
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
+import type { AxisDomain } from "recharts/types/util/types"
+import { timeTicks } from "d3-time"
 
 // Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: "", dark: ".dark" } as const
@@ -42,13 +43,43 @@ const ChartContainer = React.forwardRef<
 >(({ id, className, children, ...props }, ref) => {
 	const uniqueId = React.useId()
 	const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`
+	const containerRef = React.useRef<HTMLDivElement>(null)
+	React.useImperativeHandle(ref, () => containerRef.current as HTMLDivElement, [])
+
+	// Scroll a tooltip that is taller than its max height with the mouse wheel,
+	// since the tooltip itself doesn't receive pointer events.
+	React.useEffect(() => {
+		const container = containerRef.current
+		if (!container) {
+			return
+		}
+		const onWheel = (e: WheelEvent) => {
+			// leave pinch / ctrl zoom and horizontal scrolling to the browser
+			if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) {
+				return
+			}
+			const list = container.querySelector<HTMLElement>("[data-tooltip-scroll]")
+			if (!list) {
+				return
+			}
+			const delta = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
+			const previousTop = list.scrollTop
+			list.scrollTop += delta
+			// let the page scroll if the tooltip can't scroll (further)
+			if (list.scrollTop !== previousTop) {
+				e.preventDefault()
+			}
+		}
+		container.addEventListener("wheel", onWheel, { passive: false })
+		return () => container.removeEventListener("wheel", onWheel)
+	}, [])
 
 	return (
 		//<ChartContext.Provider value={{ config }}>
 		//</ChartContext.Provider>
 		<div
 			data-chart={chartId}
-			ref={ref}
+			ref={containerRef}
 			className={cn(
 				"text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line-line]:stroke-border [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-sector]:outline-hidden [&_.recharts-surface]:outline-hidden",
 				className
@@ -91,6 +122,12 @@ ChartContainer.displayName = "Chart"
 
 const ChartTooltip = RechartsPrimitive.Tooltip
 
+/**
+ * Max number of items listed in a chart tooltip before the list scrolls. The list's max height
+ * (10.875rem) fits this many rows. Touch devices show every item, since they have no mouse wheel.
+ */
+const TOOLTIP_LIMIT = 10
+
 const ChartTooltipContent = React.forwardRef<
 	HTMLDivElement,
 	React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
@@ -101,7 +138,9 @@ const ChartTooltipContent = React.forwardRef<
 			labelKey?: string
 			unit?: string
 			filter?: string
-			contentFormatter?: (item: any, key: string) => React.ReactNode | string
+			/** Series names to leave out, used instead of `filter` when given */
+			hiddenKeys?: Set<string>
+			contentFormatter?: (item: unknown, key: string) => React.ReactNode | string
 			truncate?: boolean
 			showTotal?: boolean
 			totalLabel?: React.ReactNode
@@ -123,6 +162,7 @@ const ChartTooltipContent = React.forwardRef<
 			labelKey,
 			unit,
 			filter,
+			hiddenKeys,
 			itemSorter,
 			contentFormatter: content = undefined,
 			truncate = false,
@@ -138,7 +178,9 @@ const ChartTooltipContent = React.forwardRef<
 		const totalName = typeof totalLabelNode === "string" ? totalLabelNode : t`Total`
 
 		React.useMemo(() => {
-			if (filter) {
+			if (hiddenKeys) {
+				payload = payload?.filter((item) => !hiddenKeys.has(item.name as string))
+			} else if (filter) {
 				const filterTerms = filter
 					.toLowerCase()
 					.split(" ")
@@ -175,7 +217,13 @@ const ChartTooltipContent = React.forwardRef<
 			}
 
 			const totalKey = "__total__"
-			const totalItem: any = {
+			const totalItem: {
+				value: number
+				name: string
+				dataKey: string
+				color: string | undefined
+				payload?: unknown
+			} = {
 				value: totalValue,
 				name: totalName,
 				dataKey: totalKey,
@@ -194,7 +242,7 @@ const ChartTooltipContent = React.forwardRef<
 				return content(totalItem, totalKey)
 			}
 
-			return `${totalValue.toLocaleString()}${unit ?? ""}`
+			return `${formatNumber(totalValue)}${unit ?? ""}`
 		}, [color, content, formatter, nameKey, payload, showTotal, totalName, unit])
 
 		const tooltipLabel = React.useMemo(() => {
@@ -222,6 +270,11 @@ const ChartTooltipContent = React.forwardRef<
 			return null
 		}
 
+		payload = payload.filter((item) => item.value != null)
+		if (!payload.length) {
+			return null
+		}
+
 		// const nestLabel = payload.length === 1 && indicator !== 'dot'
 		const nestLabel = false
 
@@ -235,69 +288,79 @@ const ChartTooltipContent = React.forwardRef<
 			>
 				{!nestLabel ? tooltipLabel : null}
 				<div className="grid gap-1.5">
-					{payload.map((item, index) => {
-						const key = `${nameKey || item.name || item.dataKey || "value"}`
-						const itemConfig = getPayloadConfigFromPayload(config, item, key)
-						const indicatorColor = color || item.payload.fill || item.color
+					<div
+						data-tooltip-scroll
+						className={cn(
+							"grid gap-1.5",
+							payload.length > TOOLTIP_LIMIT &&
+								"pointer-fine:max-h-[min(50vh,10.875rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
+						)}
+					>
+						{payload.map((item, index) => {
+							const key = `${nameKey || item.name || item.dataKey || "value"}`
+							const itemConfig = getPayloadConfigFromPayload(config, item, key)
+							const indicatorColor = color || item.payload.fill || item.color
 
-						return (
-							<div
-								key={item?.name || item.dataKey}
-								className={cn(
-									"flex w-full items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
-									indicator === "dot" && "items-center"
-								)}
-							>
-								{formatter && item?.value !== undefined && item.name ? (
-									formatter(item.value, item.name, item, index, item.payload)
-								) : (
-									<>
-										{itemConfig?.icon ? (
-											<itemConfig.icon />
-										) : (
-											<div
-												className={cn("shrink-0 rounded-[2px] border-border bg-(--color-bg)", {
-													"h-2.5 w-2.5": indicator === "dot",
-													"w-1": indicator === "line",
-													"w-0 border-[1.5px] border-dashed bg-transparent": indicator === "dashed",
-													"my-0.5": nestLabel && indicator === "dashed",
-												})}
-												style={
-													{
-														"--color-bg": indicatorColor,
-														"--color-border": indicatorColor,
-													} as React.CSSProperties
-												}
-											/>
-										)}
-										<div
-											className={cn(
-												"flex flex-1 justify-between leading-none gap-2",
-												nestLabel ? "items-end" : "items-center"
+							return (
+								<div
+									key={item?.name || item.dataKey}
+									className={cn(
+										"flex w-full items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
+										indicator === "dot" && "items-center"
+									)}
+								>
+									{formatter && item?.value !== undefined && item.name ? (
+										formatter(item.value, item.name, item, index, item.payload)
+									) : (
+										<>
+											{itemConfig?.icon ? (
+												<itemConfig.icon />
+											) : (
+												<div
+													className={cn("shrink-0 rounded-[2px] border-border bg-(--color-bg)", {
+														"h-2.5 w-2.5": indicator === "dot",
+														"w-1": indicator === "line",
+														"w-0 border-[1.5px] border-dashed bg-transparent": indicator === "dashed",
+														"my-0.5": nestLabel && indicator === "dashed",
+													})}
+													style={
+														{
+															"--color-bg": indicatorColor,
+															"--color-border": indicatorColor,
+														} as React.CSSProperties
+													}
+												/>
 											)}
-										>
-											{nestLabel ? tooltipLabel : null}
-											<span
+											<div
 												className={cn(
-													"text-muted-foreground",
-													truncate ? "max-w-40 truncate leading-normal -my-1" : ""
+													"flex flex-1 justify-between leading-none gap-2",
+													nestLabel ? "items-end" : "items-center"
 												)}
 											>
-												{itemConfig?.label || item.name}
-											</span>
-											{item.value !== undefined && (
-												<span className="font-medium text-foreground">
-													{content && typeof content === "function"
-														? content(item, key)
-														: item.value.toLocaleString() + (unit ? unit : "")}
+												{nestLabel ? tooltipLabel : null}
+												<span
+													className={cn(
+														"text-muted-foreground",
+														truncate ? "max-w-40 truncate leading-normal -my-1" : ""
+													)}
+												>
+													{itemConfig?.label || item.name}
 												</span>
-											)}
-										</div>
-									</>
-								)}
-							</div>
-						)
-					})}
+												{item.value !== undefined && (
+													<span className="font-medium text-foreground">
+														{content && typeof content === "function"
+															? content(item, key)
+															: (typeof item.value === "number" ? formatNumber(item.value) : String(item.value)) +
+																(unit ? unit : "")}
+													</span>
+												)}
+											</div>
+										</>
+									)}
+								</div>
+							)
+						})}
+					</div>
 					{totalValueDisplay ? (
 						<>
 							<Separator className="mt-0.5" />
@@ -316,6 +379,12 @@ ChartTooltipContent.displayName = "ChartTooltip"
 
 const ChartLegend = RechartsPrimitive.Legend
 
+/** Max number of items listed in a chart legend; the rest are shown in a "+N" tooltip */
+const LEGEND_LIMIT = 10
+/** Limit for narrow charts, such as two per row, so the legend doesn't take up much of the chart */
+const LEGEND_LIMIT_NARROW = 5
+const LEGEND_NARROW_WIDTH = 900
+
 const ChartLegendContent = React.forwardRef<
 	HTMLDivElement,
 	React.ComponentProps<"div"> &
@@ -323,15 +392,18 @@ const ChartLegendContent = React.forwardRef<
 			hideIcon?: boolean
 			nameKey?: string
 			reverse?: boolean
+			/** Item names to leave out of the legend */
+			exclude?: Set<string>
+			/** Width of the chart, passed in by recharts */
+			chartWidth?: number
 		}
->(({ className, payload, verticalAlign = "bottom", reverse = false }, ref) => {
-	// const { config } = useChart()
-
-	if (!payload?.length) {
+>(({ className, payload, verticalAlign = "bottom", reverse = false, exclude, chartWidth }, ref) => {
+	const items = (reverse ? [...(payload ?? [])].reverse() : (payload ?? [])).filter((item) => !exclude?.has(item.value))
+	if (!items.length) {
 		return null
 	}
-
-	const reversedPayload = reverse ? [...payload].reverse() : payload
+	const limit = chartWidth && chartWidth < LEGEND_NARROW_WIDTH ? LEGEND_LIMIT_NARROW : LEGEND_LIMIT
+	const overflow = items.slice(limit)
 
 	return (
 		<div
@@ -342,37 +414,51 @@ const ChartLegendContent = React.forwardRef<
 				className
 			)}
 		>
-			{reversedPayload.map((item) => {
-				// const key = `${nameKey || item.dataKey || 'value'}`
-				// const itemConfig = getPayloadConfigFromPayload(config, item, key)
-
-				return (
-					<div
-						key={item.value}
-						className={cn(
-							// 'flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground text-muted-foreground'
-							"flex items-center gap-1.5 text-muted-foreground"
-						)}
-					>
-						{/* {itemConfig?.icon && !hideIcon ? (
-							<itemConfig.icon />
-						) : ( */}
-						<div
-							className="h-2 w-2 shrink-0 rounded-[2px]"
-							style={{
-								backgroundColor: item.color,
-							}}
-						/>
-						{item.value}
-						{/* )} */}
-						{/* {itemConfig?.label} */}
-					</div>
-				)
-			})}
+			{items.slice(0, limit).map((item) => (
+				<ChartLegendItem key={item.value} item={item} />
+			))}
+			{overflow.length > 0 && <ChartLegendOverflow items={overflow} />}
 		</div>
 	)
 })
 ChartLegendContent.displayName = "ChartLegend"
+
+type LegendPayloadItem = NonNullable<RechartsPrimitive.LegendProps["payload"]>[number]
+
+/** "+N" that shows the hidden legend items in a tooltip on hover */
+function ChartLegendOverflow({ items }: { items: LegendPayloadItem[] }) {
+	// React events bubble through the tooltip portal to the recharts wrapper, which would
+	// otherwise treat moving over the (plot-overlapping) tooltip as hovering the chart
+	const stopPropagation = (e: React.MouseEvent) => e.stopPropagation()
+
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<button type="button" className="text-muted-foreground hover:text-foreground" onMouseMove={stopPropagation}>
+					+{items.length}
+				</button>
+			</TooltipTrigger>
+			<TooltipContent className="rounded-lg px-2.5 py-1.5 text-xs shadow-xl" onMouseMove={stopPropagation}>
+				<div className="grid gap-1.5 max-h-72 overflow-y-auto">
+					{items.map((item) => (
+						<ChartLegendItem key={item.value} item={item} />
+					))}
+				</div>
+			</TooltipContent>
+		</Tooltip>
+	)
+}
+
+function ChartLegendItem({ item }: { item: LegendPayloadItem }) {
+	return (
+		<div className="flex items-center gap-1.5 text-muted-foreground">
+			<div className="h-2 w-2 shrink-0 rounded-[2px]" style={{ backgroundColor: item.color }} />
+			<span className="truncate max-w-40" title={item.value}>
+				{item.value}
+			</span>
+		</div>
+	)
+}
 
 // Helper to extract item config from a payload.
 function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key: string) {
@@ -400,26 +486,57 @@ function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key:
 	return configLabelKey in config ? config[configLabelKey] : config[key as keyof typeof config]
 }
 
-let cachedAxis: JSX.Element
-const xAxis = ({ domain, ticks, chartTime }: ChartData) => {
-	if (cachedAxis && domain[0] === cachedAxis.props.domain[0]) {
-		return cachedAxis
+interface XAxisData {
+	el: React.ReactElement
+	domain: [number, number]
+}
+
+const xAxisCache = new Map<ChartTimes, XAxisData>()
+
+function createXAxisData(chartTime: ChartTimes): XAxisData {
+	// console.log("Creating XAxis for", chartTime, new Date())
+	const axisEndTime = Date.now() + 500
+	const axisEndDate = new Date(axisEndTime)
+	const startTime = chartTimeData[chartTime].getOffset(axisEndDate)
+	const ticks = timeTicks(startTime, axisEndDate, chartTimeData[chartTime].ticks ?? 12).map((date) => date.getTime())
+	const domain: [number, number] = [startTime.getTime(), axisEndTime]
+
+	return {
+		domain,
+		el: (
+			<RechartsPrimitive.XAxis
+				dataKey="created"
+				domain={domain}
+				ticks={ticks}
+				allowDataOverflow
+				type="number"
+				scale="time"
+				minTickGap={12}
+				tickMargin={8}
+				axisLine={false}
+				tickFormatter={chartTimeData[chartTime].format}
+			/>
+		),
 	}
-	cachedAxis = (
-		<RechartsPrimitive.XAxis
-			dataKey="created"
-			domain={domain}
-			ticks={ticks}
-			allowDataOverflow
-			type="number"
-			scale="time"
-			minTickGap={12}
-			tickMargin={8}
-			axisLine={false}
-			tickFormatter={chartTimeData[chartTime].format}
-		/>
-	)
-	return cachedAxis
+}
+
+function xAxis(chartTime: ChartTimes, lastCreated?: number) {
+	if (!lastCreated) {
+		return null
+	}
+	const cachedAxis = xAxisCache.get(chartTime)
+
+	const expectedInterval = chartTimeData[chartTime].expectedInterval
+	const conservativeEndTime = Date.now() - expectedInterval / 2
+	const axisEndTime = Math.max(lastCreated, conservativeEndTime)
+
+	if (cachedAxis && axisEndTime < cachedAxis.domain[1]) {
+		return cachedAxis.el
+	}
+
+	const axisData = createXAxisData(chartTime)
+	xAxisCache.set(chartTime, axisData)
+	return axisData.el
 }
 
 export {
@@ -432,17 +549,19 @@ export {
 	// ChartStyle,
 }
 
-export function pinnedAxisDomain(): AxisDomain {
-	return [
-		0,
-		(dataMax: number) => {
-			if (dataMax > 10) {
-				return Math.round(dataMax)
-			}
-			if (dataMax > 1) {
-				return Math.round(dataMax / 0.1) * 0.1
-			}
-			return dataMax
-		},
-	]
+const roundFloat = (value: number) => Number(value.toPrecision(12))
+
+/**
+ * Four equal intervals for a fixed [0, max] domain (e.g. total memory or disk size), with max as the top tick.
+ * Recharts stops one full step before max, which leaves a large gap below the top tick.
+ */
+export function fixedDomainTicks(domain?: AxisDomain): number[] | undefined {
+	if (!Array.isArray(domain)) {
+		return undefined
+	}
+	const [min, max] = domain
+	if (min !== 0 || typeof max !== "number" || !(max > 0) || !Number.isFinite(max)) {
+		return undefined
+	}
+	return [0, 1, 2, 3, 4].map((i) => roundFloat((max * i) / 4))
 }

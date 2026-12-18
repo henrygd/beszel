@@ -26,6 +26,12 @@ type Transport interface {
 	Close()
 }
 
+// AgentError is an error the agent sent in response to a request, as opposed to
+// a problem communicating with the agent.
+type AgentError string
+
+func (e AgentError) Error() string { return string(e) }
+
 // UnmarshalResponse unmarshals an AgentResponse into the destination type.
 // It first checks the generic Data field (0.19+ agents), then falls back
 // to legacy typed fields for backward compatibility with 0.18.0 agents.
@@ -114,6 +120,16 @@ func unmarshalLegacyResponse(resp common.AgentResponse, action common.WebSocketA
 			return errors.New("no systemd info in response")
 		}
 		*d = resp.ServiceInfo
+		return nil
+	case common.GetSystemdLogs:
+		d, ok := dest.(*string)
+		if !ok {
+			return fmt.Errorf("unexpected dest type for GetSystemdLogs: %T", dest)
+		}
+		if resp.String == nil {
+			return errors.New("no systemd logs in response")
+		}
+		*d = *resp.String
 		return nil
 	}
 	return fmt.Errorf("unsupported action: %d", action)

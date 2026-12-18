@@ -8,10 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/mailer"
+	"github.com/henrygd/beszel/internal/email"
 	"github.com/nicholas-fedor/shoutrrr"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/mailer"
 )
 
 type hubLike interface {
@@ -20,10 +21,11 @@ type hubLike interface {
 }
 
 type AlertManager struct {
-	hub           hubLike
-	stopOnce      sync.Once
-	pendingAlerts sync.Map
-	alertsCache   *AlertsCache
+	hub             hubLike
+	stopOnce        sync.Once
+	pendingAlerts   sync.Map
+	alertsCache     *AlertsCache
+	networkMonitors *networkMonitorCache
 }
 
 type AlertMessageData struct {
@@ -41,8 +43,10 @@ type UserNotificationSettings struct {
 }
 
 type SystemAlertFsStats struct {
-	DiskTotal float64 `json:"d"`
-	DiskUsed  float64 `json:"du"`
+	DiskTotal   float64 `json:"d"`
+	DiskUsed    float64 `json:"du"`
+	InodesTotal float64 `json:"it"`
+	InodesUsed  float64 `json:"iu"`
 }
 
 // Values pulled from system_stats.stats that are relevant to alerts.
@@ -51,6 +55,8 @@ type SystemAlertStats struct {
 	CpuBreakdown []float64                     `json:"cpub"`
 	Mem          float64                       `json:"mp"`
 	Disk         float64                       `json:"dp"`
+	InodesTotal  float64                       `json:"it"`
+	InodesUsed   float64                       `json:"iu"`
 	Bandwidth    [2]uint64                     `json:"b"`
 	GPU          map[string]SystemAlertGPUData `json:"g"`
 	Temperatures map[string]float32            `json:"t"`
@@ -66,6 +72,7 @@ type SystemAlertGPUData struct {
 }
 
 type SystemAlertZfsPool struct {
+	Raw   bool    `json:"raw,omitzero"`
 	Total float64 `json:"d"`
 	Used  float64 `json:"du"`
 }
@@ -106,8 +113,9 @@ var supportsTitle = map[string]struct{}{
 // NewAlertManager creates a new AlertManager instance.
 func NewAlertManager(app hubLike) *AlertManager {
 	am := &AlertManager{
-		hub:         app,
-		alertsCache: NewAlertsCache(app),
+		hub:             app,
+		alertsCache:     NewAlertsCache(app),
+		networkMonitors: newNetworkMonitorCache(app),
 	}
 	am.bindEvents()
 	return am
@@ -115,6 +123,7 @@ func NewAlertManager(app hubLike) *AlertManager {
 
 // Bind events to the alerts collection lifecycle
 func (am *AlertManager) bindEvents() {
+	am.bindNetworkMonitorAlertEvents()
 	am.hub.OnRecordAfterUpdateSuccess("alerts").BindFunc(updateHistoryOnAlertUpdate)
 	am.hub.OnRecordAfterDeleteSuccess("alerts").BindFunc(resolveHistoryOnAlertDelete)
 	am.hub.OnRecordAfterUpdateSuccess("smart_devices").BindFunc(am.handleSmartDeviceAlert)
@@ -208,6 +217,10 @@ func (am *AlertManager) IsNotificationSilenced(userID, systemID string) bool {
 
 // SendAlert sends an alert to the user
 func (am *AlertManager) SendAlert(data AlertMessageData) error {
+	// Stored subscriptions and queued notifications may outlive system access.
+	if data.SystemID != "" && !userHasSystem(am.hub, data.UserID, data.SystemID) {
+		return nil
+	}
 	// Check if alert is silenced
 	if am.IsNotificationSilenced(data.UserID, data.SystemID) {
 		am.hub.Logger().Info("Notification silenced", "user", data.UserID, "system", data.SystemID, "title", data.Title)
@@ -253,8 +266,8 @@ func (am *AlertManager) SendAlert(data AlertMessageData) error {
 		return nil
 	}
 	addresses := []mail.Address{}
-	for _, email := range userAlertSettings.Emails {
-		addresses = append(addresses, mail.Address{Address: email})
+	for _, address := range userAlertSettings.Emails {
+		addresses = append(addresses, mail.Address{Address: address})
 	}
 	message := mailer.Message{
 		To:      addresses,
@@ -264,6 +277,17 @@ func (am *AlertManager) SendAlert(data AlertMessageData) error {
 			Address: am.hub.Settings().Meta.SenderAddress,
 			Name:    am.hub.Settings().Meta.SenderName,
 		},
+	}
+	if html, err := email.RenderAlert(email.Alert{
+		Title:        data.Title,
+		Message:      data.Message,
+		Link:         data.Link,
+		LinkText:     data.LinkText,
+		SettingsLink: am.hub.MakeLink("settings", "notifications"),
+	}); err != nil {
+		am.hub.Logger().Error("Failed to render email alert HTML", "err", err)
+	} else {
+		message.HTML = html
 	}
 	err = am.hub.NewMailClient().Send(&message)
 	if err != nil {

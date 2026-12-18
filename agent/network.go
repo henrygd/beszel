@@ -84,15 +84,16 @@ func (a *Agent) updateNetworkStats(cacheTimeMs uint16, systemStats *system.Stats
 
 	if netIO, err := psutilNet.IOCounters(true); err == nil {
 		nis, msElapsed := a.loadAndTickNetBaseline(cacheTimeMs)
-		totalBytesSent, totalBytesRecv := a.sumAndTrackPerNicDeltas(cacheTimeMs, msElapsed, netIO, systemStats)
-		bytesSentPerSecond, bytesRecvPerSecond := a.computeBytesPerSecond(msElapsed, totalBytesSent, totalBytesRecv, nis)
-		a.applyNetworkTotals(cacheTimeMs, netIO, systemStats, nis, totalBytesSent, totalBytesRecv, bytesSentPerSecond, bytesRecvPerSecond)
+		bytesSentPerSecond, bytesRecvPerSecond := a.sumAndTrackPerNicDeltas(cacheTimeMs, msElapsed, netIO, systemStats)
+		a.applyNetworkTotals(cacheTimeMs, netIO, systemStats, nis, bytesSentPerSecond, bytesRecvPerSecond)
+		// after applyNetworkTotals, which clears the counters if the sample is invalid
+		a.updateNicErrorCounts(cacheTimeMs, msElapsed, netIO, systemStats)
 	}
 }
 
 func (a *Agent) initializeNetIoStats() {
 	// reset valid network interfaces
-	a.netInterfaces = make(map[string]struct{}, 0)
+	a.netInterfaces = make(map[string]bool, 0)
 
 	// parse NICS env var for whitelist / blacklist
 	nicsEnvVal, nicsEnvExists := utils.GetEnv("NICS")
@@ -107,15 +108,21 @@ func (a *Agent) initializeNetIoStats() {
 			if skipNetworkInterface(v, nicCfg) {
 				continue
 			}
+			// driver is checked only here so updates don't pay for it on non-Jetson systems
+			useMacCounters := isNvidiaEthernet(v.Name)
+			if useMacCounters {
+				correctNvethernetCounters(&v)
+			}
 			slog.Info("Detected network interface", "name", v.Name, "sent", v.BytesSent, "recv", v.BytesRecv)
 			// store as a valid network interface
-			a.netInterfaces[v.Name] = struct{}{}
+			a.netInterfaces[v.Name] = useMacCounters
 		}
 	}
 
 	// Reset per-cache-time trackers and baselines so they will reinitialize on next use
 	a.netInterfaceDeltaTrackers = make(map[uint16]*deltatracker.DeltaTracker[string, uint64])
 	a.netIoStats = make(map[uint16]system.NetIoStats)
+	a.netErrorCounters = make(map[uint16]map[string][4]uint64)
 }
 
 // ensureNetInterfacesInitialized re-initializes NICs if none are currently tracked
@@ -149,8 +156,10 @@ func (a *Agent) loadAndTickNetBaseline(cacheTimeMs uint16) (netIoStat system.Net
 	return netIoStat, msElapsed
 }
 
-// sumAndTrackPerNicDeltas accumulates totals and records per-NIC up/down deltas into systemStats
-func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, netIO []psutilNet.IOCountersStat, systemStats *system.Stats) (totalBytesSent, totalBytesRecv uint64) {
+// sumAndTrackPerNicDeltas records per-NIC up/down deltas into systemStats and returns their summed rates.
+// Summing per-NIC deltas (rather than diffing summed counters) keeps the total from underflowing
+// when a tracked interface disappears or its counters reset.
+func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, netIO []psutilNet.IOCountersStat, systemStats *system.Stats) (bytesSentPerSecond, bytesRecvPerSecond uint64) {
 	tracker := a.netInterfaceDeltaTrackers[cacheTimeMs]
 	if tracker == nil {
 		tracker = deltatracker.NewDeltaTracker[string, uint64]()
@@ -159,12 +168,13 @@ func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, ne
 	tracker.Cycle()
 
 	for _, v := range netIO {
-		if _, exists := a.netInterfaces[v.Name]; !exists {
+		useMacCounters, exists := a.netInterfaces[v.Name]
+		if !exists {
 			continue
 		}
-		totalBytesSent += v.BytesSent
-		totalBytesRecv += v.BytesRecv
-
+		if useMacCounters {
+			correctNvethernetCounters(&v)
+		}
 		var upDelta, downDelta uint64
 		upKey, downKey := fmt.Sprintf("%sup", v.Name), fmt.Sprintf("%sdown", v.Name)
 		tracker.Set(upKey, v.BytesSent)
@@ -190,18 +200,46 @@ func (a *Agent) sumAndTrackPerNicDeltas(cacheTimeMs uint16, msElapsed uint64, ne
 			}
 		}
 		systemStats.NetworkInterfaces[v.Name] = [4]uint64{upDelta, downDelta, v.BytesSent, v.BytesRecv}
+		bytesSentPerSecond += upDelta
+		bytesRecvPerSecond += downDelta
 	}
 
-	return totalBytesSent, totalBytesRecv
+	return bytesSentPerSecond, bytesRecvPerSecond
 }
 
-// computeBytesPerSecond calculates per-second totals from elapsed time and totals
-func (a *Agent) computeBytesPerSecond(msElapsed, totalBytesSent, totalBytesRecv uint64, nis system.NetIoStats) (bytesSentPerSecond, bytesRecvPerSecond uint64) {
-	if msElapsed > 0 {
-		bytesSentPerSecond = (totalBytesSent - nis.BytesSent) * 1000 / msElapsed
-		bytesRecvPerSecond = (totalBytesRecv - nis.BytesRecv) * 1000 / msElapsed
+// updateNicErrorCounts records how many errors and discards each NIC had since the previous sample.
+// These are counts rather than rates so that rare events survive rounding and can be summed in rollups.
+func (a *Agent) updateNicErrorCounts(cacheTimeMs uint16, msElapsed uint64, netIO []psutilNet.IOCountersStat, systemStats *system.Stats) {
+	previous := a.netErrorCounters[cacheTimeMs]
+	// Realtime sampling stops when nobody is watching. Start over when it resumes,
+	// or everything that happened in between would show up in a single sample.
+	isStale := cacheTimeMs != defaultDataCacheTimeMs && msElapsed > 5*uint64(cacheTimeMs)
+	if previous == nil || isStale {
+		previous = make(map[string][4]uint64, len(a.netInterfaces))
+		a.netErrorCounters[cacheTimeMs] = previous
 	}
-	return bytesSentPerSecond, bytesRecvPerSecond
+
+	systemStats.NetworkInterfaceErrors = make(map[string][4]uint64, len(a.netInterfaces))
+	for i := range netIO {
+		v := &netIO[i]
+		if _, exists := a.netInterfaces[v.Name]; !exists {
+			continue
+		}
+		counters := [4]uint64{v.Errout, v.Errin, v.Dropout, v.Dropin}
+		var counts [4]uint64
+		if prev, ok := previous[v.Name]; ok {
+			for j, counter := range counters {
+				if counter >= prev[j] {
+					counts[j] = counter - prev[j]
+				} else {
+					// counter was reset, so its value is the count since then
+					counts[j] = counter
+				}
+			}
+		}
+		previous[v.Name] = counters
+		systemStats.NetworkInterfaceErrors[v.Name] = counts
+	}
 }
 
 // applyNetworkTotals validates and writes computed network stats, or resets on anomaly
@@ -210,7 +248,6 @@ func (a *Agent) applyNetworkTotals(
 	netIO []psutilNet.IOCountersStat,
 	systemStats *system.Stats,
 	nis system.NetIoStats,
-	totalBytesSent, totalBytesRecv uint64,
 	bytesSentPerSecond, bytesRecvPerSecond uint64,
 ) {
 	if bytesSentPerSecond > 10_000_000_000 || bytesRecvPerSecond > 10_000_000_000 {
@@ -225,12 +262,16 @@ func (a *Agent) applyNetworkTotals(
 		delete(a.netIoStats, cacheTimeMs)
 		delete(a.netInterfaceDeltaTrackers, cacheTimeMs)
 		systemStats.Bandwidth[0], systemStats.Bandwidth[1] = 0, 0
+		// per-NIC rates were recorded before validation and are just as invalid;
+		// keep the cumulative counters
+		for name, ni := range systemStats.NetworkInterfaces {
+			ni[0], ni[1] = 0, 0
+			systemStats.NetworkInterfaces[name] = ni
+		}
 		return
 	}
 
 	systemStats.Bandwidth[0], systemStats.Bandwidth[1] = bytesSentPerSecond, bytesRecvPerSecond
-	nis.BytesSent = totalBytesSent
-	nis.BytesRecv = totalBytesRecv
 	a.netIoStats[cacheTimeMs] = nis
 }
 

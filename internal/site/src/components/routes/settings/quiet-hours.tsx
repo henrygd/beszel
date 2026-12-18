@@ -1,5 +1,4 @@
-import { t } from "@lingui/core/macro"
-import { Trans } from "@lingui/react/macro"
+import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import {
 	MoreHorizontalIcon,
@@ -42,15 +41,16 @@ import { $systems } from "@/lib/stores"
 import { formatShortDate } from "@/lib/utils"
 import type { QuietHoursRecord, SystemRecord } from "@/types"
 
-const quietHoursTranslation = t`Quiet Hours`
-
 export function QuietHours() {
+	const { t } = useLingui()
+	const quietHoursTranslation = t`Quiet Hours`
 	const [data, setData] = useState<QuietHoursRecord[]>([])
 	const [dialogOpen, setDialogOpen] = useState(false)
 	const [editingRecord, setEditingRecord] = useState<QuietHoursRecord | null>(null)
 	const { toast } = useToast()
 	const systems = useStore($systems)
 	useEffect(() => {
+		let disposed = false
 		let unsubscribe: (() => void) | undefined
 		const pbOptions = {
 			expand: "system",
@@ -81,9 +81,14 @@ export function QuietHours() {
 				},
 				pbOptions
 			)
+			// the component may unmount before subscribe() resolves
+			if (disposed) unsubscribe()
 		})()
 		// Unsubscribe on unmount
-		return () => unsubscribe?.()
+		return () => {
+			disposed = true
+			unsubscribe?.()
+		}
 	}, [])
 
 	const handleDelete = async (id: string) => {
@@ -293,6 +298,8 @@ function QuietHoursDialog({
 	onClose: () => void
 	toast: ReturnType<typeof useToast>["toast"]
 }) {
+	const { t } = useLingui()
+	const quietHoursTranslation = t`Quiet Hours`
 	const [selectedSystem, setSelectedSystem] = useState(editingRecord?.system || "")
 	const [isGlobal, setIsGlobal] = useState(!editingRecord?.system)
 	const [windowType, setWindowType] = useState<"one-time" | "daily">(editingRecord?.type || "one-time")
@@ -337,6 +344,11 @@ function QuietHoursDialog({
 			setEndTime("13:00")
 		}
 	}, [editingRecord])
+
+	// New windows start today or later; edits may keep an earlier original start but not move it further back
+	const todayStart = new Date(new Date().setHours(0, 0, 0, 0))
+	const originalStart = editingRecord?.type === "one-time" ? new Date(editingRecord.start) : null
+	const minStartDateTime = formatDateTimeLocal(originalStart && originalStart < todayStart ? originalStart : todayStart)
 
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault()
@@ -472,7 +484,7 @@ function QuietHoursDialog({
 								type="datetime-local"
 								value={startDateTime}
 								onChange={(e) => setStartDateTime(e.target.value)}
-								min={formatDateTimeLocal(new Date(new Date().setHours(0, 0, 0, 0)))}
+								min={minStartDateTime}
 								required
 								className="tabular-nums tracking-tighter"
 							/>

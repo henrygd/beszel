@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"slices"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/hub/utils"
 	"github.com/nicholas-fedor/shoutrrr"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // UpsertUserAlerts handles API request to create or update alerts for a user
@@ -27,6 +27,13 @@ func UpsertUserAlerts(e *core.RequestEvent) error {
 	err := e.BindBody(&reqData)
 	if err != nil || userID == "" || reqData.Name == "" || len(reqData.Systems) == 0 {
 		return e.BadRequestError("Bad data", err)
+	}
+
+	if isNetworkMonitorAlert(reqData.Name) {
+		if msg := networkMonitorThresholdError(reqData.Name, reqData.Value); msg != "" {
+			return e.BadRequestError(msg, nil)
+		}
+		reqData.Min = 0
 	}
 
 	alertsCollection, err := e.App.FindCachedCollectionByNameOrId("alerts")
