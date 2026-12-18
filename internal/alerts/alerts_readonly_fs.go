@@ -6,7 +6,7 @@ import (
 
 	"github.com/henrygd/beszel/internal/entities/system"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // alertNameFilesystemReadOnly is the alerts.name value for unexpected RO mounts.

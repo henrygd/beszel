@@ -8,18 +8,19 @@ import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import {
 	type ColumnFiltersState,
+	type ExpandedState,
 	flexRender,
 	getCoreRowModel,
+	getExpandedRowModel,
 	getFilteredRowModel,
+	getGroupedRowModel,
+	getPaginationRowModel,
 	getSortedRowModel,
 	type Row,
 	type RowSelectionState,
-	type SortingState,
 	type Table as TableType,
 	useReactTable,
-	type VisibilityState,
 } from "@tanstack/react-table"
-import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual"
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -31,44 +32,42 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { subscribeKeys } from "nanostores"
+import { memo, useCallback, useMemo, useState } from "react"
 import { getMonitorColumns } from "@/components/network-monitors-table/network-monitors-columns"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
+import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
+import { SelectionToolbar, selectionDeleteClassName } from "@/components/ui/data-table-selection"
+import {
+	TableFilterInput,
+	TableSettingsMenu,
+	TableSettingsSection,
+	useTableSettings,
+} from "@/components/ui/data-table-settings"
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
+import { GroupRow, isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/use-toast"
-import { isReadOnlyUser, queueUserSettings } from "@/lib/api"
-import { pb } from "@/lib/api"
+import { isReadOnlyUser, pb, queueUserSettings } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
-import { $allSystemsById, $direction, $textMeasureVersion, $userSettings, getUserChartTime } from "@/lib/stores"
-import { cn, formatShortDate, isVisuallyLonger, matchesFilterGroups, parseFilterGroups, parseSemVer } from "@/lib/utils"
+import { $allSystemsById, $direction, $userSettings, getUserChartTime } from "@/lib/stores"
+import { cn, formatShortDate, matchesTableFilter, parseSemVer } from "@/lib/utils"
 import type { ChartOptions, MonitorCertInfo, NetworkMonitorRecord } from "@/types"
 import { AddMonitorDialog, EditMonitorDialog, MonitorMultiSelect, SystemMultiSelect } from "./monitor-dialog"
 import {
-	ArrowDownIcon,
 	ArrowLeftRightIcon,
-	ArrowUpDownIcon,
-	ArrowUpIcon,
+	CrosshairIcon,
 	EthernetPortIcon,
-	EyeIcon,
 	GlobeIcon,
+	GroupIcon,
 	LandmarkIcon,
+	Layers2Icon,
 	LoaderCircleIcon,
+	PauseCircleIcon,
+	PlayCircleIcon,
 	ServerIcon,
-	Settings2Icon,
 	ShieldCheckIcon,
-	XIcon,
+	Trash2Icon,
 } from "lucide-react"
-import {
-	DropdownMenu,
-	DropdownMenuCheckboxItem,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import ChartTimeSelect from "@/components/charts/chart-time-select"
 import { LossChart, AvgMinMaxResponseChart, ResponseChart } from "@/components/routes/system/charts/monitors-charts"
@@ -80,6 +79,71 @@ import { Separator } from "../ui/separator"
 import { $router, Link } from "../router"
 import { getPagePath } from "@nanostores/router"
 
+function MonitorSelectionToolbar({
+	monitors,
+	onSetEnabled,
+	onDelete,
+	onClear,
+}: {
+	monitors: NetworkMonitorRecord[]
+	onSetEnabled: (monitors: NetworkMonitorRecord[], enabled: boolean) => Promise<void>
+	onDelete: (monitors: NetworkMonitorRecord[]) => void
+	onClear: () => void
+}) {
+	// Resuming probes each monitor before the hub responds, so block repeat clicks until it finishes.
+	const [updating, setUpdating] = useState<"pause" | "resume" | null>(null)
+	// A mixed selection shows both buttons, each acting only on the monitors it applies to.
+	const active = monitors.filter((monitor) => monitor.enabled)
+	const paused = monitors.filter((monitor) => !monitor.enabled)
+	const setEnabled = async (action: "pause" | "resume") => {
+		setUpdating(action)
+		try {
+			await onSetEnabled(action === "pause" ? active : paused, action === "resume")
+		} finally {
+			setUpdating(null)
+		}
+	}
+	return (
+		<SelectionToolbar count={monitors.length} onClear={onClear}>
+			{active.length > 0 && (
+				<Button variant="outline" disabled={!!updating} onClick={() => setEnabled("pause")}>
+					{updating === "pause" ? (
+						<LoaderCircleIcon className="size-4 animate-spin" />
+					) : (
+						<PauseCircleIcon className="size-4" />
+					)}
+					<span className="ms-1.5">
+						<Trans>Pause</Trans>
+					</span>
+				</Button>
+			)}
+			{paused.length > 0 && (
+				<Button variant="outline" disabled={!!updating} onClick={() => setEnabled("resume")}>
+					{updating === "resume" ? (
+						<LoaderCircleIcon className="size-4 animate-spin" />
+					) : (
+						<PlayCircleIcon className="size-4" />
+					)}
+					<span className="ms-1.5">
+						<Trans>Resume</Trans>
+					</span>
+				</Button>
+			)}
+			<Button
+				variant="outline"
+				className={selectionDeleteClassName}
+				disabled={!!updating}
+				onClick={() => onDelete(monitors)}
+			>
+				<Trash2Icon className="size-4" />
+				<span className="ms-1.5">
+					<Trans>Delete</Trans>
+				</span>
+			</Button>
+		</SelectionToolbar>
+	)
+}
+
 export default function NetworkMonitorsTableNew({
 	systemId,
 	monitors,
@@ -89,21 +153,16 @@ export default function NetworkMonitorsTableNew({
 	monitors: NetworkMonitorRecord[]
 	isLoading: boolean
 }) {
-	const sortSettingsKey = systemId ? "monitorSortModeSystem" : "monitorSortMode"
-	const sortStorageKey = `besz-sort-np-target-${systemId ? 1 : 0}`
-	const [sorting, setSorting] = useState<SortingState>(
-		() =>
-			$userSettings.get()[sortSettingsKey] ??
-			JSON.parse(sessionStorage.getItem(sortStorageKey) || "null") ?? [
-				{ id: systemId ? "target" : "system", desc: false },
-			]
-	)
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
-		() => $userSettings.get().monitorCols ?? JSON.parse(localStorage.getItem("besz-monitor-cols") || "{}")
-	)
 	const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
 	const [globalFilter, setGlobalFilter] = useState("")
+	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
+	const tableSettings = useTableSettings({
+		colsKey: "monitorCols",
+		sortKey: systemId ? "monitorSortModeSystem" : "monitorSortMode",
+		defaultSort: [{ id: systemId ? "target" : "system", desc: false }],
+		onSortingChange: resetPageIndex,
+	})
 	const [deleteOpen, setDeleteOpen] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<NetworkMonitorRecord[]>([])
 	const [editingMonitor, setEditingMonitor] = useState<NetworkMonitorRecord>()
@@ -111,93 +170,21 @@ export default function NetworkMonitorsTableNew({
 	const { toast } = useToast()
 	const canManageMonitors = !isReadOnlyUser()
 
-	// Apply settings from server once they load (handles incognito / new devices)
-	const appliedSettings = useRef(new Set<string>())
-	useEffect(() => {
-		return subscribeKeys($userSettings, ["monitorCols", sortSettingsKey], (vals) => {
-			if (!appliedSettings.current.has("monitorCols") && vals.monitorCols !== undefined) {
-				appliedSettings.current.add("monitorCols")
-				setColumnVisibility(vals.monitorCols)
-			}
-			if (!appliedSettings.current.has(sortSettingsKey) && vals[sortSettingsKey] !== undefined) {
-				appliedSettings.current.add(sortSettingsKey)
-				setSorting(vals[sortSettingsKey] as SortingState)
-			}
-		})
-	}, [sortSettingsKey])
-
-	const handleColumnVisibilityChange = useCallback(
-		(updater: VisibilityState | ((prev: VisibilityState) => VisibilityState)) => {
-			setColumnVisibility((prev) => {
-				const next = typeof updater === "function" ? updater(prev) : updater
-				localStorage.setItem("besz-monitor-cols", JSON.stringify(next))
-				$userSettings.setKey("monitorCols", next)
-				queueUserSettings({ monitorCols: next })
-				return next
-			})
-		},
-		[]
-	)
-
-	const handleSortingChange = useCallback(
-		(updater: SortingState | ((prev: SortingState) => SortingState)) => {
-			setSorting((prev) => {
-				const next = typeof updater === "function" ? updater(prev) : updater
-				sessionStorage.setItem(sortStorageKey, JSON.stringify(next))
-				$userSettings.setKey(sortSettingsKey, next)
-				queueUserSettings({ [sortSettingsKey]: next })
-				return next
-			})
-		},
-		[sortSettingsKey, sortStorageKey]
-	)
-
-	// recompute when measured widths are invalidated (e.g. web font finished loading)
-	const textMeasureVersion = useStore($textMeasureVersion)
-	const longestTarget = useMemo(() => {
-		let longestTarget = ""
-		for (const p of monitors) {
-			if (isVisuallyLonger(getMonitorTarget(p), longestTarget)) {
-				longestTarget = getMonitorTarget(p)
-			}
-		}
-		return longestTarget
-	}, [monitors, textMeasureVersion])
-
-	// longest name among systems that have monitors in this table (skipped for single-system view).
-	// Held in a store because memoized rows don't re-render when column definitions change.
-	const $longestSystemName = useMemo(() => atom(""), [])
-	useEffect(() => {
-		if (systemId) {
-			return
-		}
-		const systemIds = new Set(monitors.map((m) => m.system))
-		return $allSystemsById.subscribe((systems) => {
-			let longest = ""
-			for (const id of systemIds) {
-				const name = systems[id]?.name ?? ""
-				if (isVisuallyLonger(name, longest)) {
-					longest = name
-				}
-			}
-			$longestSystemName.set(longest)
-		})
-	}, [monitors, systemId, textMeasureVersion, $longestSystemName])
-
 	const runMonitorBatch = useCallback(
 		async (ids: string[], enqueue: (batch: ReturnType<typeof pb.createBatch>, id: string) => void) => {
+			// All batches share one SDK request key, so disable auto-cancel or overlapping batches abort each other.
 			let batch = pb.createBatch()
 			let inBatch = 0
 			for (const id of ids) {
 				enqueue(batch, id)
 				if (++inBatch >= 20) {
-					await batch.send()
+					await batch.send({ requestKey: null })
 					batch = pb.createBatch()
 					inBatch = 0
 				}
 			}
 			if (inBatch) {
-				await batch.send()
+				await batch.send({ requestKey: null })
 			}
 		},
 		[]
@@ -246,6 +233,7 @@ export default function NetworkMonitorsTableNew({
 				return
 			}
 
+			// Selection is kept so the toolbar can toggle back or chain another action.
 			try {
 				if (pendingUpdates.length === 1) {
 					await pb.collection("network_monitors").update(pendingUpdates[0].id, { enabled })
@@ -255,9 +243,6 @@ export default function NetworkMonitorsTableNew({
 					pendingUpdates.map((monitor) => monitor.id),
 					(batch, id) => batch.collection("network_monitors").update(id, { enabled })
 				)
-				if (monitorsToUpdate.length > 1) {
-					setRowSelection({})
-				}
 			} catch (err: unknown) {
 				toast({
 					variant: "destructive",
@@ -270,15 +255,26 @@ export default function NetworkMonitorsTableNew({
 	)
 
 	const columns = useMemo(() => {
-		let columns = getMonitorColumns(longestTarget, $longestSystemName, {
+		let columns = getMonitorColumns({
 			onEdit: setEditingMonitor,
 			onDelete: handleDeleteRequest,
 			onSetEnabled: handleSetEnabled,
 		})
 		columns = systemId ? columns.filter((col) => col.id !== "system") : columns
-		columns = canManageMonitors ? columns : columns.filter((col) => col.id !== "actions")
+		columns = canManageMonitors ? columns : columns.filter((col) => col.id !== "actions" && col.id !== "select")
 		return columns
-	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, systemId, longestTarget, $longestSystemName])
+	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, systemId])
+
+	// Names are unique per system, so grouping by name only applies to the all-systems table.
+	const canGroupByName = !systemId && monitors.some((monitor) => monitor.name)
+	const { monitorGroupByName } = useStore($userSettings, { keys: ["monitorGroupByName"] })
+	const groupByName = canGroupByName && !!monitorGroupByName
+	const [expanded, setExpanded] = useState<ExpandedState>({})
+	const setGroupByName = (value: boolean) => {
+		$userSettings.setKey("monitorGroupByName", value)
+		queueUserSettings({ monitorGroupByName: value })
+		resetPageIndex()
+	}
 
 	const table = useReactTable({
 		data: monitors,
@@ -287,36 +283,59 @@ export default function NetworkMonitorsTableNew({
 		getCoreRowModel: getCoreRowModel(),
 		getSortedRowModel: getSortedRowModel(),
 		getFilteredRowModel: getFilteredRowModel(),
-		onSortingChange: handleSortingChange,
+		getPaginationRowModel: getPaginationRowModel(),
+		getGroupedRowModel: getGroupedRowModel(),
+		getExpandedRowModel: getExpandedRowModel(),
+		// keep groups open across data refreshes
+		autoResetExpanded: false,
+		// the name is shown on the group row instead
+		groupedColumnMode: "remove",
+		onExpandedChange: setExpanded,
+		autoResetPageIndex: false,
+		onPaginationChange,
+		onSortingChange: tableSettings.onSortingChange,
 		onColumnFiltersChange: setColumnFilters,
-		onColumnVisibilityChange: handleColumnVisibilityChange,
+		onColumnVisibilityChange: tableSettings.onColumnVisibilityChange,
 		onRowSelectionChange: setRowSelection,
 		defaultColumn: {
 			sortUndefined: "last",
 			size: 900,
 			minSize: 0,
+			// no default aggregation (shown as raw text), so group rows only fill columns that define one
+			aggregatedCell: undefined,
+			aggregationFn: undefined,
 		},
 		state: {
-			sorting,
+			sorting: tableSettings.sorting,
 			columnFilters,
-			columnVisibility,
+			columnVisibility: tableSettings.columnVisibility,
 			rowSelection,
 			globalFilter,
+			grouping: groupByName ? ["name"] : [],
+			expanded,
+			pagination,
 		},
-		onGlobalFilterChange: setGlobalFilter,
+		onGlobalFilterChange: (value) => {
+			setGlobalFilter(value)
+			resetPageIndex()
+		},
 		globalFilterFn: (row, _columnId, filterValue) => {
-			const value = (filterValue as string).trim()
-			if (!value) return true
 			const monitor = row.original
-			const systemName = $allSystemsById.get()[monitor.system]?.name ?? ""
+			const systemName = $allSystemsById.get()[monitor.system]?.name
 			// Include the raw target so searches for the hidden URL scheme still match.
-			const searchString =
-				`${getMonitorTarget(monitor)}${monitor.target}${monitor.protocol}${systemName}`.toLocaleLowerCase()
-			return matchesFilterGroups(searchString, parseFilterGroups(value))
+			return matchesTableFilter(
+				filterValue,
+				monitor.name,
+				getMonitorTarget(monitor),
+				monitor.target,
+				monitor.protocol,
+				systemName
+			)
 		},
 	})
 
 	const rows = table.getRowModel().rows
+	const selectedMonitors = table.getFilteredSelectedRowModel().rows.map((row) => row.original)
 	const visibleColumns = table.getVisibleLeafColumns()
 	const visibleColumnsKey = visibleColumns.map((column) => column.id).join(",")
 
@@ -333,96 +352,34 @@ export default function NetworkMonitorsTableNew({
 						</div>
 					</div>
 					<div className="md-lg:ms-auto flex items-center gap-2">
-						{monitors.length > 0 && (
-							<div className="relative grow">
-								<Input
-									placeholder={t`Filter...`}
-									value={globalFilter}
-									onChange={(e) => setGlobalFilter(e.target.value)}
-									className="ms-auto px-4 w-full max-w-full md-lg:w-50"
-								/>
-								{globalFilter && (
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										aria-label={t`Clear`}
-										className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground"
-										onClick={() => setGlobalFilter("")}
-									>
-										<XIcon className="h-4 w-4" />
-									</Button>
-								)}
-							</div>
+						{canManageMonitors && selectedMonitors.length > 0 && (
+							<MonitorSelectionToolbar
+								monitors={selectedMonitors}
+								onSetEnabled={handleSetEnabled}
+								onDelete={handleDeleteRequest}
+								onClear={() => setRowSelection({})}
+							/>
 						)}
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button variant="outline">
-									<Settings2Icon className="me-1.5 size-4 opacity-80" />
-									<Trans>View</Trans>
-								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent className="h-72 md:h-auto min-w-48 md:min-w-auto overflow-y-auto">
-								<div className="grid grid-cols-2 divide-y md:divide-s md:divide-y-0">
-									<div className="border-r">
-										<DropdownMenuLabel className="pt-2 px-3.5 flex items-center gap-2">
-											<ArrowUpDownIcon className="size-4" />
-											<Trans>Sort By</Trans>
-										</DropdownMenuLabel>
-										<DropdownMenuSeparator />
-										<div className="px-1 pb-1">
-											{table.getAllColumns().map((column) => {
-												if (!column.getCanSort()) return null
-												let Icon = <span className="w-6"></span>
-												if (sorting[0]?.id === column.id) {
-													Icon = sorting[0]?.desc ? (
-														<ArrowUpIcon className="me-2 size-4" />
-													) : (
-														<ArrowDownIcon className="me-2 size-4" />
-													)
-												}
-												return (
-													<DropdownMenuItem
-														onSelect={(e) => {
-															e.preventDefault()
-															handleSortingChange([
-																{ id: column.id, desc: sorting[0]?.id === column.id && !sorting[0]?.desc },
-															])
-														}}
-														key={column.id}
-													>
-														{Icon}
-														{column.columnDef.meta?.label ?? column.id}
-													</DropdownMenuItem>
-												)
-											})}
-										</div>
-									</div>
-									<div>
-										<DropdownMenuLabel className="pt-2 px-3.5 flex items-center gap-2">
-											<EyeIcon className="size-4" />
-											<Trans>Visible Fields</Trans>
-										</DropdownMenuLabel>
-										<DropdownMenuSeparator />
-										<div className="px-1.5 pb-1">
-											{table
-												.getAllColumns()
-												.filter((column) => column.getCanHide())
-												.map((column) => (
-													<DropdownMenuCheckboxItem
-														key={column.id}
-														onSelect={(e) => e.preventDefault()}
-														checked={column.getIsVisible()}
-														onCheckedChange={(value) => column.toggleVisibility(!!value)}
-													>
-														{column.columnDef.meta?.label ?? column.id}
-													</DropdownMenuCheckboxItem>
-												))}
-										</div>
-									</div>
-								</div>
-							</DropdownMenuContent>
-						</DropdownMenu>
+						{monitors.length > 0 && (
+							<TableFilterInput
+								value={globalFilter}
+								onChange={table.setGlobalFilter}
+								className="md-lg:flex-none md-lg:w-64"
+							/>
+						)}
+						<TableSettingsMenu table={table}>
+							{canGroupByName ? (
+								<TableSettingsSection Icon={GroupIcon} title={<Trans>Group By</Trans>}>
+									<DropdownMenuCheckboxItem
+										onSelect={(e) => e.preventDefault()}
+										checked={groupByName}
+										onCheckedChange={(value) => setGroupByName(!!value)}
+									>
+										<Trans>Name</Trans>
+									</DropdownMenuCheckboxItem>
+								</TableSettingsSection>
+							) : null}
+						</TableSettingsMenu>
 						{canManageMonitors ? <AddMonitorDialog systemId={systemId} monitors={monitors} /> : null}
 						{canManageMonitors ? (
 							<EditMonitorDialog
@@ -481,6 +438,7 @@ export default function NetworkMonitorsTableNew({
 					includesAllSystems={!systemId}
 				/>
 			</div>
+			<DataTablePagination table={table} />
 		</Card>
 	)
 }
@@ -503,7 +461,6 @@ const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 	/** The table lists every system's monitors, so the sheet can compare without fetching. */
 	includesAllSystems: boolean
 }) {
-	const scrollRef = useRef<HTMLDivElement>(null)
 	const [sheetOpen, setSheetOpen] = useState(false)
 	const [activeMonitorId, setActiveMonitorId] = useState<string | null>(null)
 	const activeMonitor = activeMonitorId
@@ -514,58 +471,39 @@ const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 		setSheetOpen(true)
 	}, [])
 
-	const virtualizer = useVirtualizer<HTMLDivElement, HTMLTableRowElement>({
-		count: rows.length,
-		estimateSize: () => 54,
-		getScrollElement: () => scrollRef.current,
-		overscan: 5,
-	})
-	const virtualRows = virtualizer.getVirtualItems()
-
-	const paddingTop = Math.max(0, virtualRows[0]?.start ?? 0 - virtualizer.options.scrollMargin)
-	const paddingBottom = Math.max(0, virtualizer.getTotalSize() - (virtualRows[virtualRows.length - 1]?.end ?? 0))
-
 	return (
-		<div
-			className={cn(
-				"h-min max-h-[calc(100dvh-17rem)] max-w-full relative overflow-auto border rounded-md",
-				(!rows.length || rows.length > 2) && "min-h-50"
-			)}
-			ref={scrollRef}
-		>
-			<div style={{ height: `${virtualizer.getTotalSize() + 48}px`, paddingTop, paddingBottom }}>
-				<table className="text-sm w-full h-full text-nowrap">
-					<NetworkMonitorTableHead table={table} />
-					<TableBody>
-						{rows.length ? (
-							virtualRows.map((virtualRow) => {
-								const row = rows[virtualRow.index]
-								return (
-									<NetworkMonitorTableRow
-										key={row.id}
-										row={row}
-										virtualRow={virtualRow}
-										isSelected={row.getIsSelected()}
-										rowSelection={rowSelection}
-										visibleColumnsKey={visibleColumnsKey}
-										openSheet={openSheet}
-									/>
-								)
-							})
-						) : (
-							<TableRow>
-								<TableCell colSpan={colLength} className="h-37 text-center pointer-events-none">
-									{isLoading ? (
-										<LoaderCircleIcon className="animate-spin size-10 opacity-60 mx-auto" />
-									) : (
-										<Trans>No results.</Trans>
-									)}
-								</TableCell>
-							</TableRow>
-						)}
-					</TableBody>
-				</table>
-			</div>
+		<div className="max-w-full relative overflow-auto border rounded-md">
+			<table className="text-sm w-full h-full text-nowrap">
+				<NetworkMonitorTableHead table={table} />
+				<TableBody>
+					{rows.length ? (
+						mapGroupedRows(
+							rows,
+							(row) => (
+								<NetworkMonitorTableRow
+									key={row.id}
+									row={row}
+									isSelected={row.getIsSelected()}
+									rowSelection={rowSelection}
+									visibleColumnsKey={visibleColumnsKey}
+									openSheet={openSheet}
+								/>
+							),
+							(row) => <GroupRow key={row.id} row={row} cellClassName="py-0" />
+						)
+					) : (
+						<TableRow>
+							<TableCell colSpan={colLength} className="h-37 text-center pointer-events-none">
+								{isLoading ? (
+									<LoaderCircleIcon className="animate-spin size-10 opacity-60 mx-auto" />
+								) : (
+									<Trans>No results.</Trans>
+								)}
+							</TableCell>
+						</TableRow>
+					)}
+				</TableBody>
+			</table>
 			<NetworkMonitorSheet
 				open={sheetOpen}
 				onOpenChange={(nextOpen) => {
@@ -599,7 +537,6 @@ function NetworkMonitorTableHead({ table }: { table: TableType<NetworkMonitorRec
 
 const NetworkMonitorTableRow = memo(function NetworkMonitorTableRow({
 	row,
-	virtualRow,
 	isSelected,
 	rowSelection: _rowSelection,
 	// Column visibility doesn't change the row object identity, so this prop exists only
@@ -608,7 +545,6 @@ const NetworkMonitorTableRow = memo(function NetworkMonitorTableRow({
 	openSheet,
 }: {
 	row: Row<NetworkMonitorRecord>
-	virtualRow: VirtualItem
 	isSelected: boolean
 	// Menus depend on the entire selection, including changes to other rows.
 	rowSelection: RowSelectionState
@@ -624,13 +560,14 @@ const NetworkMonitorTableRow = memo(function NetworkMonitorTableRow({
 			})}
 			onClick={() => openSheet(row.original)}
 		>
-			{row.getVisibleCells().map((cell) => (
+			{row.getVisibleCells().map((cell, i, cells) => (
 				<TableCell
 					key={cell.id}
-					className="py-0"
+					// indent the first cell after the checkbox under its group row
+					className={cn("py-0", isInGroup(row) && i === (cells[0]?.column.id === "select" ? 1 : 0) && "ps-8")}
 					style={{
 						width: `${cell.column.getSize()}px`,
-						height: virtualRow.size,
+						height: 54,
 					}}
 				>
 					{flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -680,13 +617,7 @@ function CertExpiry({ cert }: { cert: MonitorCertInfo }) {
 			<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
 			<ShieldCheckIcon className={cn("size-3.5 text-muted-foreground -me-1", certExpiryTextColors[level])} />
 			<span className={certExpiryTextColors[level]}>
-				{daysLeft < 0 ? (
-					<Trans>Certificate expired {expires}</Trans>
-				) : (
-					<Trans>
-						Certificate expires {expires} 
-					</Trans>
-				)}
+				{daysLeft < 0 ? <Trans>Certificate expired {expires}</Trans> : <Trans>Certificate expires {expires}</Trans>}
 			</span>
 			{cert.issuer && (
 				<>
@@ -772,21 +703,36 @@ function NetworkMonitorSheetContent({
 	const hasMonitorStats = comparing
 		? monitorStats.some((record) => record.stats != null)
 		: monitorStats.some((record) => record.stats?.[monitor.id] != null)
-	const monitorLabel = getMonitorTarget(monitor)
+	// The IP version is shown in the description row, and so is a tcp monitor's port.
+	const monitorLabel = monitor.protocol === "tcp" ? monitor.target : getMonitorTarget({ ...monitor, ipVersion: 0 })
 
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>
 			<SheetContent className="w-full sm:max-w-220 overflow-auto p-4 sm:p-6">
 				<SheetHeader className="mb-0 border-b p-0 pb-4">
-					<SheetTitle>{monitorLabel}</SheetTitle>
+					<SheetTitle>{monitor.name || monitorLabel}</SheetTitle>
 					<SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<ServerIcon className="size-3.5 text-muted-foreground" />
 						<Link className="hover:underline" href={getPagePath($router, "system", { id: system?.id ?? "" })}>
 							{system?.name ?? ""}
 						</Link>
+						{monitor.name && (
+							<>
+								<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
+								<CrosshairIcon className="size-3.5 text-muted-foreground" />
+								<span className="break-all">{monitor.target}</span>
+							</>
+						)}
 						<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
 						<ArrowLeftRightIcon className="size-3.5 text-muted-foreground -me-0.5" />
 						{getMonitorProtocolLabel(monitor).toUpperCase()}
+						{!!monitor.ipVersion && (
+							<>
+								<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />
+								<Layers2Icon className="size-3.5 text-muted-foreground" />
+								<span>IPv{monitor.ipVersion}</span>
+							</>
+						)}
 						{monitor.protocol === "tcp" && monitor.port > 0 && (
 							<>
 								<Separator orientation="vertical" className="h-2.5 bg-muted-foreground opacity-70" />

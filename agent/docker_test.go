@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -302,8 +303,6 @@ func TestUpdateContainerStatsValues(t *testing.T) {
 		Name:         "test-container",
 		Cpu:          0.0,
 		Mem:          0.0,
-		NetworkSent:  0.0,
-		NetworkRecv:  0.0,
 		PrevReadTime: time.Time{},
 	}
 
@@ -319,9 +318,9 @@ func TestUpdateContainerStatsValues(t *testing.T) {
 	// Check bandwidth (raw bytes)
 	assert.Equal(t, [2]uint64{524288, 262144}, stats.Bandwidth)
 
-	// Deprecated fields still populated for backward compatibility with older hubs
-	assert.Equal(t, 0.5, stats.NetworkSent)  // 524288 bytes = 0.5 MB
-	assert.Equal(t, 0.25, stats.NetworkRecv) // 262144 bytes = 0.25 MB
+	// Deprecated fields are no longer populated
+	assert.Zero(t, stats.NetworkSent)
+	assert.Zero(t, stats.NetworkRecv)
 
 	// Check read time
 	assert.Equal(t, testTime, stats.PrevReadTime)
@@ -964,8 +963,6 @@ func TestContainerStatsInitialization(t *testing.T) {
 	assert.Equal(t, "test-container", stats.Name)
 	assert.Equal(t, 0.0, stats.Cpu)
 	assert.Equal(t, 0.0, stats.Mem)
-	assert.Equal(t, 0.0, stats.NetworkSent)
-	assert.Equal(t, 0.0, stats.NetworkRecv)
 	assert.Equal(t, time.Time{}, stats.PrevReadTime)
 
 	// Test updating values
@@ -975,9 +972,6 @@ func TestContainerStatsInitialization(t *testing.T) {
 	assert.Equal(t, 45.67, stats.Cpu)
 	assert.Equal(t, 2.0, stats.Mem)
 	assert.Equal(t, [2]uint64{1048576, 524288}, stats.Bandwidth)
-	// Deprecated fields still populated for backward compatibility with older hubs
-	assert.Equal(t, 1.0, stats.NetworkSent) // 1048576 bytes = 1 MB
-	assert.Equal(t, 0.5, stats.NetworkRecv) // 524288 bytes = 0.5 MB
 	assert.Equal(t, testTime, stats.PrevReadTime)
 }
 
@@ -1391,9 +1385,6 @@ func TestContainerStatsEndToEndWithRealData(t *testing.T) {
 	assert.Equal(t, cpuPct, testStats.Cpu)
 	assert.Equal(t, utils.BytesToMegabytes(float64(usedMemory)), testStats.Mem)
 	assert.Equal(t, [2]uint64{1000000, 500000}, testStats.Bandwidth)
-	// Deprecated fields still populated for backward compatibility with older hubs
-	assert.Equal(t, utils.BytesToMegabytes(1000000), testStats.NetworkSent)
-	assert.Equal(t, utils.BytesToMegabytes(500000), testStats.NetworkRecv)
 	assert.Equal(t, testTime, testStats.PrevReadTime)
 }
 
@@ -2190,4 +2181,67 @@ func TestConvertContainerPortsToString(t *testing.T) {
 			assert.Nil(t, ctr.Ports, "ctr.Ports should be nil after formatContainerPorts")
 		})
 	}
+}
+
+func TestGetDockerStatsStoppedContainersOptIn(t *testing.T) {
+	var mu sync.Mutex
+	var listQuery string
+	var statsPaths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.EscapedPath()
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case path == "/containers/json":
+			listQuery = r.URL.RawQuery
+			if r.URL.Query().Get("all") == "1" {
+				fmt.Fprint(w, `[
+					{"Id":"aaaaaaaaaaaa1111","Names":["/web"],"Image":"web:1","State":"running","Status":"Up 3 days"},
+					{"Id":"bbbbbbbbbbbb2222","Names":["/job"],"Image":"job:1","State":"exited","Status":"Exited (1) 2 hours ago"}
+				]`)
+				return
+			}
+			fmt.Fprint(w, `[{"Id":"aaaaaaaaaaaa1111","Names":["/web"],"Image":"web:1","State":"running","Status":"Up 3 days"}]`)
+		case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/stats"):
+			statsPaths = append(statsPaths, path)
+			fmt.Fprint(w, `{"memory_stats":{"usage":1048576}}`)
+		default:
+			t.Errorf("unexpected path: %s", path)
+		}
+	}))
+	defer server.Close()
+
+	statusByName := func(stats []*container.Stats) map[string]string {
+		out := make(map[string]string, len(stats))
+		for _, s := range stats {
+			out[s.Name] = s.Status
+		}
+		return out
+	}
+
+	t.Run("default lists running containers only", func(t *testing.T) {
+		listQuery, statsPaths = "", nil
+		dm := newDockerManagerForVersionTest(server)
+		dm.dockerVersionChecked = true
+		dm.imageUpdatesDisabled = true
+
+		stats, err := dm.getDockerStats(defaultCacheTimeMs)
+		require.NoError(t, err)
+		assert.Empty(t, listQuery)
+		assert.Equal(t, map[string]string{"web": "Up 3 days"}, statusByName(stats))
+	})
+
+	t.Run("opt-in lists stopped containers without fetching their stats", func(t *testing.T) {
+		listQuery, statsPaths = "", nil
+		dm := newDockerManagerForVersionTest(server)
+		dm.dockerVersionChecked = true
+		dm.imageUpdatesDisabled = true
+		dm.includeStopped = true
+
+		stats, err := dm.getDockerStats(defaultCacheTimeMs)
+		require.NoError(t, err)
+		assert.Equal(t, "all=1", listQuery)
+		assert.Equal(t, map[string]string{"web": "Up 3 days", "job": "Exited (1) 2 hours ago"}, statusByName(stats))
+		assert.Equal(t, []string{"/containers/aaaaaaaaaaaa/stats"}, statsPaths)
+	})
 }

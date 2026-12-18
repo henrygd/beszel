@@ -6,6 +6,7 @@ package heartbeat
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,8 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 // Default values for heartbeat configuration.
@@ -171,6 +172,8 @@ func (hb *Heartbeat) send() error {
 	}
 
 	if err != nil {
+		// Parse errors can quote parts of the URL, so return a fixed message.
+		err = errors.New("invalid heartbeat URL")
 		hb.app.Logger().Error("Heartbeat: failed to create request", "err", err)
 		return err
 	}
@@ -179,6 +182,10 @@ func (hb *Heartbeat) send() error {
 
 	resp, err := hb.client.Do(req)
 	if err != nil {
+		// url.Error includes the full URL, which may contain a secret token.
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			err = urlErr.Err
+		}
 		hb.app.Logger().Error("Heartbeat: request failed", "url", sanitizeHeartbeatURL(hb.config.URL), "err", err)
 		return err
 	}

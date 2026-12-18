@@ -56,20 +56,20 @@ func TestUpdateDiskReadOnlyTransition(t *testing.T) {
 	// Inject via path by writing a temp mountinfo and pointing path at it.
 	dir := t.TempDir()
 	path := dir + "/mountinfo"
-	require.NoError(t, writeFile(path, `
+	require.NoError(t, os.WriteFile(path, []byte(`
 22 1 8:1 / / rw,relatime - ext4 /dev/sda1 rw
 45 22 8:17 / /mnt/data rw,relatime - ext4 /dev/sdb1 rw
-`))
+`), 0o644))
 	agent.mountRO.path = path
 	agent.updateDiskReadOnly()
 	assert.False(t, agent.fsStats["sda1"].ReadOnly)
 	assert.False(t, agent.fsStats["sdb1"].ReadOnly)
 	assert.True(t, agent.mountRO.seenWritable["sdb1"])
 
-	require.NoError(t, writeFile(path, `
+	require.NoError(t, os.WriteFile(path, []byte(`
 22 1 8:1 / / ro,relatime - ext4 /dev/sda1 ro
 45 22 8:17 / /mnt/data ro,relatime - ext4 /dev/sdb1 ro
-`))
+`), 0o644))
 	agent.updateDiskReadOnly()
 	assert.True(t, agent.fsStats["sda1"].ReadOnly)
 	assert.True(t, agent.fsStats["sdb1"].ReadOnly)
@@ -79,8 +79,4 @@ func TestUpdateDiskReadOnlyTransition(t *testing.T) {
 	assert.True(t, data.Info.RootReadOnly)
 	assert.True(t, data.Info.ExtraFsReadOnly["Data"])
 	assert.Contains(t, data.Info.ReadOnlyFilesystems, "Data")
-}
-
-func writeFile(path, content string) error {
-	return os.WriteFile(path, []byte(content), 0o644)
 }

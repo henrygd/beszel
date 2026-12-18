@@ -1,5 +1,6 @@
-import type { CellContext, Column, ColumnDef } from "@tanstack/react-table"
+import type { CellContext, ColumnDef, Row, Table } from "@tanstack/react-table"
 import { Button } from "@/components/ui/button"
+import { sortableHeader } from "@/components/ui/data-table-settings"
 import { cn, copyToClipboard, decimalString, formatMicroseconds, hourWithSeconds } from "@/lib/utils"
 import {
 	GlobeIcon,
@@ -17,6 +18,8 @@ import {
 	CopyIcon,
 	ShieldCheckIcon,
 	ShieldOffIcon,
+	Layers2Icon,
+	TagIcon,
 } from "lucide-react"
 import { t } from "@lingui/core/macro"
 import type { NetworkMonitorRecord, SystemRecord } from "@/types"
@@ -29,13 +32,14 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Plural, Trans } from "@lingui/react/macro"
 import { $allSystemsById } from "@/lib/stores"
-import type { ReadableAtom } from "nanostores"
 import { useStore } from "@nanostores/react"
 import { SystemStatus } from "@/lib/enums"
 import { Checkbox } from "@/components/ui/checkbox"
+import { SelectFilteredRowsCheckbox } from "@/components/ui/data-table-selection"
 import { useMemo } from "react"
 import { formatBulkMonitorLine } from "@/components/network-monitors-table/monitor-dialog"
 import { Badge } from "../ui/badge"
+import { GroupNameCell, soloGroupingValue } from "../ui/table-grouping"
 import {
 	getCertDaysLeft,
 	getCertExpiryLevel,
@@ -44,12 +48,6 @@ import {
 } from "@/lib/network-monitor-utils"
 
 const certExpiryDotColors = { ok: "bg-green-500", warning: "bg-yellow-500", critical: "bg-red-500" }
-
-declare module "@tanstack/react-table" {
-	interface ColumnMeta<TData, TValue> {
-		label?: string
-	}
-}
 
 const protocolColors: Record<string, string> = {
 	icmp: "bg-blue-500/15! text-blue-600 dark:text-blue-400",
@@ -74,31 +72,27 @@ const SYSTEM_STATUS_COLORS = {
 const isMuted = (record: NetworkMonitorRecord, systemRecord: SystemRecord | undefined) =>
 	!record.enabled || systemRecord?.status !== SystemStatus.Up
 
-export function getMonitorColumns(
-	longestTarget = "",
-	$longestSystemName: ReadableAtom<string>,
-	{
-		onEdit,
-		onDelete,
-		onSetEnabled,
-	}: {
-		onEdit?: (monitor: NetworkMonitorRecord) => void
-		onDelete?: (monitors: NetworkMonitorRecord[]) => void | Promise<void>
-		onSetEnabled?: (monitors: NetworkMonitorRecord[], enabled: boolean) => void | Promise<void>
-	} = {}
-): ColumnDef<NetworkMonitorRecord>[] {
+export function getMonitorColumns({
+	onEdit,
+	onDelete,
+	onSetEnabled,
+}: {
+	onEdit?: (monitor: NetworkMonitorRecord) => void
+	onDelete?: (monitors: NetworkMonitorRecord[]) => void | Promise<void>
+	onSetEnabled?: (monitors: NetworkMonitorRecord[], enabled: boolean) => void | Promise<void>
+} = {}): ColumnDef<NetworkMonitorRecord>[] {
+	// Sort on the record: a group row has no target value, and its name value is the grouping value.
+	const compareText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
+	const nameOf = (row: Row<NetworkMonitorRecord>) => row.original.name ?? ""
+	const targetOf = (row: Row<NetworkMonitorRecord>) => getMonitorTarget({ ...row.original, ipVersion: 0 })
+	const groupName = (row: Row<NetworkMonitorRecord>) => (
+		<GroupNameCell row={row} label={row.original.name} className="ms-1.5 max-w-52" />
+	)
+
 	return [
 		{
 			id: "select",
-			header: ({ table }) => (
-				<Checkbox
-					className="ms-2"
-					checked={table.getIsAllRowsSelected() || (table.getIsSomeRowsSelected() && "indeterminate")}
-					onClick={(event) => event.stopPropagation()}
-					onCheckedChange={(value) => table.toggleAllRowsSelected(!!value)}
-					aria-label={t`Select all`}
-				/>
-			),
+			header: ({ table }) => <SelectFilteredRowsCheckbox table={table} />,
 			cell: ({ row }) => (
 				<Checkbox
 					checked={row.getIsSelected()}
@@ -107,13 +101,14 @@ export function getMonitorColumns(
 					aria-label={t`Select row`}
 				/>
 			),
+			aggregatedCell: ({ row, table }) => <SelectGroupCheckbox row={row} table={table} />,
 			enableSorting: false,
 			enableHiding: false,
 			size: 44,
 		},
 		{
 			id: "system",
-			meta: { label: t`System` },
+			meta: { label: () => t`System`, Icon: ServerIcon },
 			accessorFn: (record) => record.system,
 			sortingFn: (a, b) => {
 				const allSystems = $allSystemsById.get()
@@ -125,10 +120,11 @@ export function getMonitorColumns(
 				}
 				return a.original.target.localeCompare(b.original.target)
 			},
-			header: ({ column }) => <HeaderButton column={column} name={t`System`} Icon={ServerIcon} />,
+			header: sortableHeader,
+			// Monitors grouped by name are on different systems, so the group row takes the system cell.
+			aggregatedCell: ({ row }) => groupName(row),
 			cell: ({ getValue }) => {
 				const system = useStore($allSystemsById)[getValue() as string] as SystemRecord | undefined
-				const longestSystemName = useStore($longestSystemName)
 				const name = system?.name
 				const status = system?.status as SystemStatus // undefined val is fine but makes lsp mad
 
@@ -136,25 +132,38 @@ export function getMonitorColumns(
 					() => (
 						<div className="ms-1.5 max-w-44 flex gap-2 items-center tabular-nums">
 							<span className={cn("shrink-0 size-2 rounded-full", SYSTEM_STATUS_COLORS[status])} />
-							<div className="relative w-fit min-w-0 max-w-full">
-								<span className="invisible block whitespace-nowrap" aria-hidden="true">
-									{longestSystemName}
-								</span>
-								<span className="absolute inset-0 truncate">{name}</span>
-							</div>
+							<span className="truncate">{name}</span>
 						</div>
 					),
-					[status, name, longestSystemName]
+					[status, name]
 				)
 			},
 		},
 		{
+			id: "name",
+			meta: { label: () => t`Name`, Icon: TagIcon },
+			accessorFn: (record) => record.name ?? "",
+			// Monitors without a name get a group of their own, which the table draws as a plain row
+			getGroupingValue: (record) => soloGroupingValue(record.name, record.id),
+			sortingFn: (a, b) => compareText(nameOf(a), nameOf(b)),
+			header: sortableHeader,
+			cell: ({ getValue }) => {
+				const name = getValue() as string
+				if (!name) {
+					return <span className="ms-1.5 text-muted-foreground">-</span>
+				}
+				return <span className="ms-1.5 block max-w-44 truncate">{name}</span>
+			},
+		},
+		{
 			id: "target",
-			meta: { label: t`Target` },
-			sortingFn: (a, b) =>
-				(a.getValue("target") as string).localeCompare(b.getValue("target") as string, undefined, { numeric: true }),
-			accessorFn: (record) => getMonitorTarget(record),
-			header: ({ column }) => <HeaderButton column={column} name={t`Target`} Icon={GlobeIcon} />,
+			meta: { label: () => t`Target`, Icon: GlobeIcon },
+			sortingFn: (a, b) => compareText(targetOf(a), targetOf(b)),
+			// The protocol column shows the IP version as a badge, so leave it out of the target.
+			accessorFn: (record) => getMonitorTarget({ ...record, ipVersion: 0 }),
+			header: sortableHeader,
+			// Fall back to the target cell when the system column is hidden.
+			aggregatedCell: ({ row, table }) => (table.getColumn("system")?.getIsVisible() ? null : groupName(row)),
 			cell: ({ row, getValue }) => {
 				const monitor = row.original
 				const { status } = useStore($allSystemsById)[monitor.system] || {}
@@ -170,21 +179,16 @@ export function getMonitorColumns(
 				return (
 					<div className="ms-1.5 max-w-64 flex gap-2 items-center tabular-nums">
 						<span className={cn("shrink-0 size-2 rounded-full", color)} />
-						<div className="relative w-fit min-w-0 max-w-full">
-							<span className="invisible block overflow-hidden whitespace-nowrap" aria-hidden="true">
-								{longestTarget}
-							</span>
-							<span className="absolute inset-0 truncate">{getValue() as string}</span>
-						</div>
+						<span className="truncate">{getValue() as string}</span>
 					</div>
 				)
 			},
 		},
 		{
 			id: "protocol",
-			meta: { label: t`Protocol` },
+			meta: { label: () => t`Protocol`, Icon: ArrowLeftRightIcon },
 			accessorFn: (record) => getMonitorProtocolLabel(record),
-			header: ({ column }) => <HeaderButton column={column} name={t`Protocol`} Icon={ArrowLeftRightIcon} />,
+			header: sortableHeader,
 			cell: ({ row, getValue }) => {
 				const protocol = getValue() as string
 				if (row.original.skipTlsVerify) {
@@ -199,51 +203,61 @@ export function getMonitorColumns(
 			},
 		},
 		{
+			id: "ipVersion",
+			meta: { label: () => t`IP Version`, Icon: Layers2Icon },
+			accessorFn: (record) => record.ipVersion ?? 0,
+			header: sortableHeader,
+			cell: ({ getValue }) => {
+				const ipVersion = getValue() as number
+				return <Badge variant="secondary">{ipVersion ? `IPv${ipVersion}` : <Trans>Auto</Trans>}</Badge>
+			},
+		},
+		{
 			id: "interval",
-			meta: { label: t`Interval` },
+			meta: { label: () => t`Interval`, Icon: RefreshCwIcon },
 			accessorFn: (record) => record.interval,
 			invertSorting: true,
-			header: ({ column }) => <HeaderButton column={column} name={t`Interval`} Icon={RefreshCwIcon} />,
+			header: sortableHeader,
 			cell: ({ getValue }) => <span className="ms-1.5 tabular-nums">{getValue() as number}s</span>,
 		},
 		{
 			id: "res",
-			meta: { label: t`Response` },
+			meta: { label: () => t`Response`, Icon: TimerIcon },
 			accessorFn: (record) => record.res,
 			invertSorting: true,
-			header: ({ column }) => <HeaderButton column={column} name={t`Response`} Icon={TimerIcon} />,
+			header: sortableHeader,
 			cell: responseTimeCell,
 		},
 		{
 			id: "res1h",
-			meta: { label: t`Avg 1h` },
+			meta: { label: () => t`Avg 1h`, Icon: TimerIcon },
 			accessorFn: (record) => record.resAvg1h,
 			invertSorting: true,
-			header: ({ column }) => <HeaderButton column={column} name={t`Avg 1h`} Icon={TimerIcon} />,
+			header: sortableHeader,
 			cell: responseTimeCell,
 		},
 		{
 			id: "max1h",
-			meta: { label: t`Max 1h` },
+			meta: { label: () => t`Max 1h`, Icon: TimerIcon },
 			accessorFn: (record) => record.resMax1h,
 			invertSorting: true,
-			header: ({ column }) => <HeaderButton column={column} name={t`Max 1h`} Icon={TimerIcon} />,
+			header: sortableHeader,
 			cell: responseTimeCell,
 		},
 		{
 			id: "min1h",
-			meta: { label: t`Min 1h` },
+			meta: { label: () => t`Min 1h`, Icon: TimerIcon },
 			accessorFn: (record) => record.resMin1h,
 			invertSorting: true,
-			header: ({ column }) => <HeaderButton column={column} name={t`Min 1h`} Icon={TimerIcon} />,
+			header: sortableHeader,
 			cell: responseTimeCell,
 		},
 		{
 			id: "loss",
-			meta: { label: t`Loss 1h` },
+			meta: { label: () => t`Loss 1h`, Icon: WifiOffIcon },
 			accessorFn: (record) => record.loss1h,
 			invertSorting: true,
-			header: ({ column }) => <HeaderButton column={column} name={t`Loss 1h`} Icon={WifiOffIcon} />,
+			header: sortableHeader,
 			cell: ({ row }) => {
 				const { loss1h, res, system } = row.original
 				const systemRecord = useStore($allSystemsById)[system]
@@ -269,9 +283,9 @@ export function getMonitorColumns(
 		},
 		{
 			id: "cert",
-			meta: { label: t`Certificate` },
+			meta: { label: () => t`Certificate`, Icon: ShieldCheckIcon },
 			accessorFn: (record) => record.certInfo?.expires,
-			header: ({ column }) => <HeaderButton column={column} name={t`Certificate`} Icon={ShieldCheckIcon} />,
+			header: sortableHeader,
 			cell: ({ row }) => {
 				const { certInfo, system } = row.original
 				const systemRecord = useStore($allSystemsById)[system]
@@ -294,10 +308,10 @@ export function getMonitorColumns(
 		},
 		{
 			id: "updated",
-			meta: { label: t`Updated` },
+			meta: { label: () => t`Updated`, Icon: ClockIcon },
 			invertSorting: true,
 			accessorFn: (record) => record.updated,
-			header: ({ column }) => <HeaderButton column={column} name={t`Updated`} Icon={ClockIcon} />,
+			header: sortableHeader,
 			cell: ({ getValue }) => {
 				const timestamp = getValue() as number
 				if (!timestamp) {
@@ -312,15 +326,8 @@ export function getMonitorColumns(
 			enableHiding: false,
 			header: () => null,
 			size: 40,
-			cell: ({ row, table }) => {
-				const selectedRows = table.getSelectedRowModel().rows
-				const actionRows =
-					row.getIsSelected() && selectedRows.length > 1
-						? selectedRows.map((selectedRow) => selectedRow.original)
-						: [row.original]
-				const isBulkAction = actionRows.length > 1
-				const shouldPause = actionRows.some((monitor) => monitor.enabled)
-				const bulkCopyContent = actionRows.map((monitor) => formatBulkMonitorLine(monitor)).join("\n")
+			cell: ({ row }) => {
+				const monitor = row.original
 				return (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
@@ -332,22 +339,20 @@ export function getMonitorColumns(
 							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-							{!isBulkAction && (
-								<DropdownMenuItem
-									onClick={() => {
-										onEdit?.(row.original)
-									}}
-								>
-									<PenBoxIcon className="me-2.5 size-4" />
-									<Trans>Edit</Trans>
-								</DropdownMenuItem>
-							)}
 							<DropdownMenuItem
 								onClick={() => {
-									onSetEnabled?.(actionRows, !shouldPause)
+									onEdit?.(monitor)
 								}}
 							>
-								{shouldPause ? (
+								<PenBoxIcon className="me-2.5 size-4" />
+								<Trans>Edit</Trans>
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								onClick={() => {
+									onSetEnabled?.([monitor], !monitor.enabled)
+								}}
+							>
+								{monitor.enabled ? (
 									<>
 										<PauseCircleIcon className="me-2.5 size-4" />
 										<Trans>Pause</Trans>
@@ -361,7 +366,7 @@ export function getMonitorColumns(
 							</DropdownMenuItem>
 							<DropdownMenuItem
 								onClick={() => {
-									copyToClipboard(bulkCopyContent)
+									copyToClipboard(formatBulkMonitorLine(monitor))
 								}}
 							>
 								<CopyIcon className="me-2.5 size-4" />
@@ -370,7 +375,7 @@ export function getMonitorColumns(
 							<DropdownMenuSeparator />
 							<DropdownMenuItem
 								onClick={() => {
-									onDelete?.(actionRows)
+									onDelete?.([monitor])
 								}}
 							>
 								<Trash2Icon className="me-2.5 size-4" />
@@ -418,27 +423,28 @@ function responseTimeCell(cell: CellContext<NetworkMonitorRecord, unknown>) {
 	)
 }
 
-function HeaderButton({
-	column,
-	name,
-	Icon,
-}: {
-	column: Column<NetworkMonitorRecord>
-	name: string
-	Icon: React.ElementType
-}) {
-	const isSorted = column.getIsSorted()
+/** Selects or clears every monitor in a group */
+function SelectGroupCheckbox({ row, table }: { row: Row<NetworkMonitorRecord>; table: Table<NetworkMonitorRecord> }) {
+	const leafRows = row.getLeafRows()
+	const selectedCount = leafRows.filter((leafRow) => leafRow.getIsSelected()).length
 	return (
-		<Button
-			className={cn(
-				"h-9 px-3 flex items-center gap-2 duration-50",
-				isSorted && "bg-accent/70 light:bg-accent text-accent-foreground/90"
-			)}
-			variant="ghost"
-			onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-		>
-			{Icon && <Icon className="size-4" />}
-			{name}
-		</Button>
+		<Checkbox
+			checked={selectedCount === leafRows.length || (selectedCount > 0 && "indeterminate")}
+			onClick={(event) => event.stopPropagation()}
+			onCheckedChange={(value) =>
+				table.setRowSelection((prev) => {
+					const next = { ...prev }
+					for (const leafRow of leafRows) {
+						if (value) {
+							next[leafRow.id] = true
+						} else {
+							delete next[leafRow.id]
+						}
+					}
+					return next
+				})
+			}
+			aria-label={t`Select group`}
+		/>
 	)
 }
