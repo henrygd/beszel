@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Limit chart legends to 5 items on narrow charts (#3070)
+
 - Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
 
 - Add inode usage charts and alerts (#2610)
