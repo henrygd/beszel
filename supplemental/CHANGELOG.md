@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add a network monitor down alert that triggers after a number of consecutive failed checks (#2911)
+
 - Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
 
 - Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
