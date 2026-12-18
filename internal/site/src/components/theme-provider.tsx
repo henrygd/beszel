@@ -1,8 +1,8 @@
 import { useStore } from "@nanostores/react"
+import { subscribeKeys } from "nanostores"
 import { createContext, useContext, useEffect, useState } from "react"
-import { pb, saveUserSettings } from "@/lib/api"
-import { $userSettings } from "@/lib/stores"
-import { THEME_STORAGE_KEY } from "@/lib/utils"
+import { queueUserSettings } from "@/lib/api"
+import { $authenticated, $userSettings } from "@/lib/stores"
 
 export type Theme = "dark" | "light" | "system"
 type ResolvedTheme = "dark" | "light"
@@ -30,11 +30,11 @@ const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
 export function ThemeProvider({
 	children,
 	defaultTheme = "system",
-	storageKey = THEME_STORAGE_KEY,
+	storageKey = "ui-theme",
 	...props
 }: ThemeProviderProps) {
 	const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem(storageKey) as Theme) || defaultTheme)
-	const { theme: savedTheme } = useStore($userSettings, { keys: ["theme"] })
+	const authenticated = useStore($authenticated)
 	const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches)
 
 	useEffect(() => {
@@ -54,14 +54,21 @@ export function ThemeProvider({
 		root.classList.add(resolvedTheme)
 	}, [resolvedTheme])
 
-	// an undefined value is ignored so logging out, which clears user settings,
-	// doesn't reset the theme
+	// Apply the saved theme once per login. Later store updates are ignored so that
+	// the response to an older save can't undo a newer selection.
 	useEffect(() => {
-		if (savedTheme && savedTheme !== theme) {
-			localStorage.setItem(storageKey, savedTheme)
-			setTheme(savedTheme)
+		if (!authenticated) {
+			return
 		}
-	}, [savedTheme])
+		let applied = false
+		return subscribeKeys($userSettings, ["theme"], ({ theme: savedTheme }) => {
+			if (!applied && savedTheme) {
+				applied = true
+				localStorage.setItem(storageKey, savedTheme)
+				setTheme(savedTheme)
+			}
+		})
+	}, [authenticated, storageKey])
 
 	const value = {
 		theme,
@@ -70,9 +77,9 @@ export function ThemeProvider({
 			localStorage.setItem(storageKey, theme)
 			setTheme(theme)
 			// local storage alone is lost in private windows and on other devices
-			if (pb.authStore.isValid) {
+			if (authenticated) {
 				$userSettings.setKey("theme", theme)
-				saveUserSettings({ theme }).catch((e) => console.error("save theme", e))
+				queueUserSettings({ theme })
 			}
 		},
 	}

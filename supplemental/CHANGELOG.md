@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Save theme preference to user settings so it persists across browsers (#2167)
+
 - Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
 
 - Add alert for system reboots (#2029)

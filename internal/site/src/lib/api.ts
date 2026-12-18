@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/use-toast"
 import { dynamicActivate, getLocale } from "@/lib/i18n"
 import type { ChartTimes, UserSettings } from "@/types"
 import { $alerts, $allSystemsById, $allSystemsByName, $userSettings, hydrateUserSettings } from "./stores"
-import { chartTimeData, debounce, THEME_STORAGE_KEY } from "./utils"
+import { chartTimeData, debounce } from "./utils"
 
 /** PocketBase JS Client */
 export const pb = new PocketBase(basePath)
@@ -92,7 +92,6 @@ export async function updateUserSettings() {
 		const req = await pb.collection("user_settings").getFirstListItem("", { fields: "settings" })
 		hydrateUserSettings(req.settings)
 		dynamicActivate(req.settings.lang || getLocale())
-		backfillTheme(req.settings)
 		return
 	} catch (e) {
 		console.error("get settings", e)
@@ -102,21 +101,8 @@ export async function updateUserSettings() {
 		const createdSettings = await pb.collection("user_settings").create({ user: pb.authStore.record?.id })
 		hydrateUserSettings(createdSettings.settings)
 		dynamicActivate(createdSettings.settings.lang || getLocale())
-		backfillTheme(createdSettings.settings)
 	} catch (e) {
 		console.error("create settings", e)
-	}
-}
-
-/** Users who set a theme before it was stored in the database only have it in
- *  local storage, so seed the database from it once to avoid losing their choice. */
-function backfillTheme(settings: UserSettings) {
-	if (settings?.theme) {
-		return
-	}
-	const localTheme = localStorage.getItem(THEME_STORAGE_KEY) as UserSettings["theme"]
-	if (localTheme && localTheme !== "system") {
-		saveUserSettings({ theme: localTheme }).catch((e) => console.error("backfill theme", e))
 	}
 }
 

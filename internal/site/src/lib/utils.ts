@@ -264,9 +264,6 @@ export function decimalString(num: number, digits = 2) {
 	return formatter.format(num)
 }
 
-/** Must match the inline theme script in index.html, which runs before React mounts. */
-export const THEME_STORAGE_KEY = "ui-theme"
-
 export function formatMicroseconds(microseconds: number, fixedDigits = true): string {
 	if (!Number.isFinite(microseconds)) {
 		return "-"
