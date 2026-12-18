@@ -297,6 +297,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	tempCounts := make(map[string]float64)
 	var fanSums map[string]uint64
 	fanCounts := make(map[string]uint64)
+	// inode data is missing from older agents and some filesystems, so count only records that have it
+	inodeCount := 0.0
+	fsInodeCounts := make(map[string]float64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
 	// uint32 could overflow when summing many records
@@ -331,6 +334,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.DiskTotal += stats.DiskTotal
 		sum.DiskUsed += stats.DiskUsed
 		sum.DiskPct += stats.DiskPct
+		if stats.InodesTotal > 0 {
+			sum.InodesTotal += stats.InodesTotal
+			sum.InodesUsed += stats.InodesUsed
+			inodeCount++
+		}
 		sum.NetworkSent += stats.NetworkSent
 		sum.NetworkRecv += stats.NetworkRecv
 		sum.LoadAvg[0] += stats.LoadAvg[0]
@@ -447,6 +455,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				fs := sum.ExtraFs[key]
 				fs.DiskTotal += value.DiskTotal
 				fs.DiskUsed += value.DiskUsed
+				if value.InodesTotal > 0 {
+					fs.InodesTotal += value.InodesTotal
+					fs.InodesUsed += value.InodesUsed
+					fsInodeCounts[key]++
+				}
 				fs.DiskReadBytes += value.DiskReadBytes
 				fs.DiskWriteBytes += value.DiskWriteBytes
 				fs.MaxDiskReadBytes = max(fs.MaxDiskReadBytes, value.MaxDiskReadBytes, value.DiskReadBytes)
@@ -546,6 +559,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
 	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)
+	if inodeCount > 0 {
+		sum.InodesTotal = twoDecimals(sum.InodesTotal / inodeCount)
+		sum.InodesUsed = twoDecimals(sum.InodesUsed / inodeCount)
+	}
 	sum.DiskIO[0] = sum.DiskIO[0] / uint64(count)
 	sum.DiskIO[1] = sum.DiskIO[1] / uint64(count)
 	for i := range sum.DiskIoStats {
@@ -604,6 +621,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			fs := sum.ExtraFs[key]
 			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
 			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
+			if inodeCount := fsInodeCounts[key]; inodeCount > 0 {
+				fs.InodesTotal = twoDecimals(fs.InodesTotal / inodeCount)
+				fs.InodesUsed = twoDecimals(fs.InodesUsed / inodeCount)
+			}
 			fs.DiskReadBytes = fs.DiskReadBytes / uint64(count)
 			fs.DiskWriteBytes = fs.DiskWriteBytes / uint64(count)
 			for i := range fs.DiskIoStats {

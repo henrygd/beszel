@@ -390,6 +390,48 @@ func TestMcpGetSystem(t *testing.T) {
 	require.Contains(t, errText, "not found or not visible")
 }
 
+// TestMcpInodes checks that inode usage is exposed, and that missing inode data
+// (older agents, unsupported filesystems) is omitted rather than read as zero.
+func TestMcpInodes(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+
+	// nothing is reported before any record has inode data
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20}, 40)
+	data := callTool(t, session, "get_system_stats", map[string]any{"system": "user-system-1", "hours": 1})
+	require.NotContains(t, data["summary"], "avg_inodes_pct")
+	require.NotContains(t, data["summary"], "max_inodes_pct")
+	require.NotContains(t, callTool(t, session, "get_system", map[string]any{"system": "user-system-1"}), "inodes_pct")
+
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 600}, 30)
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 800,
+		"efs": map[string]any{
+			"data":  map[string]any{"d": 100, "du": 20, "it": 5000, "iu": 1234},
+			"empty": map[string]any{"d": 100, "du": 0, "it": 5000},
+			"boot":  map[string]any{"d": 1, "du": 0.1},
+		}}, 10)
+	userSystem.Set("info", map[string]any{"cpu": 42, "dp": 33, "ip": 80})
+	require.NoError(t, hub.Save(userSystem))
+
+	data = callTool(t, session, "get_system_stats", map[string]any{"system": "user-system-1", "hours": 1})
+	samples := data["samples"].([]any)
+	require.Len(t, samples, 3)
+	require.NotContains(t, samples[0], "inodes_pct")
+	require.Equal(t, float64(60), samples[1].(map[string]any)["inodes_pct"])
+	summary := data["summary"].(map[string]any)
+	require.Equal(t, float64(70), summary["avg_inodes_pct"])
+	require.Equal(t, float64(80), summary["max_inodes_pct"])
+
+	data = callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
+	require.Equal(t, float64(80), data["inodes_pct"])
+	filesystems := data["current"].(map[string]any)["filesystems"].(map[string]any)
+	require.Equal(t, float64(5000), filesystems["data"].(map[string]any)["inodes_total"])
+	require.Equal(t, float64(1234), filesystems["data"].(map[string]any)["inodes_used"])
+	require.Equal(t, float64(0), filesystems["empty"].(map[string]any)["inodes_used"])
+	require.NotContains(t, filesystems["boot"], "inodes_total")
+	require.NotContains(t, filesystems["boot"], "inodes_used")
+}
+
 func TestMcpGetSystemStats(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)

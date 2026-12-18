@@ -65,6 +65,7 @@ func TestUpdateDiskUsageZfsRootPopulatesSystemStats(t *testing.T) {
 	assert.Equal(t, 75.0, stats.DiskPct)
 	assert.Equal(t, 1117.59, stats.DiskTotal)
 	assert.Equal(t, 838.19, stats.DiskUsed)
+	assert.Zero(t, stats.InodesTotal, "ZFS has no fixed inode total")
 }
 
 // TestUpdateDiskUsageWithoutZfsManager falls back to statfs when no manager is
