@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coreos/go-systemd/v22/dbus"
 	"github.com/henrygd/beszel/internal/entities/systemd"
@@ -281,7 +282,7 @@ func TestGetServicePatterns(t *testing.T) {
 			name:           "default when no env var set",
 			prefixedEnv:    "",
 			unprefixedEnv:  "",
-			expected:       []string{"*.service"},
+			expected:       []string{"*.service", "*.timer"},
 			cleanupEnvVars: true,
 		},
 		{
@@ -348,7 +349,7 @@ func TestGetServicePatterns(t *testing.T) {
 			cleanupEnvVars: true,
 		},
 		{
-			name:           "opt into timer monitoring",
+			name:           "services and timers",
 			prefixedEnv:    "nginx.service,docker,apache.timer",
 			unprefixedEnv:  "",
 			expected:       []string{"nginx.service", "docker.service", "apache.timer"},
@@ -373,4 +374,80 @@ func TestGetServicePatterns(t *testing.T) {
 			assert.Equal(t, tt.expected, result, "Patterns should match expected values")
 		})
 	}
+}
+
+func TestAddTimerDetails(t *testing.T) {
+	now := time.UnixMicro(1_800_000_000_000_000)
+	uptime := time.Hour
+	hour := uint64(time.Hour / time.Microsecond)
+	calendarNext := uint64(now.UnixMicro()) + 2*hour
+
+	tests := []struct {
+		name     string
+		props    map[string]any
+		last     any
+		next     any
+		schedule []string
+	}{
+		{
+			name: "calendar",
+			props: map[string]any{
+				"LastTriggerUSec":         uint64(1_799_999_000_000_000),
+				"NextElapseUSecRealtime":  calendarNext,
+				"NextElapseUSecMonotonic": uint64(0),
+				"TimersCalendar":          [][]any{{"OnCalendar", "*-*-* 06:00:00", calendarNext}},
+				"TimersMonotonic":         [][]any{},
+			},
+			last:     int64(1_799_999_000_000_000),
+			next:     int64(calendarNext),
+			schedule: []string{"OnCalendar=*-*-* 06:00:00"},
+		},
+		{
+			// the next run is relative to boot and must be converted to a date
+			name: "monotonic",
+			props: map[string]any{
+				"LastTriggerUSec":         uint64(0),
+				"NextElapseUSecRealtime":  uint64(0),
+				"NextElapseUSecMonotonic": 2 * hour,
+				"TimersMonotonic":         [][]any{{"OnUnitActiveUSec", 24 * hour, 2 * hour}, {"OnBootUSec", hour / 4, hour / 4}},
+			},
+			next:     now.Add(time.Hour).UnixMicro(),
+			schedule: []string{"OnUnitActiveSec=24h", "OnBootSec=15m"},
+		},
+		{
+			name: "earliest of both",
+			props: map[string]any{
+				"NextElapseUSecRealtime":  calendarNext,
+				"NextElapseUSecMonotonic": 2 * hour,
+			},
+			next:     now.Add(time.Hour).UnixMicro(),
+			schedule: []string{},
+		},
+		{
+			name: "not scheduled",
+			props: map[string]any{
+				"LastTriggerUSec":         uint64(0),
+				"NextElapseUSecRealtime":  uint64(math.MaxUint64),
+				"NextElapseUSecMonotonic": uint64(math.MaxUint64),
+			},
+			schedule: []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			details := systemd.ServiceDetails{}
+			addTimerDetails(details, tt.props, now, uptime)
+			assert.Equal(t, tt.last, details["LastTriggerUSec"])
+			assert.Equal(t, tt.next, details["NextElapseUSec"])
+			assert.Equal(t, tt.schedule, details["TimerSchedule"])
+		})
+	}
+}
+
+func TestFormatTimerSpan(t *testing.T) {
+	assert.Equal(t, "24h", formatTimerSpan(24*time.Hour))
+	assert.Equal(t, "1h30m", formatTimerSpan(90*time.Minute))
+	assert.Equal(t, "10m", formatTimerSpan(10*time.Minute))
+	assert.Equal(t, "30s", formatTimerSpan(30*time.Second))
+	assert.Equal(t, "0s", formatTimerSpan(0))
 }

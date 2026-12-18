@@ -726,6 +726,8 @@ export interface SystemdServiceDetails {
 	JobTimeoutRebootArgument: string
 	JobTimeoutUSec: number
 	JoinsNamespaceOf: any[]
+	/** Last run of a timer in unix microseconds */
+	LastTriggerUSec?: number
 	LoadError: string[]
 	LoadState: string
 	MainPID: number
@@ -736,6 +738,8 @@ export interface SystemdServiceDetails {
 	NRestarts: number
 	Names: string[]
 	NeedDaemonReload: boolean
+	/** Next run of a timer in unix microseconds */
+	NextElapseUSec?: number
 	OnFailure: any[]
 	OnFailureJobMode: string
 	OnFailureOf: any[]
@@ -772,6 +776,8 @@ export interface SystemdServiceDetails {
 	SurviveFinalKillSignal: boolean
 	TasksCurrent: number
 	TasksMax: number
+	/** Triggers of a timer. Not reported for services or by older agents. */
+	TimerSchedule?: string[]
 	Transient: boolean
 	TriggeredBy: string[]
 	Triggers: any[]
