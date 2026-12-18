@@ -74,6 +74,7 @@ export function useTableSettings({
 	colsKey,
 	sortKey,
 	defaultSort,
+	initialSort,
 	onSortingChange,
 }: {
 	/** User settings key for visible columns */
@@ -81,10 +82,12 @@ export function useTableSettings({
 	/** User settings key for sorting. Use a separate key when the table's columns differ by page. */
 	sortKey: SortSettingsKey
 	defaultSort: SortingState
+	/** Sort for this page load only, overriding saved settings (e.g. from the URL) */
+	initialSort?: SortingState
 	/** Called after the user changes sorting (e.g. to reset the page index) */
 	onSortingChange?: () => void
 }) {
-	const [sorting, setSorting] = useState<SortingState>(() => readSetting(sortKey) ?? defaultSort)
+	const [sorting, setSorting] = useState<SortingState>(() => initialSort ?? readSetting(sortKey) ?? defaultSort)
 	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => readSetting(colsKey) ?? {})
 	const sortingRef = useRef(sorting)
 	const visibilityRef = useRef(columnVisibility)
@@ -102,7 +105,7 @@ export function useTableSettings({
 				setColumnVisibility(cols)
 			}
 			const sort = vals[sortKey] as SortingState | undefined
-			if (!applied.has(sortKey) && sort !== undefined) {
+			if (!initialSort && !applied.has(sortKey) && sort !== undefined) {
 				applied.add(sortKey)
 				sortingRef.current = sort
 				setSorting(sort)
