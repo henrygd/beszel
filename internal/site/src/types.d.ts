@@ -721,11 +721,19 @@ export interface SystemdServiceDetails {
 	InactiveExitTimestampMonotonic: number
 	InvocationID: string
 	Job: Array<number | string>
+	/** Duration of the last run of the service a timer starts */
+	JobDurationUSec?: number
+	/** Exit status of the last run of the service a timer starts */
+	JobExitStatus?: number
+	/** systemd result of the last run of the service a timer starts, or "running" */
+	JobResult?: string
 	JobRunningTimeoutUSec: number
 	JobTimeoutAction: string
 	JobTimeoutRebootArgument: string
 	JobTimeoutUSec: number
 	JoinsNamespaceOf: any[]
+	/** Last run of a timer in unix microseconds */
+	LastTriggerUSec?: number
 	LoadError: string[]
 	LoadState: string
 	MainPID: number
@@ -736,6 +744,8 @@ export interface SystemdServiceDetails {
 	NRestarts: number
 	Names: string[]
 	NeedDaemonReload: boolean
+	/** Next run of a timer in unix microseconds */
+	NextElapseUSec?: number
 	OnFailure: any[]
 	OnFailureJobMode: string
 	OnFailureOf: any[]
@@ -772,6 +782,8 @@ export interface SystemdServiceDetails {
 	SurviveFinalKillSignal: boolean
 	TasksCurrent: number
 	TasksMax: number
+	/** Triggers of a timer. Not reported for services or by older agents. */
+	TimerSchedule?: string[]
 	Transient: boolean
 	TriggeredBy: string[]
 	Triggers: any[]

@@ -91,6 +91,8 @@ export enum ServiceSubState {
 	Exited,
 	Failed,
 	Unknown,
+	Waiting,
+	Elapsed,
 }
 
-export const ServiceSubStateLabels = ["Dead", "Running", "Exited", "Failed", "Unknown"] as const
+export const ServiceSubStateLabels = ["Dead", "Running", "Exited", "Failed", "Unknown", "Waiting", "Elapsed"] as const
