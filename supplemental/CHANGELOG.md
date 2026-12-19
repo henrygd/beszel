@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix missing realtime updates for systems changed through the API right after a hub restart
+
 - Save theme preference to user settings so it persists across browsers (#2167)
 
 - Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
