@@ -721,6 +721,12 @@ export interface SystemdServiceDetails {
 	InactiveExitTimestampMonotonic: number
 	InvocationID: string
 	Job: Array<number | string>
+	/** Duration of the last run of the service a timer starts */
+	JobDurationUSec?: number
+	/** Exit status of the last run of the service a timer starts */
+	JobExitStatus?: number
+	/** systemd result of the last run of the service a timer starts, or "running" */
+	JobResult?: string
 	JobRunningTimeoutUSec: number
 	JobTimeoutAction: string
 	JobTimeoutRebootArgument: string
