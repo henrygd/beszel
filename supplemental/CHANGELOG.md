@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Save theme preference to user settings so it persists across browsers (#2167)
+
+- Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
+
+- Add alert for system reboots (#2029)
+
 - Limit chart legends to 5 items on narrow charts (#3070)
 
 - Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
@@ -157,6 +163,8 @@
 - Fix the CPU cores chart missing its y axis and stacking cores (#2511)
 
 - Fix realtime subscriptions continuing after leaving a page (#3037, #2917)
+
+- Fix temperature alerts ignoring the temperature unit setting in the alert sheet, alert history and notifications (#2962)
 
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 
