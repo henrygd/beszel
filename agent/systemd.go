@@ -370,6 +370,20 @@ func (sm *systemdManager) getServiceDetails(serviceName string) (systemd.Service
 			return nil, err
 		}
 		addTimerDetails(details, timerProps, time.Now(), time.Duration(ts.Nano()))
+
+		// the timer's own result doesn't tell whether the service it starts succeeded
+		if job, _ := timerProps["Unit"].(string); strings.HasSuffix(job, ".service") {
+			jobProps, err := conn.GetUnitPropertiesContext(ctx, job)
+			if err != nil {
+				return details, nil
+			}
+			for _, propName := range []string{"Result", "ExecMainStatus"} {
+				if prop, err := conn.GetUnitTypePropertyContext(ctx, job, "Service", propName); err == nil {
+					jobProps[propName] = prop.Value.Value()
+				}
+			}
+			addTimerJobDetails(details, jobProps)
+		}
 		return details, nil
 	}
 
@@ -417,6 +431,29 @@ func addTimerDetails(details systemd.ServiceDetails, props map[string]any, now t
 	}
 	if hasNext {
 		details["NextElapseUSec"] = next
+	}
+}
+
+// addTimerJobDetails adds the result and duration of the last run of the service
+// a timer starts. Nothing is added if the service hasn't run since boot.
+func addTimerJobDetails(details systemd.ServiceDetails, props map[string]any) {
+	start, ok := timerUSec(props["InactiveExitTimestampMonotonic"])
+	if !ok {
+		return
+	}
+	end, _ := timerUSec(props["InactiveEnterTimestampMonotonic"])
+	if props["SubState"] == "exited" {
+		// with RemainAfterExit the service stays active after it has finished
+		end, _ = timerUSec(props["ActiveEnterTimestampMonotonic"])
+	}
+	if end < start {
+		details["JobResult"] = "running"
+		return
+	}
+	details["JobResult"] = props["Result"]
+	details["JobDurationUSec"] = end - start
+	if status, ok := props["ExecMainStatus"].(int32); ok {
+		details["JobExitStatus"] = status
 	}
 }
 

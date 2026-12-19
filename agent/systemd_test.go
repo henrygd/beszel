@@ -451,3 +451,58 @@ func TestFormatTimerSpan(t *testing.T) {
 	assert.Equal(t, "30s", formatTimerSpan(30*time.Second))
 	assert.Equal(t, "0s", formatTimerSpan(0))
 }
+
+func TestAddTimerJobDetails(t *testing.T) {
+	second := uint64(time.Second / time.Microsecond)
+	tests := []struct {
+		name     string
+		props    map[string]any
+		expected systemd.ServiceDetails
+	}{
+		{
+			name:     "never ran",
+			props:    map[string]any{"Result": "success", "InactiveExitTimestampMonotonic": uint64(0)},
+			expected: systemd.ServiceDetails{},
+		},
+		{
+			name: "succeeded",
+			props: map[string]any{
+				"Result": "success", "ExecMainStatus": int32(0), "SubState": "dead",
+				"InactiveExitTimestampMonotonic": 10 * second, "InactiveEnterTimestampMonotonic": 13 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "success", "JobDurationUSec": int64(3 * second), "JobExitStatus": int32(0)},
+		},
+		{
+			name: "failed",
+			props: map[string]any{
+				"Result": "exit-code", "ExecMainStatus": int32(1), "SubState": "failed",
+				"InactiveExitTimestampMonotonic": 10 * second, "InactiveEnterTimestampMonotonic": 11 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "exit-code", "JobDurationUSec": int64(second), "JobExitStatus": int32(1)},
+		},
+		{
+			// the end time is still the one of the previous run
+			name: "running again",
+			props: map[string]any{
+				"Result": "success", "SubState": "start",
+				"InactiveExitTimestampMonotonic": 20 * second, "InactiveEnterTimestampMonotonic": 13 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "running"},
+		},
+		{
+			name: "finished with RemainAfterExit",
+			props: map[string]any{
+				"Result": "success", "ExecMainStatus": int32(0), "SubState": "exited",
+				"InactiveExitTimestampMonotonic": 10 * second, "ActiveEnterTimestampMonotonic": 12 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "success", "JobDurationUSec": int64(2 * second), "JobExitStatus": int32(0)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			details := systemd.ServiceDetails{}
+			addTimerJobDetails(details, tt.props)
+			assert.Equal(t, tt.expected, details)
+		})
+	}
+}
