@@ -1246,6 +1246,9 @@ EOF
     sed -i "s|procd_set_param env PORT=.*|procd_set_param env PORT=\"$SED_PORT\" KEY=\"$SED_KEY\" TOKEN=\"$SED_TOKEN\" HUB_URL=\"$SED_HUB_URL\"|" /etc/init.d/beszel-agent
   fi
 
+  # https://github.com/henrygd/beszel/issues/2670#issuecomment-6852949128
+  echo "net.ipv4.ping_group_range = $(id -g beszel) $(id -g beszel)" > /etc/sysctl.d/99-beszel-ping.conf
+  sysctl -p /etc/sysctl.d/99-beszel-ping.conf
   # Start the service
   /etc/init.d/beszel-agent restart || fail "Could not start the agent; check service logs."
 
