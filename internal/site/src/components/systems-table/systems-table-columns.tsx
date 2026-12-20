@@ -484,7 +484,7 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			// fall back to the deprecated info.os for agents older than 0.19.0
 			accessorFn: ({ id, info }) => $osDetails.get()[id]?.os ?? info.os,
 			id: "os",
-			meta: { label: () => t`OS`, Icon: MonitorIcon },
+			meta: { label: () => t`OS`, Icon: MonitorIcon, hideSortIcon: true },
 			size: 30,
 			header: sortableHeader,
 			cell(info) {
