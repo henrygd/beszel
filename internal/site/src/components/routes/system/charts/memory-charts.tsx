@@ -53,11 +53,9 @@ export function MemoryChart({
 			title={t`Memory Usage`}
 			description={t`Precise utilization at the recorded time`}
 			cornerEl={maxValSelect}
-			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
-				legend={true}
 				domain={[0, totalMem]}
 				itemSorter={(a, b) => a.order - b.order}
 				maxToggled={showMax}
@@ -138,12 +136,10 @@ export function ContainerMemoryChart({
 			title={title ?? dockerOrPodman(t`Docker Memory Usage`, isPodman)}
 			description={description ?? t`Memory usage of containers`}
 			cornerEl={<ContainerFilterBar chartConfig={memoryConfig} store={filterStore} />}
-			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
 				customData={customData}
-				legend={true}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => {
 					const { value, unit } = formatBytes(val, false, Unit.Bytes, true)
@@ -155,6 +151,7 @@ export function ContainerMemoryChart({
 				}}
 				showTotal={true}
 				reverseStackOrder={true}
+				reverseLegend={true}
 				hiddenKeys={filteredKeys}
 				truncate={true}
 				itemSorter={(a, b) => b.value - a.value}

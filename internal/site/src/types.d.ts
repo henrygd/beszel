@@ -1,6 +1,7 @@
 import type { RecordModel } from "pocketbase"
 import type { Theme } from "@/components/theme-provider"
 import type { Unit, Os, BatteryState, HourFormat, ConnectionType, ServiceStatus, ServiceSubState } from "@/lib/enums"
+import type { TagColors } from "@/lib/tags"
 
 // global window properties
 declare global {
@@ -33,6 +34,8 @@ export interface SystemRecord extends RecordModel {
 	info: SystemInfo
 	v: string
 	updated: string
+	/** null for systems saved before tags were added */
+	tags?: string[] | null
 }
 
 export interface WiFi {
@@ -489,6 +492,8 @@ export interface UserSettings {
 	layoutWidth?: number
 	theme?: Theme
 	cpuFixed?: boolean
+	/** container chart colors: by usage in each chart (default), or the same color in every chart */
+	containerColors?: "usage" | "consistent"
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
@@ -504,6 +509,10 @@ export interface UserSettings {
 	containerGroupByStack?: boolean
 	/** whether the all-systems network monitors table is grouped by name */
 	monitorGroupByName?: boolean
+	/** whether the systems table is grouped by tag */
+	systemGroupByTag?: boolean
+	/** colors picked for tags, by lowercased tag */
+	tagColors?: TagColors
 	systemdCols?: Record<string, boolean>
 	systemdSortMode?: Array<{ id: string; desc: boolean }>
 	smartCols?: Record<string, boolean>

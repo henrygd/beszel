@@ -51,7 +51,6 @@ export function NetworkErrorsChart(props: NetworkErrorsProps) {
 			grid={grid}
 			title={t`Network Errors & Discards`}
 			description={t`Packet errors and discards since the previous data point`}
-			legend={true}
 			cornerEl={<NetworkErrorsSheet {...props} />}
 		>
 			<AreaChartDefault
@@ -64,7 +63,6 @@ export function NetworkErrorsChart(props: NetworkErrorsProps) {
 				}))}
 				tickFormatter={tickFormatter}
 				contentFormatter={contentFormatter}
-				legend={true}
 			/>
 		</ChartCard>
 	)
@@ -74,7 +72,6 @@ export function NetworkErrorsChart(props: NetworkErrorsProps) {
 function NetworkErrorsSheet({ chartData, grid, dataEmpty, os }: NetworkErrorsProps) {
 	const [open, setOpen] = useState(false)
 	const netInterfaces = useNetworkInterfaces(chartData.systemStats.at(-1)?.stats?.ni)
-	const showLegend = netInterfaces.length < 15
 
 	return (
 		<Sheet open={open} onOpenChange={setOpen}>
@@ -98,14 +95,12 @@ function NetworkErrorsSheet({ chartData, grid, dataEmpty, os }: NetworkErrorsPro
 						grid={grid}
 						title={label}
 						description={t`Count per interface since the previous data point`}
-						legend={showLegend}
 						className="min-h-auto"
 					>
 						<AreaChartDefault
 							chartData={chartData}
 							itemSorter={(a, b) => b.value - a.value}
 							dataPoints={netInterfaces.errors(index)}
-							legend={showLegend}
 							tickFormatter={tickFormatter}
 							contentFormatter={contentFormatter}
 						/>

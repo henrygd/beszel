@@ -4,7 +4,7 @@ import type { ChartConfig } from "@/components/ui/chart"
 import type { ReadableAtom } from "nanostores"
 import type { ChartData, SystemStats, SystemStatsRecord } from "@/types"
 import type { DataPoint } from "./area-chart"
-import { $containerFilter, $containerStackFilter, $containerStacks } from "@/lib/stores"
+import { $containerFilter, $containerStackFilter, $containerStacks, $userSettings } from "@/lib/stores"
 import { getContainerColors } from "@/lib/container-colors"
 import { containerInStack } from "@/lib/container-stacks"
 
@@ -18,11 +18,13 @@ export interface ContainerChartConfigs {
 }
 
 /**
- * Generates chart configurations for container metrics visualization
+ * Generates chart configurations for container metrics visualization.
+ * Colors follow each chart's own usage ranking unless the user chose consistent container colors.
  * @param containerData - Array of container statistics data points
  * @returns Chart configurations for CPU, memory, and network metrics
  */
 export function useContainerChartConfigs(containerData: ChartData["containerData"]): ContainerChartConfigs {
+	const consistentColors = useStore($userSettings, { keys: ["containerColors"] }).containerColors === "consistent"
 	return useMemo(() => {
 		const configs = {
 			cpu: {} as ChartConfig,
@@ -78,18 +80,21 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 			}
 		}
 
-		// Assign colors once, so each container keeps the same color across charts
-		const colors = getContainerColors(recordCounts)
+		// With consistent colors, assign them once so each container keeps the same color across charts
+		const colors = consistentColors ? getContainerColors(recordCounts) : undefined
 
 		// Generate chart configurations for each metric type, ordered by that metric's usage
 		Object.entries(totalUsage).forEach(([chartType, usageMap]) => {
 			const sortedContainers = Array.from(usageMap.entries()).sort(([, a], [, b]) => b - a)
 			const chartConfig = {} as Record<string, { label: string; color: string }>
 
-			for (const [containerName] of sortedContainers) {
+			const count = sortedContainers.length
+			for (let i = 0; i < count; i++) {
+				const [containerName] = sortedContainers[i]
 				chartConfig[containerName] = {
 					label: containerName,
-					color: colors.get(containerName) ?? "",
+					color:
+						colors?.get(containerName) ?? `hsl(${(i * 360) / count}, var(--chart-saturation), var(--chart-lightness))`,
 				}
 			}
 
@@ -97,7 +102,7 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 		})
 
 		return configs
-	}, [containerData])
+	}, [containerData, consistentColors])
 }
 
 /**

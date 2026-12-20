@@ -440,3 +440,30 @@ func TestTemperatureAlertUsesUserUnit(t *testing.T) {
 		})
 	}
 }
+
+// After a hub restart, systems are still marked up but have no data yet. Editing one
+// then (e.g. its tags) must not resolve its active alerts.
+func TestSystemEditBeforeFirstDataKeepsAlertTriggered(t *testing.T) {
+	fixture := newSystemAlertTestFixture(t, "Memory", 1, 50)
+	defer fixture.cleanup()
+
+	alertRecord, err := fixture.hub.FindRecordById("alerts", fixture.alertID)
+	require.NoError(t, err)
+	alertRecord.Set("triggered", true)
+	require.NoError(t, fixture.hub.Save(alertRecord))
+
+	systemRecord, err := fixture.hub.FindRecordById("systems", alertRecord.GetString("system"))
+	require.NoError(t, err)
+	require.Equal(t, "up", systemRecord.GetString("status"))
+
+	synctest.Test(t, func(t *testing.T) {
+		systemRecord.Set("tags", []string{"prod"})
+		require.NoError(t, fixture.hub.Save(systemRecord))
+		waitForSystemAlert(time.Second)
+		fixture.assertTriggered(t, true, "Alert should stay triggered until the system reports data")
+
+		submitValue(fixture, t, 10.0, func(info *system.Info, _ *system.Stats, value float64) { info.MemPct = value })
+		waitForSystemAlert(time.Second)
+		fixture.assertTriggered(t, false, "Alert should be resolved by reported data")
+	})
+}

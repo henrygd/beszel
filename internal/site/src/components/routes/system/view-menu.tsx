@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { queueUserSettings } from "@/lib/api"
 import { $userSettings } from "@/lib/stores"
-import type { ChartSync } from "@/types"
+import type { ChartSync, UserSettings } from "@/types"
 
 /** A labelled row of mutually exclusive options. Selecting one keeps the menu open. */
 function ViewOption<T extends string>({
@@ -56,6 +56,11 @@ function setCpuFixed(cpuFixed: boolean) {
 	queueUserSettings({ cpuFixed })
 }
 
+function setContainerColors(containerColors: UserSettings["containerColors"]) {
+	$userSettings.setKey("containerColors", containerColors)
+	queueUserSettings({ containerColors })
+}
+
 export function ViewMenu({
 	grid,
 	setGrid,
@@ -72,7 +77,7 @@ export function ViewMenu({
 	setChartSync: (mode: ChartSync) => void
 }) {
 	const { t } = useLingui()
-	const { cpuFixed } = useStore($userSettings, { keys: ["cpuFixed"] })
+	const { cpuFixed, containerColors } = useStore($userSettings, { keys: ["cpuFixed", "containerColors"] })
 
 	return (
 		<DropdownMenu>
@@ -109,6 +114,18 @@ export function ViewMenu({
 					options={[
 						{ value: "dynamic", label: <Trans>Dynamic</Trans> },
 						{ value: "fixed", label: "0–100%" },
+					]}
+				/>
+				<ViewOption
+					label={<Trans>Container colors</Trans>}
+					value={containerColors ?? "usage"}
+					onChange={setContainerColors}
+					options={[
+						{ value: "usage", label: <Trans context="Container colors option: ranked by usage">By usage</Trans> },
+						{
+							value: "consistent",
+							label: <Trans context="Container colors option: same color in every chart">Consistent</Trans>,
+						},
 					]}
 				/>
 				<ViewOption

@@ -14,6 +14,7 @@ import (
 	"github.com/henrygd/beszel/internal/hub/systems"
 	"github.com/henrygd/beszel/internal/tests"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,6 +50,30 @@ func TestPauseSystemPreservesAgentVersionAndLastSeen(t *testing.T) {
 	var info system.Info
 	require.NoError(t, pausedRecord.UnmarshalJSONField("info", &info))
 	assert.Equal(t, system.Info{AgentVersion: "0.20.0", LastSeen: 1_700_000_000}, info)
+}
+
+// PocketBase sends realtime updates from a later hook, so it has to run for systems
+// that aren't in the manager yet, as in the first minute after a hub restart.
+func TestUpdateOfSystemNotInManagerRunsLaterHooks(t *testing.T) {
+	hub, user := tests.GetHubWithUser(t)
+	defer hub.Cleanup()
+	sm := hub.GetSystemManager()
+
+	records, err := tests.CreateSystems(hub, 1, user.Id, "up")
+	require.NoError(t, err)
+	record := records[0]
+	require.NoError(t, sm.RemoveSystem(record.Id))
+
+	updates := 0
+	hub.OnRecordAfterUpdateSuccess("systems").BindFunc(func(e *core.RecordEvent) error {
+		updates++
+		return e.Next()
+	})
+
+	record.Set("name", "renamed")
+	require.NoError(t, hub.Save(record))
+	assert.Equal(t, 1, updates, "later hooks should run")
+	assert.True(t, sm.HasSystem(record.Id), "system should be added to the manager")
 }
 
 func TestSystemManagerNew(t *testing.T) {

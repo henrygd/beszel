@@ -2,13 +2,25 @@
 
 - Add a Swap usage column to the systems overview (#2140)
 
+- Add tags for systems (#87)
+
+- Keep the connection, pause state and active alerts when editing a system without changing its host or port
+
+- Fix 1 minute charts freezing for everyone when one realtime client stops reading (#3028)
+
+- Fix missing realtime updates for systems changed through the API right after a hub restart
+
 - Save theme preference to user settings so it persists across browsers (#2167)
 
 - Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
 
 - Add alert for system reboots (#2029)
 
+- Show legends on all charts
+
 - Limit chart legends to 5 items on narrow charts (#3070)
+
+- List containers with the most usage first in container chart legends
 
 - Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
 
@@ -114,7 +126,7 @@
 
 - Fix the container image update indicator being hidden for long container names (#2895)
 
-- Fix containers using different colors across Docker charts (#2423)
+- Add option to use the same color for each container across charts (#2423)
 
 - Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
 
