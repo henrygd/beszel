@@ -136,6 +136,7 @@ func (sm *SystemManager) Initialize() error {
 // bindEventHooks registers event handlers for system and fingerprint record changes.
 // These hooks ensure the system manager stays synchronized with database changes.
 func (sm *SystemManager) bindEventHooks() {
+	sm.hub.OnRecordValidate("systems").BindFunc(onRecordValidate)
 	sm.hub.OnRecordCreate("systems").BindFunc(sm.onRecordCreate)
 	sm.hub.OnRecordAfterCreateSuccess("systems").BindFunc(sm.onRecordAfterCreateSuccess)
 	sm.hub.OnRecordUpdate("systems").BindFunc(sm.onRecordUpdate)
@@ -255,8 +256,10 @@ func (sm *SystemManager) onRecordAfterUpdateSuccess(e *core.RecordEvent) error {
 		return e.Next()
 	}
 
-	// Trigger system alerts when system comes online
-	if newStatus == up {
+	// Trigger system alerts when the system is up. Skip them until it has reported data:
+	// after a hub restart, editing a system that is still marked up would otherwise
+	// evaluate empty data and resolve its active alerts.
+	if newStatus == up && system.data != nil {
 		if err := sm.hub.HandleSystemAlerts(e.Record, system.data); err != nil {
 			e.App.Logger().Error("Error handling system alerts", "err", err)
 		}
@@ -296,7 +299,6 @@ func (sm *SystemManager) AddSystem(sys *System) error {
 	// Initialize system for monitoring
 	sys.manager = sm
 	sys.ctx, sys.cancel = sys.getContext(sm.ctx)
-	sys.data = &system.CombinedData{}
 	sm.systems.Set(sys.Id, sys)
 
 	// Start monitoring in background

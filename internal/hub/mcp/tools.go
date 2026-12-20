@@ -35,8 +35,9 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	h := &mcphub{app: app}
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_systems",
-		Description: "List monitored systems visible to the authenticated user with current CPU, memory, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
-			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors.",
+		Description: "List monitored systems visible to the authenticated user with tags, current CPU, memory, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
+			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors. " +
+			"Pass tag to list only systems with that tag (ignoring case).",
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "get_system",
@@ -102,6 +103,7 @@ type systemSummary struct {
 	Name         string              `json:"name"`
 	Host         string              `json:"host,omitempty"`
 	Status       string              `json:"status"`
+	Tags         []string            `json:"tags,omitempty"`
 	Cpu          float64             `json:"cpu_pct,omitzero"`
 	Mem          float64             `json:"memory_pct,omitzero"`
 	Disk         float64             `json:"disk_pct,omitzero"`
@@ -248,13 +250,34 @@ type alertSummary struct {
 // listVisibleSystems returns up to maxListRecords systems visible to the auth
 // record, sorted by name, plus whether more exist beyond the cap.
 func (h *mcphub) listVisibleSystems(auth *core.Record) ([]*core.Record, bool, error) {
-	params := dbx.Params{}
-	filter := ""
-	if !auth.IsSuperuser() && !shareAllSystems() {
-		filter = "users.id ?= {:uid}"
-		params["uid"] = auth.Id
-	}
+	filter, params := visibleSystemsFilter(auth)
 	return h.findLimited("systems", filter, "name", maxListRecords, params)
+}
+
+// listVisibleSystemsWithTag is listVisibleSystems for only the systems with a
+// tag, ignoring case. Filters can't match values inside a JSON array, so it
+// loads every visible system and filters them here.
+func (h *mcphub) listVisibleSystemsWithTag(auth *core.Record, tag string) ([]*core.Record, bool, error) {
+	filter, params := visibleSystemsFilter(auth)
+	records, err := h.app.FindRecordsByFilter("systems", filter, "name", 0, 0, params)
+	if err != nil {
+		return nil, false, err
+	}
+	records = slices.DeleteFunc(records, func(record *core.Record) bool {
+		return !slices.ContainsFunc(record.GetStringSlice("tags"), func(t string) bool { return strings.EqualFold(t, tag) })
+	})
+	if len(records) > maxListRecords {
+		return records[:maxListRecords], true, nil
+	}
+	return records, false, nil
+}
+
+// visibleSystemsFilter returns the filter for systems visible to the auth record.
+func visibleSystemsFilter(auth *core.Record) (string, dbx.Params) {
+	if auth.IsSuperuser() || shareAllSystems() {
+		return "", nil
+	}
+	return "users.id ?= {:uid}", dbx.Params{"uid": auth.Id}
 }
 
 // newSystemSummary builds the common fields from a system record.
@@ -264,6 +287,7 @@ func newSystemSummary(record *core.Record) systemSummary {
 		Name:   record.GetString("name"),
 		Host:   record.GetString("host"),
 		Status: record.GetString("status"),
+		Tags:   record.GetStringSlice("tags"),
 	}
 	var info system.Info
 	if err := record.UnmarshalJSONField("info", &info); err == nil {
@@ -317,13 +341,23 @@ func newSystemSummary(record *core.Record) systemSummary {
 
 type noParams struct{}
 
+type listSystemsParams struct {
+	Tag string `json:"tag,omitempty" jsonschema:"only systems with this tag (case-insensitive)"`
+}
+
 // listSystems returns all visible systems with current usage.
-func (h *mcphub) listSystems(ctx context.Context, req *mcpsdk.CallToolRequest, _ noParams) (*mcpsdk.CallToolResult, systemList, error) {
+func (h *mcphub) listSystems(ctx context.Context, req *mcpsdk.CallToolRequest, params listSystemsParams) (*mcpsdk.CallToolResult, systemList, error) {
 	auth, err := h.authRecord(ctx)
 	if err != nil {
 		return nil, systemList{}, err
 	}
-	records, hasMore, err := h.listVisibleSystems(auth)
+	var records []*core.Record
+	var hasMore bool
+	if tag := strings.TrimSpace(params.Tag); tag != "" {
+		records, hasMore, err = h.listVisibleSystemsWithTag(auth, tag)
+	} else {
+		records, hasMore, err = h.listVisibleSystems(auth)
+	}
 	if err != nil {
 		return nil, systemList{}, err
 	}

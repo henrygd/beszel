@@ -1296,3 +1296,30 @@ func TestMcpStatsUndecodableRecords(t *testing.T) {
 	require.Len(t, data["samples"].([]any), 1)
 	require.Contains(t, data["note"], "1 of 2 records could not be decoded")
 }
+
+func TestMcpSystemTags(t *testing.T) {
+	hub, user, _, server, _ := setupHub(t)
+	tagged := createSystem(t, hub, "tagged-system", user.Record.Id)
+	tagged.Set("tags", []string{"Prod", "eu"})
+	require.NoError(t, hub.Save(tagged))
+	// another user's system with the same tag
+	other, err := hub.FindFirstRecordByData("systems", "name", "other-system")
+	require.NoError(t, err)
+	other.Set("tags", []string{"prod"})
+	require.NoError(t, hub.Save(other))
+	session := mcpClient(t, server.URL, user.Token)
+
+	// tags are listed, and filtering by tag ignores case and skips systems the user can't see
+	data := callTool(t, session, "list_systems", map[string]any{"tag": "prod"})
+	require.Equal(t, float64(1), data["count"])
+	system := data["systems"].([]any)[0].(map[string]any)
+	require.Equal(t, "tagged-system", system["name"])
+	require.Equal(t, []any{"Prod", "eu"}, system["tags"])
+
+	data = callTool(t, session, "list_systems", map[string]any{"tag": "missing"})
+	require.Equal(t, float64(0), data["count"])
+
+	// get_system includes tags
+	data = callTool(t, session, "get_system", map[string]any{"system": "tagged-system"})
+	require.Equal(t, []any{"Prod", "eu"}, data["tags"])
+}

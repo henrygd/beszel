@@ -4,7 +4,7 @@ import { Trans } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import { getPagePath } from "@nanostores/router"
 import { atom, onMount } from "nanostores"
-import type { CellContext, ColumnDef, Row } from "@tanstack/react-table"
+import type { AggregationFn, CellContext, ColumnDef, Row } from "@tanstack/react-table"
 import type { ClassValue } from "clsx"
 import {
 	AppleIcon,
@@ -46,6 +46,8 @@ import AlertButton from "../alerts/alert-button"
 import { $router, Link } from "../router"
 import { getDistro } from "../ui/distro-icons"
 import { ActionsButton } from "../system-actions-button"
+import { SystemTags } from "../tags/tag-badge"
+import { getUngroupedTags, TagGroupBar, TagGroupLabel } from "../tags/tag-group-label"
 import {
 	BatteryMediumIcon,
 	EthernetIcon,
@@ -141,7 +143,7 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 					[SystemStatus.Paused]: t`Paused`,
 				} as const
 
-				// match filter value against name, host, agent version, or translated status
+				// match filter value against name, host, agent version, translated status, or tags
 				return (row, _, filterValue) => {
 					const sys = row.original
 					return matchesTableFilter(
@@ -149,12 +151,19 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 						sys.name,
 						sys.host,
 						sys.info.v,
-						statusTranslations[sys.status as keyof typeof statusTranslations]
+						statusTranslations[sys.status as keyof typeof statusTranslations],
+						...(sys.tags ?? [])
 					)
 				}
 			})(),
 			enableHiding: false,
 			invertSorting: false,
+			aggregatedCell: ({ row }) => (
+				<>
+					<TagGroupBar tag={String(row.groupingValue)} />
+					<TagGroupLabel row={row} className="md:ps-1" />
+				</>
+			),
 			cell: (info) => {
 				const { name, id } = info.row.original
 				const linkUrl = getPagePath($router, "system", { id })
@@ -179,6 +188,10 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 							>
 								{name}
 							</Link>
+							{viewMode === "table" && (
+								// hidden on phones, where they would push the other columns out of view
+								<SystemTags tags={getUngroupedTags(info.row)} max={3} compact className="font-normal max-sm:hidden" />
+							)}
 						</span>
 						<Link href={linkUrl} className="inset-0 absolute size-full" aria-label={name}></Link>
 					</>
@@ -191,6 +204,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			id: "cpu",
 			meta: { label: () => t`CPU`, Icon: CpuIcon },
 			cell: TableCellWithMeter,
+			aggregationFn: meanOfUpSystems,
+			aggregatedCell: AggregatedMeterCell,
 			header: sortableHeader,
 		},
 		{
@@ -199,6 +214,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			id: "memory",
 			meta: { label: () => t`Memory`, Icon: MemoryStickIcon },
 			cell: TableCellWithMeter,
+			aggregationFn: meanOfUpSystems,
+			aggregatedCell: AggregatedMeterCell,
 			header: sortableHeader,
 		},
 		{
@@ -207,6 +224,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			meta: { label: () => t`Disk`, Icon: HardDriveIcon },
 			cell: (info: CellContext<SystemRecord, unknown>) =>
 				info.row.original.info.efs ? DiskCellWithMultiple(info) : TableCellWithMeter(info),
+			aggregationFn: meanOfUpSystems,
+			aggregatedCell: AggregatedMeterCell,
 			header: sortableHeader,
 		},
 		{
@@ -671,13 +690,34 @@ function issueCountColumn({
 	}
 }
 
+/** Average of a column over the systems in a tag group that are up, or null if none report it */
+const meanOfUpSystems: AggregationFn<SystemRecord> = (columnId, leafRows) => {
+	let sum = 0
+	let count = 0
+	for (const row of leafRows) {
+		const value = row.getValue(columnId)
+		if (row.original.status === SystemStatus.Up && typeof value === "number") {
+			sum += value
+			count++
+		}
+	}
+	return count ? sum / count : null
+}
+
+/** Meter for a tag group's average, empty if no system in the group reports the value */
+function AggregatedMeterCell(info: CellContext<SystemRecord, unknown>) {
+	// rendered as an element so its hooks don't depend on whether the value is set
+	return info.getValue() == null ? null : <TableCellWithMeter {...info} />
+}
+
 function TableCellWithMeter(info: CellContext<SystemRecord, unknown>) {
 	const { colorWarn = 65, colorCrit = 90 } = useStore($userSettings, { keys: ["colorWarn", "colorCrit"] })
 	const val = Number(info.getValue()) || 0
 	const threshold = getMeterStateByThresholds(val, colorWarn, colorCrit)
 	const meterClass = cn(
 		"h-full",
-		(info.row.original.status !== SystemStatus.Up && STATUS_COLORS.paused) ||
+		// a tag group's average only includes systems that are up
+		(!info.row.getIsGrouped() && info.row.original.status !== SystemStatus.Up && STATUS_COLORS.paused) ||
 			(threshold === MeterState.Good && STATUS_COLORS.up) ||
 			(threshold === MeterState.Warn && STATUS_COLORS.pending) ||
 			STATUS_COLORS.down

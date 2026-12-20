@@ -49,7 +49,7 @@ type System struct {
 	manager        *SystemManager                 // Manager that this system belongs to
 	sshMu          sync.Mutex                     // Protects sshTransport creation
 	sshTransport   *transport.SSHTransport        // Owns the SSH connection to the agent
-	data           *system.CombinedData           // system data from agent
+	data           *system.CombinedData           // Latest data from the agent, nil until it first reports
 	ctx            context.Context                // Context for stopping the updater
 	cancel         context.CancelFunc             // Stops and removes system from updater
 	WsConn         *ws.WsConn                     // Handler for agent WebSocket connection
@@ -96,8 +96,7 @@ func (sys *System) swapStatus(status string) string {
 
 func (sm *SystemManager) NewSystem(systemId string) *System {
 	system := &System{
-		Id:   systemId,
-		data: &system.CombinedData{},
+		Id: systemId,
 	}
 	system.ctx, system.cancel = system.getContext(sm.ctx)
 	return system
@@ -276,17 +275,23 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 	sys.recordsMu.Lock()
 	defer sys.recordsMu.Unlock()
 
-	systemRecord, err := sys.getRecord(sys.manager.hub)
-	if err != nil {
-		return nil, err
-	}
 	hub := sys.manager.hub
-	// compare with the previous info before it's overwritten below
-	var prevInfo system.Info
-	_ = systemRecord.UnmarshalJSONField("info", &prevInfo)
-	rebooted := hasRebooted(prevInfo, data.Info, time.Now())
+	var systemRecord *core.Record
+	var rebooted bool
 	savedMonitorProbes := make(map[string]int64)
-	err = hub.RunInTransaction(func(txApp core.App) error {
+	err := hub.RunInTransaction(func(txApp core.App) error {
+		// Saving writes every field, so load the record in the transaction. Otherwise a change
+		// made while waiting for it to start, such as new tags, would be overwritten.
+		var err error
+		systemRecord, err = sys.getRecord(txApp)
+		if err != nil {
+			return err
+		}
+		// compare with the previous info before it's overwritten below
+		var prevInfo system.Info
+		_ = systemRecord.UnmarshalJSONField("info", &prevInfo)
+		rebooted = hasRebooted(prevInfo, data.Info, time.Now())
+
 		// add system_stats record
 		systemStatsCollection, err := txApp.FindCachedCollectionByNameOrId("system_stats")
 		if err != nil {
@@ -760,16 +765,19 @@ func (sys *System) setDown(originalError error) error {
 	if sys.ctx != nil && sys.ctx.Err() != nil {
 		return sys.ctx.Err()
 	}
-	record, err := sys.getRecord(sys.manager.hub)
-	if err != nil {
-		return err
-	}
-	if originalError != nil {
-		sys.manager.hub.Logger().Error("System down", "system", record.GetString("name"), "err", originalError)
-	}
-	sys.detailsFetched.Store(false)
-	record.Set("status", down)
-	return sys.manager.hub.SaveNoValidate(record)
+	// load and save in one transaction so that changes made in between aren't overwritten
+	return sys.manager.hub.RunInTransaction(func(txApp core.App) error {
+		record, err := sys.getRecord(txApp)
+		if err != nil {
+			return err
+		}
+		if originalError != nil {
+			sys.manager.hub.Logger().Error("System down", "system", record.GetString("name"), "err", originalError)
+		}
+		sys.detailsFetched.Store(false)
+		record.Set("status", down)
+		return txApp.SaveNoValidate(record)
+	})
 }
 
 func (sys *System) getContext(ctx context.Context) (context.Context, context.CancelFunc) {
