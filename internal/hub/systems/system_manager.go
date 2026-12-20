@@ -55,6 +55,7 @@ type SystemManager struct {
 	activeSubscriptions map[string]*subscriptionInfo          // Realtime subscriptions keyed by system ID
 	realtimeWorkerStop  chan struct{}                         // Stops the current realtime worker generation
 	realtimeWorkerRun   bool                                  // Whether a realtime worker has been started
+	realtimeSends       sync.Map                              // Realtime sends in flight, keyed by realtimeSend
 	ctx                 context.Context                       // Cancelled when the app terminates
 	cancel              context.CancelFunc                    // Cancels ctx and all child system contexts
 }
