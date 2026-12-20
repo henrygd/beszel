@@ -24,13 +24,11 @@ export function TcpConnectionsChart({
 			grid={grid}
 			title={t`TCP Connections`}
 			description={t`TCP sockets by state. Established includes close wait.`}
-			legend={true}
 		>
 			<LineChartDefault
 				chartData={chartData}
 				contentFormatter={(item) => formatCount(item.value)}
 				tickFormatter={formatCount}
-				legend={true}
 				// the total at index 2 isn't charted, as it mostly repeats these plus listening sockets
 				dataPoints={[
 					{

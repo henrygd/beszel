@@ -245,11 +245,9 @@ export function DiskIOChart({ systemData, extraFsName }: { systemData: SystemDat
 			title={title}
 			description={description}
 			cornerEl={CornerEl}
-			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
-				legend={true}
 				maxToggled={showMax}
 				showTotal={true}
 				dataPoints={[
@@ -301,7 +299,6 @@ export function DiskUtilizationChart({ systemData, extraFsName }: { systemData: 
 				context: "Percent of time the disk is busy with I/O",
 			})}
 			description={t`Percent of time the disk is busy with I/O`}
-			// legend={true}
 			className="min-h-auto"
 		>
 			<AreaChartDefault

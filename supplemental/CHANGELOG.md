@@ -14,6 +14,8 @@
 
 - Add alert for system reboots (#2029)
 
+- Show legends on all charts
+
 - Limit chart legends to 5 items on narrow charts (#3070)
 
 - List containers with the most usage first in container chart legends
