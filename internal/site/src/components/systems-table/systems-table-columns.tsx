@@ -76,7 +76,13 @@ type OsDetails = { os: Os; os_name: string }
 /** os and os_name from system_details, keyed by system id (systems.info.os is deprecated) */
 const $osDetails = atom<Record<string, OsDetails>>({})
 
-/** Loads OS details for the OS column; refetches when the set of connected systems changes. */
+/** Name shown for a system's OS, e.g. "Debian GNU/Linux 12", or just "Linux" if the agent doesn't report os_name */
+function getOsName({ info }: SystemRecord, details?: OsDetails): string | undefined {
+	// fall back to the deprecated info.os for agents older than 0.19.0
+	return details?.os_name || OS_INFO[details?.os ?? info.os]?.name
+}
+
+/** Loads and returns OS details for the OS column; refetches when the set of connected systems changes. */
 export function useLoadOsDetails() {
 	const upSystems = useStore($upSystems)
 	const upKey = Object.keys(upSystems).sort().join(",")
@@ -89,6 +95,7 @@ export function useLoadOsDetails() {
 			.then((records) => $osDetails.set(Object.fromEntries(records.map(({ id, ...details }) => [id, details]))))
 			.catch(() => {})
 	}, [upKey])
+	return useStore($osDetails)
 }
 
 const STATUS_COLORS = {
@@ -481,10 +488,11 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			},
 		},
 		{
-			// fall back to the deprecated info.os for agents older than 0.19.0
-			accessorFn: ({ id, info }) => $osDetails.get()[id]?.os ?? info.os,
+			accessorFn: (system) => getOsName(system, $osDetails.get()[system.id]),
 			id: "os",
 			meta: { label: () => t`OS`, Icon: MonitorIcon, hideSortIcon: true },
+			sortingFn: "alphanumeric",
+			invertSorting: false,
 			size: 30,
 			header: sortableHeader,
 			cell(info) {
@@ -493,11 +501,11 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				const osName = details?.os_name
 				const os = details?.os ?? systemInfo.os
 				const distro = os === Os.Linux ? getDistro(osName) : undefined
-				const { Icon, name: osLabel } = distro ?? OS_INFO[os] ?? {}
+				const Icon = (distro ?? OS_INFO[os])?.Icon
 				if (!Icon) {
 					return null
 				}
-				const name = osName || osLabel
+				const name = getOsName(info.row.original, details)
 				if (viewMode === "grid") {
 					return (
 						<span className="flex gap-1.5 items-center min-w-0">

@@ -80,7 +80,7 @@ function compareTagGroups(a: Row<SystemRecord>, b: Row<SystemRecord>, columnId: 
 
 export default function SystemsTable() {
 	const data = useStore($systems)
-	useLoadOsDetails()
+	const osDetails = useLoadOsDetails()
 	const systemsLoaded = useStore($systemsLoaded)
 	const downSystems = $downSystems.get()
 	const upSystems = $upSystems.get()
@@ -161,8 +161,9 @@ export default function SystemsTable() {
 		if (activeTags.length) {
 			systems = systems.filter((system) => activeTags.some((tag) => systemHasTag(system, tag)))
 		}
-		return systems
-	}, [data, statusFilter, activeTags])
+		// copied so the table sorts by OS again once the OS names load
+		return [...systems]
+	}, [data, statusFilter, activeTags, osDetails])
 
 	const { systemGroupByTag } = useStore($userSettings, { keys: ["systemGroupByTag"] })
 	const groupByTag = allTags.length > 0 && !!systemGroupByTag
