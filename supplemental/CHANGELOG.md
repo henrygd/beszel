@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix 1 minute charts freezing for everyone when one realtime client stops reading (#3028)
+
 - Fix missing realtime updates for systems changed through the API right after a hub restart
 
 - Save theme preference to user settings so it persists across browsers (#2167)
