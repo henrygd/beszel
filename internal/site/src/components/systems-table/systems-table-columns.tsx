@@ -79,7 +79,8 @@ const $osDetails = atom<Record<string, OsDetails>>({})
 /** Name shown for a system's OS, e.g. "Debian GNU/Linux 12", or just "Linux" if the agent doesn't report os_name */
 function getOsName({ info }: SystemRecord, details?: OsDetails): string | undefined {
 	// fall back to the deprecated info.os for agents older than 0.19.0
-	return details?.os_name || OS_INFO[details?.os ?? info.os]?.name
+	const os = details?.os ?? info.os
+	return details?.os_name || (os === undefined ? undefined : OS_INFO[os]?.name)
 }
 
 /** Loads and returns OS details for the OS column; refetches when the set of connected systems changes. */
