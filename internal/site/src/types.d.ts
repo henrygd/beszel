@@ -488,6 +488,8 @@ export interface UserSettings {
 	layoutWidth?: number
 	theme?: Theme
 	cpuFixed?: boolean
+	/** container chart colors: by usage in each chart (default), or the same color in every chart */
+	containerColors?: "usage" | "consistent"
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"

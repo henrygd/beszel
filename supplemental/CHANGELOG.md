@@ -120,7 +120,7 @@
 
 - Fix the container image update indicator being hidden for long container names (#2895)
 
-- Fix containers using different colors across Docker charts (#2423)
+- Add option to use the same color for each container across charts (#2423)
 
 - Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
 
