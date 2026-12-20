@@ -214,6 +214,7 @@ export function ContainerNetworkChart({
 				contentFormatter={contentFormatter}
 				showTotal={true}
 				reverseStackOrder={true}
+				reverseLegend={true}
 				hiddenKeys={filteredKeys}
 				truncate={true}
 				itemSorter={(a, b) => b.value - a.value}

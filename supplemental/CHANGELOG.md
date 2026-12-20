@@ -16,6 +16,8 @@
 
 - Limit chart legends to 5 items on narrow charts (#3070)
 
+- List containers with the most usage first in container chart legends
+
 - Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
 
 - Add inode usage charts and alerts (#2610)
