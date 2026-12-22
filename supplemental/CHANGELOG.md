@@ -12,6 +12,8 @@
 
 - Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3063)
 
+- Detect image updates for public registries that require anonymous bearer tokens, such as Forgejo and Codeberg (#3064)
+
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
 - Add opt-in reporting of stopped, exited, and paused Docker containers with `DOCKER_STOPPED_CONTAINERS=true`, with a status dot for each container's state (#1886)

@@ -204,6 +204,10 @@ func (dm *dockerManager) bearerTokenFromChallenge(client *http.Client, header st
 	if err != nil {
 		return "", fmt.Errorf("parse bearer realm: %w", err)
 	}
+	// The realm comes from the registry, so only follow it over HTTPS, like the manifest request.
+	if authURL.Scheme != "https" || authURL.Host == "" {
+		return "", fmt.Errorf("bearer realm %q is not an https URL", realm)
+	}
 	query := authURL.Query()
 	if service := params["service"]; service != "" && query.Get("service") == "" {
 		query.Set("service", service)
