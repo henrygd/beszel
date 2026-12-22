@@ -369,6 +369,7 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		systemRecord.Set("status", up)
 		data.Info.Containers = getContainerCounts(data.Containers)
 		data.Info.LastSeen = time.Now().Unix()
+		data.Info.SwapPct = data.Stats.SwapUsedPct()
 		data.Info.BandwidthBytesSent, data.Info.BandwidthBytesRecv = data.Stats.Bandwidth[0], data.Stats.Bandwidth[1]
 		// Distinguish an idle GPU from a system without GPU data (#2312)
 		info := struct {

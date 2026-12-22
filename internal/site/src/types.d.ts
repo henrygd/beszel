@@ -70,7 +70,7 @@ export interface SystemInfo {
 	u: number
 	/** memory percent */
 	mp: number
-	/** swap percent */
+	/** swap percent, missing when the system has no swap configured */
 	sp?: number
 	/** disk percent */
 	dp: number
@@ -151,8 +151,6 @@ export interface SystemStats {
 	s?: number
 	/** @deprecated swap used (gb) - records before 0.21.1 */
 	su?: number
-	/** swap percent */
-	sp?: number
 	/** swap I/O [in, out] (bytes/sec), missing if the agent doesn't report it */
 	swio?: [number, number]
 	/** disk size (gb) */

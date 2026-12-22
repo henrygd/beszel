@@ -441,8 +441,9 @@ func TestMcpSwapPercentage(t *testing.T) {
 	require.NotContains(t, data["summary"], "avg_swap_pct")
 	require.NotContains(t, data["summary"], "max_swap_pct")
 
-	createStatsRecord(t, hub, userSystem.Id, map[string]any{"sp": 50}, 20)
-	createStatsRecord(t, hub, userSystem.Id, map[string]any{"sp": 0}, 10)
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"swap": []uint64{1000, 500}}, 20)
+	// records from agents before 0.21.1 only have the deprecated GB fields
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"s": 4, "su": 0}, 10)
 	data = callTool(t, session, "get_system_stats", params)
 	samples := data["samples"].([]any)
 	require.Len(t, samples, 3)

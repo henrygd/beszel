@@ -90,36 +90,6 @@ func TestCalculateHostMemoryUsage(t *testing.T) {
 	}
 }
 
-func TestUpdateMemoryStatsSwapPercentage(t *testing.T) {
-	original, originalOS := memoryVirtualMemory, memoryGOOS
-	t.Cleanup(func() { memoryVirtualMemory, memoryGOOS = original, originalOS })
-	memoryGOOS = "linux"
-	for _, tt := range []struct {
-		name        string
-		total, free uint64
-		want        float64
-	}{
-		{name: "no swap"},
-		{name: "unused", total: 1 << 30, free: 1 << 30},
-		{name: "small swap below GiB rounding", total: 1 << 20, free: 1 << 19, want: 50},
-		{name: "small usage below GiB rounding", total: 1 << 30, free: (1 << 30) - (1 << 20), want: 0.1},
-		{name: "full", total: 1 << 30, want: 100},
-		{name: "percentage rounding", total: 3 << 30, free: 2 << 30, want: 33.33},
-		{name: "free exceeds total", total: 1 << 20, free: 2 << 20},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			memoryVirtualMemory = func() (*mem.VirtualMemoryStat, error) {
-				return &mem.VirtualMemoryStat{Total: 1 << 30, SwapTotal: tt.total, SwapFree: tt.free}, nil
-			}
-			a := &Agent{}
-			var stats system.Stats
-			a.updateMemoryStats(&stats)
-			assert.Equal(t, [2]uint64{tt.total, saturatingSub(tt.total, tt.free)}, stats.SwapBytes)
-			assert.Equal(t, &tt.want, stats.SwapPct)
-		})
-	}
-}
-
 func TestUpdateSystemDetailsMarksDetailsDirty(t *testing.T) {
 	agent := &Agent{}
 

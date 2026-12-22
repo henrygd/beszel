@@ -231,6 +231,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			accessorFn: ({ info }) => info.sp,
 			id: "swap",
 			meta: { label: () => t`Swap`, Icon: Layers3Icon },
+			// missing for systems without swap and in records saved by older hubs
+			sortUndefined: "last",
 			cell: (info) => (info.getValue() === undefined ? null : <TableCellWithMeter {...info} />),
 			aggregationFn: meanOfUpSystems,
 			aggregatedCell: AggregatedMeterCell,

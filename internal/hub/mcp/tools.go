@@ -696,7 +696,7 @@ type decodedStat struct {
 func newStatsSample(recordTime string, s system.Stats) statsSample {
 	sample := statsSample{
 		Time: recordTime,
-		Cpu:  s.Cpu, Mem: s.MemPct, SwapPct: s.SwapPct, Disk: s.DiskPct,
+		Cpu:  s.Cpu, Mem: s.MemPct, SwapPct: s.SwapUsedPct(), Disk: s.DiskPct,
 	}
 	if s.InodesTotal > 0 {
 		pct := math.Round(s.InodesUsed/s.InodesTotal*100*100) / 100
