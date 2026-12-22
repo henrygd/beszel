@@ -3,6 +3,7 @@
 package records_test
 
 import (
+	"encoding/json"
 	"sort"
 	"testing"
 
@@ -675,6 +676,26 @@ func TestAverageSystemStatsSlice_CpuBreakdown(t *testing.T) {
 
 	require.NotNil(t, result.CpuBreakdown)
 	assert.Equal(t, []float64{10.0, 5.0, 2.0, 1.0, 82.0}, result.CpuBreakdown)
+}
+
+func TestAverageSystemStatsSlice_SwapIO(t *testing.T) {
+	result := records.AverageSystemStatsSlice([]system.Stats{
+		{SwapIO: &[2]uint64{100, 300}},
+		{SwapIO: &[2]uint64{0, 500}},
+		{Cpu: 10}, // reported by an older agent
+	})
+	// records without swap I/O don't count toward the average
+	assert.Equal(t, &[2]uint64{50, 400}, result.SwapIO)
+
+	result = records.AverageSystemStatsSlice([]system.Stats{{Cpu: 10}, {Cpu: 20}})
+	assert.Nil(t, result.SwapIO)
+}
+
+func TestAverageSystemStatsSlice_SwapIOZeroIsNotMissing(t *testing.T) {
+	result := records.AverageSystemStatsSlice([]system.Stats{{SwapIO: &[2]uint64{}}})
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"swio":[0,0]`)
 }
 
 // Tests that Battery[1] (charge state) uses the last record's value.

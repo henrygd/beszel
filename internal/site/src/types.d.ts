@@ -149,6 +149,8 @@ export interface SystemStats {
 	s?: number
 	/** @deprecated swap used (gb) - records before 0.21.1 */
 	su?: number
+	/** swap I/O [in, out] (bytes/sec), missing if the agent doesn't report it */
+	swio?: [number, number]
 	/** disk size (gb) */
 	d: number
 	/** disk used (gb) */
@@ -494,6 +496,8 @@ export interface UserSettings {
 	cpuFixed?: boolean
 	/** container chart colors: by usage in each chart (default), or the same color in every chart */
 	containerColors?: "usage" | "consistent"
+	/** swap chart: shown when swap was used in the chart range (default), or whenever swap is configured */
+	swapChart?: "used" | "always"
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
