@@ -8,7 +8,7 @@ msgstr ""
 "Language: pl\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-11-12 19:12\n"
+"PO-Revision-Date: 2026-12-22 18:32\n"
 "Last-Translator: \n"
 "Language-Team: Polish\n"
 "Plural-Forms: nplurals=4; plural=(n==1 ? 0 : (n%10>=2 && n%10<=4) && (n%100<12 || n%100>14) ? 1 : n!=1 && (n%10>=0 && n%10<=1) || (n%10>=5 && n%10<=9) || (n%100>=12 && n%100<=14) ? 2 : 3);\n"
@@ -33,7 +33,7 @@ msgstr "{0} z {1} wybranych wierszy."
 #. placeholder {0}: table.getFilteredRowModel().rows.length
 #: src/components/ui/data-table-pagination.tsx
 msgid "{0} row(s)"
-msgstr "{0} wiersz(y)"
+msgstr "Liczba wierszy: {0}"
 
 #. placeholder {0}: selectedIds.size
 #: src/components/network-monitors-table/monitor-dialog.tsx
@@ -988,7 +988,7 @@ msgstr "Wygasa po godzinie lub przy ponownym uruchomieniu huba."
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "Expires within <0>{value, plural, one {# day} other {# days}}</0>"
-msgstr "Wygasa w ciągu <0>{value, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}</0>"
+msgstr "Wygasa w ciągu <0>{value, plural, one {# dnia} few {# dni} many {# dni} other {# dnia}}</0>"
 
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Export"
@@ -1537,7 +1537,7 @@ msgstr "Przy każdym ponownym uruchomieniu systemy w bazie danych będą aktuali
 #. placeholder {0}: alert.value
 #: src/components/active-alerts.tsx
 msgid "One or more certificates expire within {0, plural, one {# day} other {# days}}"
-msgstr "Jeden lub więcej certyfikatów wygasa w ciągu {0, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}"
+msgstr "Co najmniej jeden certyfikat wygasa w ciągu {0, plural, one {# dnia} few {# dni} many {# dni} other {# dnia}}"
 
 #: src/lib/alerts.ts
 msgid "One or more containers are unhealthy"
@@ -2177,7 +2177,7 @@ msgstr "Cel"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "target[,protocol[,port[,interval[,server]]]]"
-msgstr ""
+msgstr "target[,protocol[,port[,interval[,server]]]]"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Tasks"
