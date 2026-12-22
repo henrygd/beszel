@@ -24,7 +24,6 @@ type AlertManager struct {
 	hub             hubLike
 	stopOnce        sync.Once
 	pendingAlerts   sync.Map
-	packageLocks    sync.Map
 	alertsCache     *AlertsCache
 	networkMonitors *networkMonitorCache
 }
@@ -88,7 +87,7 @@ type SystemAlertData struct {
 	triggered    bool
 	time         time.Time
 	count        uint8
-	min          uint16
+	min          uint8
 	mapSums      map[string]float32
 	descriptor   string // override descriptor in notification body (for temp sensor, disk partition, etc)
 }
@@ -125,18 +124,6 @@ func NewAlertManager(app hubLike) *AlertManager {
 // Bind events to the alerts collection lifecycle
 func (am *AlertManager) bindEvents() {
 	am.bindNetworkMonitorAlertEvents()
-	am.hub.OnRecordCreateRequest("alerts").BindFunc(func(e *core.RecordRequestEvent) error {
-		if err := validateAlertDuration(e.Record); err != nil {
-			return err
-		}
-		return e.Next()
-	})
-	am.hub.OnRecordUpdateRequest("alerts").BindFunc(func(e *core.RecordRequestEvent) error {
-		if err := validateAlertDuration(e.Record); err != nil {
-			return err
-		}
-		return e.Next()
-	})
 	am.hub.OnRecordAfterUpdateSuccess("alerts").BindFunc(updateHistoryOnAlertUpdate)
 	am.hub.OnRecordAfterDeleteSuccess("alerts").BindFunc(resolveHistoryOnAlertDelete)
 	am.hub.OnRecordAfterUpdateSuccess("smart_devices").BindFunc(am.handleSmartDeviceAlert)
@@ -159,23 +146,6 @@ func (am *AlertManager) bindEvents() {
 		}
 		return e.Next()
 	})
-}
-
-// maxAlertMinutes is the longest duration an alert can wait before triggering.
-// Package updates are often left pending for days, so they allow up to 30 days.
-func maxAlertMinutes(name string) int {
-	if name == packageUpdateAlertName {
-		return 43200
-	}
-	return 60
-}
-
-func validateAlertDuration(record *core.Record) error {
-	maxMin := maxAlertMinutes(record.GetString("name"))
-	if min := record.GetInt("min"); min < 0 || min > maxMin {
-		return fmt.Errorf("alert duration must be between 0 and %d minutes", maxMin)
-	}
-	return nil
 }
 
 // IsNotificationSilenced checks if a notification should be silenced based on configured quiet hours

@@ -14,6 +14,8 @@
 
 - Add alert for system reboots (#2029)
 
+- Add alert for pending package updates, for normal updates, security updates or both (#2698)
+
 - Show legends on all charts
 
 - Limit chart legends to 5 items on narrow charts (#3070)

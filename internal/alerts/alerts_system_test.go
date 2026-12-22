@@ -3,14 +3,12 @@
 package alerts_test
 
 import (
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-	"github.com/henrygd/beszel/internal/alerts"
 	"github.com/henrygd/beszel/internal/entities/system"
 	beszelTests "github.com/henrygd/beszel/internal/tests"
 	"github.com/stretchr/testify/assert"
@@ -22,7 +20,6 @@ type systemAlertValueSetter[T any] func(info *system.Info, stats *system.Stats, 
 type systemAlertTestFixture struct {
 	hub     *beszelTests.TestHub
 	alertID string
-	system  *core.Record
 	submit  func(*system.CombinedData) error
 }
 
@@ -69,7 +66,6 @@ func newSystemAlertTestFixture(t *testing.T, alertName string, min int, threshol
 	return &systemAlertTestFixture{
 		hub:     hub,
 		alertID: alertRecord.Id,
-		system:  systemRecord,
 		submit: func(data *system.CombinedData) error {
 			_, err := sysManagerSystem.CreateRecords(data)
 			return err
@@ -252,19 +248,19 @@ func TestSystemAlertsOneMin(t *testing.T) {
 	testOneMinuteSystemAlert(t, "Battery", 20, setBatteryAlertValue, [2]uint8{0, 1}, [2]uint8{21, 0})
 }
 
-func TestPackageUpdatesImmediateAlert(t *testing.T) {
+func TestPackageUpdatesAlert(t *testing.T) {
 	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 0, 0)
 	defer fixture.cleanup()
 
 	synctest.Test(t, func(t *testing.T) {
 		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
 		waitForSystemAlert(time.Second)
-		fixture.assertTriggered(t, true, "A zero-minute alert should trigger immediately")
-		assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "An email should be sent immediately")
+		fixture.assertTriggered(t, true, "Pending updates should trigger the alert")
+		assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "An email should be sent")
 
-		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
+		submitValue(fixture, t, []uint16{4}, setPackageUpdateAlertValue)
 		waitForSystemAlert(time.Second)
-		assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "Repeated observations should not notify again")
+		assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "Updates that stay pending should not notify again")
 
 		submitValue(fixture, t, []uint16{0}, setPackageUpdateAlertValue)
 		waitForSystemAlert(time.Second)
@@ -273,84 +269,60 @@ func TestPackageUpdatesImmediateAlert(t *testing.T) {
 	})
 }
 
-func TestPackageUpdatesDelayedAlert(t *testing.T) {
-	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 2, 0)
-	defer fixture.cleanup()
-
-	synctest.Test(t, func(t *testing.T) {
-		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
-		waitForSystemAlert(time.Minute + time.Second)
-		fixture.assertTriggered(t, false, "A delayed alert should not trigger before its duration")
-		assert.Zero(t, fixture.hub.TestMailer.TotalSend(), "No email should be sent before the duration")
-
-		waitForSystemAlert(time.Minute)
-		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
-		waitForSystemAlert(time.Second)
-		fixture.assertTriggered(t, true, "A delayed alert should trigger after its duration")
-		assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "An email should be sent after the duration")
-
-		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
-		waitForSystemAlert(time.Second)
-		assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "Repeated observations should not notify again")
-
-		submitValue(fixture, t, []uint16{0}, setPackageUpdateAlertValue)
-		waitForSystemAlert(time.Second)
-		fixture.assertTriggered(t, false, "The delayed alert should resolve")
-		assert.Equal(t, 2, fixture.hub.TestMailer.TotalSend(), "A recovery email should be sent")
-	})
+// The alert's value picks the update type: 0 all, 1 security, 2 non-security.
+func TestPackageUpdatesAlertModes(t *testing.T) {
+	tests := []struct {
+		name      string
+		mode      float64
+		counts    []uint16
+		triggered bool
+	}{
+		{"all with only security updates", 0, []uint16{2, 2}, true},
+		{"all without security count", 0, []uint16{5}, true},
+		{"security with security updates", 1, []uint16{5, 1}, true},
+		{"security without security updates", 1, []uint16{5, 0}, false},
+		{"normal with only security updates", 2, []uint16{2, 2}, false},
+		{"normal with other updates", 2, []uint16{5, 2}, true},
+		// apt counts phased updates separately; they aren't installable, so not counted
+		{"normal ignores phased count", 2, []uint16{1, 1, 4}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fixture := newSystemAlertTestFixture(t, "PackageUpdates", 0, tt.mode)
+			defer fixture.cleanup()
+			synctest.Test(t, func(t *testing.T) {
+				submitValue(fixture, t, tt.counts, setPackageUpdateAlertValue)
+				waitForSystemAlert(time.Second)
+				fixture.assertTriggered(t, tt.triggered, tt.name)
+			})
+		})
+	}
 }
 
-// Triggering must go through the record API so the alert history hooks run,
-// and must leave pending_since empty rather than storing a zero time string.
-func TestPackageUpdatesRecordsAlertHistory(t *testing.T) {
-	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 0, 0)
-	defer fixture.cleanup()
+// Security and non-security alerts need a security count, which only some
+// package managers report. Without one they must neither trigger nor resolve.
+func TestPackageUpdatesUnknownSecurityCount(t *testing.T) {
+	for _, mode := range []float64{1, 2} {
+		fixture := newSystemAlertTestFixture(t, "PackageUpdates", 0, mode)
+		synctest.Test(t, func(t *testing.T) {
+			submitValue(fixture, t, []uint16{5}, setPackageUpdateAlertValue)
+			waitForSystemAlert(time.Second)
+			fixture.assertTriggered(t, false, "An unknown security count should not trigger the alert")
 
-	synctest.Test(t, func(t *testing.T) {
-		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
-		waitForSystemAlert(time.Second)
-		fixture.assertTriggered(t, true, "The alert should trigger when updates are reported")
+			submitValue(fixture, t, []uint16{5, 1}, setPackageUpdateAlertValue)
+			waitForSystemAlert(time.Second)
+			if mode == 2 {
+				fixture.assertTriggered(t, true, "Non-security updates should trigger the alert")
+			} else {
+				fixture.assertTriggered(t, true, "Security updates should trigger the alert")
+			}
 
-		history, err := fixture.hub.FindAllRecords("alerts_history", dbx.HashExp{"alert_id": fixture.alertID})
-		require.NoError(t, err)
-		require.Len(t, history, 1, "Triggering should create an alert history record")
-		assert.True(t, history[0].GetDateTime("resolved").IsZero(), "The history record should be open")
-
-		var stored struct {
-			PendingSince string `db:"pending_since"`
-		}
-		require.NoError(t, fixture.hub.DB().NewQuery("SELECT pending_since FROM alerts WHERE id = {:id}").
-			Bind(dbx.Params{"id": fixture.alertID}).One(&stored))
-		assert.Empty(t, stored.PendingSince, "A claimed alert should clear pending_since")
-
-		submitValue(fixture, t, []uint16{0}, setPackageUpdateAlertValue)
-		waitForSystemAlert(time.Second)
-		history, err = fixture.hub.FindAllRecords("alerts_history", dbx.HashExp{"alert_id": fixture.alertID})
-		require.NoError(t, err)
-		require.Len(t, history, 1)
-		assert.False(t, history[0].GetDateTime("resolved").IsZero(), "Resolving should close the history record")
-	})
-}
-
-// Pending updates don't go away while the agent is unreachable, so a brief outage
-// must not restart a long alert duration.
-func TestPackageUpdatesSystemDownKeepsPending(t *testing.T) {
-	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 60, 0)
-	defer fixture.cleanup()
-
-	data := createCombinedData([]uint16{3}, setPackageUpdateAlertValue)
-	require.NoError(t, fixture.hub.GetAlertManager().HandlePackageUpdateAlerts(fixture.system, data))
-	pendingBefore, err := fixture.hub.FindRecordById("alerts", fixture.alertID)
-	require.NoError(t, err)
-	require.False(t, pendingBefore.GetDateTime("pending_since").IsZero(), "Updates should start the pending duration")
-
-	fixture.system.Set("status", "down")
-	require.NoError(t, fixture.hub.Save(fixture.system))
-
-	pendingAfter, err := fixture.hub.FindRecordById("alerts", fixture.alertID)
-	require.NoError(t, err)
-	assert.Equal(t, pendingBefore.GetDateTime("pending_since"), pendingAfter.GetDateTime("pending_since"),
-		"A system going down should keep the pending duration")
+			submitValue(fixture, t, []uint16{0}, setPackageUpdateAlertValue)
+			waitForSystemAlert(time.Second)
+			fixture.assertTriggered(t, true, "An unknown security count should not resolve the alert")
+		})
+		fixture.cleanup()
+	}
 }
 
 func TestPackageUpdatesMissingDataDoesNotResolveAlert(t *testing.T) {
@@ -369,48 +341,24 @@ func TestPackageUpdatesMissingDataDoesNotResolveAlert(t *testing.T) {
 	})
 }
 
-func TestPackageUpdatesConcurrentObservationsNotifyOnce(t *testing.T) {
+func TestPackageUpdatesRecordsAlertHistory(t *testing.T) {
 	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 0, 0)
 	defer fixture.cleanup()
 
-	data := createCombinedData([]uint16{3}, setPackageUpdateAlertValue)
-	var wg sync.WaitGroup
-	errs := make(chan error, 8)
-	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			errs <- fixture.hub.GetAlertManager().HandlePackageUpdateAlerts(fixture.system, data)
-		}()
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		require.NoError(t, err)
-	}
-
-	fixture.assertTriggered(t, true, "Concurrent observations should trigger the alert")
-	assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "Concurrent observations should send one email")
-}
-
-func TestPackageUpdatesPreservesPendingSinceAcrossManagerRestart(t *testing.T) {
-	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 2, 0)
-	defer fixture.cleanup()
-
 	synctest.Test(t, func(t *testing.T) {
-		data := createCombinedData([]uint16{3}, setPackageUpdateAlertValue)
-		require.NoError(t, fixture.hub.GetAlertManager().HandlePackageUpdateAlerts(fixture.system, data))
-		waitForSystemAlert(time.Minute + time.Second)
+		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
+		waitForSystemAlert(time.Second)
+		history, err := fixture.hub.FindAllRecords("alerts_history", dbx.HashExp{"alert_id": fixture.alertID})
+		require.NoError(t, err)
+		require.Len(t, history, 1, "Triggering should create an alert history record")
+		assert.True(t, history[0].GetDateTime("resolved").IsZero(), "The history record should be open")
 
-		restarted := alerts.NewTestAlertManagerWithoutWorker(fixture.hub)
-		defer restarted.Stop()
-		require.NoError(t, restarted.HandlePackageUpdateAlerts(fixture.system, data))
-		fixture.assertTriggered(t, false, "A restarted manager should preserve the pending delay")
-
-		waitForSystemAlert(time.Minute)
-		require.NoError(t, restarted.HandlePackageUpdateAlerts(fixture.system, data))
-		fixture.assertTriggered(t, true, "The original pending timestamp should be preserved")
-		assert.Equal(t, 1, fixture.hub.TestMailer.TotalSend(), "An email should be sent after the original duration")
+		submitValue(fixture, t, []uint16{0}, setPackageUpdateAlertValue)
+		waitForSystemAlert(time.Second)
+		history, err = fixture.hub.FindAllRecords("alerts_history", dbx.HashExp{"alert_id": fixture.alertID})
+		require.NoError(t, err)
+		require.Len(t, history, 1)
+		assert.False(t, history[0].GetDateTime("resolved").IsZero(), "Resolving should close the history record")
 	})
 }
 
@@ -423,14 +371,6 @@ func TestPackageUpdatesAlertSchema(t *testing.T) {
 	nameField, ok := collection.Fields.GetByName("name").(*core.SelectField)
 	require.True(t, ok)
 	assert.Contains(t, nameField.Values, "PackageUpdates")
-
-	minField, ok := collection.Fields.GetByName("min").(*core.NumberField)
-	require.True(t, ok)
-	require.NotNil(t, minField.Min)
-	require.NotNil(t, minField.Max)
-	assert.Equal(t, float64(0), *minField.Min)
-	assert.Equal(t, float64(43200), *minField.Max)
-
 }
 
 func TestSystemAlertsTwoMin(t *testing.T) {

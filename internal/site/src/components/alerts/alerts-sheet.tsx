@@ -38,24 +38,6 @@ const roundToStep = (val: number, step: number) => Number((Math.round(val / step
 /** Number input step and minimum for a unit, which may be finer than the slider */
 const getInputRange = ({ min, step, inputStep = step }: AlertUnit) => ({ step: inputStep, min: Math.min(min, inputStep) })
 
-/** Convert a base-unit value to a selectable unit, clamped to its input range */
-function convertToUnit(value: number, unit: AlertUnit) {
-	const inputRange = getInputRange(unit)
-	const converted = roundToStep(value / unit.factor, inputRange.step)
-	return Math.min(Math.max(converted, inputRange.min), unit.max)
-}
-
-function DurationUnitLabel({ unit, value }: { unit: string; value: number }) {
-	switch (unit) {
-		case "hours":
-			return <Plural value={value} one="hour" other="hours" />
-		case "days":
-			return <Plural value={value} one="day" other="days" />
-		default:
-			return <Plural value={value} one="minute" other="minutes" />
-	}
-}
-
 /** Index of the unit to display a stored value in: the largest unit whose input range and step fit it */
 function getUnitIndex(units: AlertUnit[], value: number) {
 	for (let i = units.length - 1; i > 0; i--) {
@@ -284,26 +266,12 @@ export function AlertContent({
 	const noDuration = alertData.noDuration === true
 	/** Binary alerts have no threshold to configure */
 	const noThreshold = !!singleDescription || alertData.noThreshold === true
+	const { valueOptions } = alertData
 	/** Whether enabling the alert reveals anything to configure */
-	const hasControls = !(noThreshold && noDuration)
+	const hasControls = !(noThreshold && noDuration) || !!valueOptions
 
 	const [checked, setChecked] = useState(global ? false : !!alert)
-	const { durationUnits } = alertData
-	const defaultDuration = durationUnits?.[0]
-		? durationUnits[0].min * durationUnits[0].factor
-		: noDuration
-			? 0
-			: 10
-	const storedDuration = alert?.min || defaultDuration
-	const [min, setMin] = useState(storedDuration)
-	const [durationUnitIndex, setDurationUnitIndex] = useState(() =>
-		durationUnits ? getUnitIndex(durationUnits, storedDuration) : 0
-	)
-	const durationUnit = durationUnits?.[durationUnitIndex]
-	const durationFactor = durationUnit?.factor ?? 1
-	const durationMin = durationUnit?.min ?? 1
-	const durationMax = durationUnit?.max ?? 60
-	const durationDisplayValue = durationUnit ? min / durationFactor : min
+	const [min, setMin] = useState(alert?.min || (noDuration ? 0 : 10))
 	const { units } = alertData
 	const storedValue = alert?.value ?? (noThreshold ? 0 : (alertData.start ?? 80))
 	const { unitTemp } = useStore($userSettings, { keys: ["unitTemp"] })
@@ -396,6 +364,32 @@ export function AlertContent({
 			{checked && hasControls && (
 				<div className="grid sm:grid-cols-2 mt-1.5 gap-5 px-4 pb-5 tabular-nums text-muted-foreground">
 					<Suspense fallback={<div className="h-10" />}>
+						{valueOptions && (
+							<div className="col-span-full">
+								<p id={`v${name}`} className="text-sm block h-6">
+									{valueOptions.label()}
+								</p>
+								<Select
+									value={String(value)}
+									onValueChange={(selected) => {
+										const next = Number(selected)
+										setValue(next)
+										sendUpsert(min, next)
+									}}
+								>
+									<SelectTrigger aria-labelledby={`v${name}`} className="h-8 w-full sm:w-64">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{valueOptions.options.map((option) => (
+											<SelectItem key={option.value} value={String(option.value)}>
+												{option.label()}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						)}
 						{!noThreshold && (
 							<div className={cn(noDuration && "col-span-full")}>
 								<p id={`v${name}`} className="text-sm block h-6">
@@ -460,8 +454,10 @@ export function AlertContent({
 											value={String(unitIndex)}
 											onValueChange={(index) => {
 												const next = units[Number(index)]
+												const nextInput = getInputRange(next)
 												// convert the current threshold to the new unit, clamped to its range
-												const clamped = convertToUnit(value * factor, next)
+												const val = roundToStep((value * factor) / next.factor, nextInput.step)
+												const clamped = Math.min(Math.max(val, nextInput.min), next.max)
 												setUnitIndex(Number(index))
 												setValue(clamped)
 												sendUpsert(min, clamped, next.factor)
@@ -491,74 +487,35 @@ export function AlertContent({
 											{` `}
 										</>
 									)}
-									{durationUnit ? (
-										<Trans>
-											For <strong className="text-foreground">{durationDisplayValue}</strong>{" "}
-											<DurationUnitLabel unit={durationUnit.unit} value={durationDisplayValue} />
-										</Trans>
-									) : (
-										<Trans>
-											For <strong className="text-foreground">{min}</strong>{" "}
-											<Plural value={min} one="minute" other="minutes" />
-										</Trans>
-									)}
+									<Trans>
+										For <strong className="text-foreground">{min}</strong>{" "}
+										<Plural value={min} one="minute" other="minutes" />
+									</Trans>
 								</p>
 								<div className="flex gap-3 items-center">
 									<Slider
 										aria-labelledby={`t${name}`}
-										value={[durationDisplayValue]}
-										onValueCommit={(val) => {
-											const nextMin = Math.round(val[0] * durationFactor)
-											setMin(nextMin)
-											sendUpsert(nextMin, value)
-										}}
-										onValueChange={(val) => setMin(Math.round(val[0] * durationFactor))}
-										min={durationMin}
-										max={durationMax}
-										step={durationUnit?.step ?? 1}
+										value={[min]}
+										onValueCommit={(val) => sendUpsert(val[0], value)}
+										onValueChange={(val) => setMin(val[0])}
+										min={1}
+										max={60}
 									/>
 									<Input
 										type="number"
-										value={durationDisplayValue}
+										value={min}
 										onChange={(e) => {
 											let val = parseInt(e.target.value, 10)
 											if (!Number.isNaN(val)) {
-												val = Math.max(durationMin, Math.min(val, durationMax))
-												const nextMin = Math.round(val * durationFactor)
-												setMin(nextMin)
-												sendUpsert(nextMin, value)
+												val = Math.max(1, Math.min(val, 60))
+												setMin(val)
+												sendUpsert(val, value)
 											}
 										}}
-										min={durationMin}
-										max={durationMax}
-										step={durationUnit?.step ?? 1}
+										min={1}
+										max={60}
 										className="w-16 h-8 text-center px-1"
 									/>
-									{durationUnits && (
-										<Select
-											value={String(durationUnitIndex)}
-											onValueChange={(index) => {
-												const nextIndex = Number(index)
-												const nextUnit = durationUnits[nextIndex]
-												const nextValue = convertToUnit(min, nextUnit)
-												const nextMin = Math.round(nextValue * nextUnit.factor)
-												setDurationUnitIndex(nextIndex)
-												setMin(nextMin)
-												sendUpsert(nextMin, value)
-											}}
-										>
-											<SelectTrigger className="w-auto shrink-0 h-8 gap-1.5 px-2.5">
-												<SelectValue />
-											</SelectTrigger>
-											<SelectContent>
-												{durationUnits.map(({ unit }, i) => (
-													<SelectItem key={unit} value={String(i)}>
-														<DurationUnitLabel unit={unit} value={2} />
-													</SelectItem>
-												))}
-											</SelectContent>
-										</Select>
-									)}
 								</div>
 							</div>
 						)}

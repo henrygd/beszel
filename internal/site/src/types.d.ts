@@ -575,12 +575,12 @@ export interface AlertInfo {
 	singleDesc?: () => string
 	/** Hides the duration slider for alerts that fire on first observation */
 	noDuration?: boolean
-	/** Selectable duration units. Values are stored in minutes. */
-	durationUnits?: AlertDurationUnit[]
 	/** Hides the threshold control for binary alerts */
 	noThreshold?: boolean
-	/** Description shown instead of numeric threshold and duration values */
-	triggeredDesc?: () => string
+	/** Description shown instead of numeric threshold and duration values. Receives the alert's value. */
+	triggeredDesc?: (value: number) => string
+	/** Choices stored in the alert's value, shown instead of a threshold */
+	valueOptions?: { label: () => string; options: { value: number; label: () => string }[] }
 	/** Additional information that remains visible while the alert is enabled */
 	note?: () => string
 	invert?: boolean
@@ -599,8 +599,6 @@ export interface AlertUnit {
 	/** Finer step for the number input, which also accepts values down to this step */
 	inputStep?: number
 }
-
-export type AlertDurationUnit = AlertUnit
 
 export type AlertMap = Record<string, Map<string, AlertRecord>>
 

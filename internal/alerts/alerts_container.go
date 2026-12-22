@@ -68,7 +68,7 @@ func (am *AlertManager) HandleContainerAlerts(systemRecord *core.Record, data *s
 		// toward the minimum unhealthy duration.
 		var result error
 		for _, alertData := range alerts {
-			if err := am.clearPendingAlert(alertData); err != nil {
+			if err := am.clearPendingContainerAlert(alertData); err != nil {
 				result = errors.Join(result, err)
 			}
 		}
@@ -92,7 +92,7 @@ func (am *AlertManager) HandleContainerAlerts(systemRecord *core.Record, data *s
 			}
 			min := max(1, int(alertData.Min))
 			if alertData.PendingSince.IsZero() {
-				pendingSince, err := am.setPendingAlert(alertData, now)
+				pendingSince, err := am.setPendingContainerAlert(alertData, now)
 				if err != nil {
 					result = errors.Join(result, err)
 					continue
@@ -115,7 +115,7 @@ func (am *AlertManager) HandleContainerAlerts(systemRecord *core.Record, data *s
 		}
 
 		// no unhealthy containers right now
-		if err := am.clearPendingAlert(alertData); err != nil {
+		if err := am.clearPendingContainerAlert(alertData); err != nil {
 			result = errors.Join(result, err)
 		}
 		if !alertData.Triggered {
@@ -136,9 +136,9 @@ func snapshotContainerAlertTargets(containers []*container.Stats) []containerAle
 	return targets
 }
 
-// setPendingAlert durably records the first unhealthy observation and
+// setPendingContainerAlert durably records the first unhealthy observation and
 // returns the persisted generation used to claim delivery.
-func (am *AlertManager) setPendingAlert(alertData CachedAlertData, since time.Time) (time.Time, error) {
+func (am *AlertManager) setPendingContainerAlert(alertData CachedAlertData, since time.Time) (time.Time, error) {
 	record, err := am.hub.FindRecordById("alerts", alertData.Id)
 	if err != nil {
 		return time.Time{}, err
@@ -156,7 +156,7 @@ func (am *AlertManager) setPendingAlert(alertData CachedAlertData, since time.Ti
 	return since, am.hub.Save(record)
 }
 
-func (am *AlertManager) clearPendingAlert(alertData CachedAlertData) error {
+func (am *AlertManager) clearPendingContainerAlert(alertData CachedAlertData) error {
 	if alertData.PendingSince.IsZero() {
 		return nil
 	}
@@ -171,11 +171,10 @@ func (am *AlertManager) clearPendingAlert(alertData CachedAlertData) error {
 	return am.hub.Save(record)
 }
 
-// claimPendingAlert marks an alert triggered only if the pending generation is
-// still current. A healthy/unknown update or a cancel can clear the timestamp
-// in the meantime, causing this claim to become a no-op. It saves through the
-// record API so the alert history hooks and realtime subscribers see the change.
-func (am *AlertManager) claimPendingAlert(alertData CachedAlertData) (bool, error) {
+// claimPendingContainerAlert marks an alert triggered only if the pending
+// generation is still current. A healthy/unknown update can clear the timestamp
+// while logs are being fetched, causing this claim to become a no-op.
+func (am *AlertManager) claimPendingContainerAlert(alertData CachedAlertData) (bool, error) {
 	record, err := am.hub.FindRecordById("alerts", alertData.Id)
 	if err != nil {
 		return false, err
@@ -193,7 +192,7 @@ func (am *AlertManager) claimPendingAlert(alertData CachedAlertData) (bool, erro
 // system. Called when monitoring pauses or the system goes down.
 func (am *AlertManager) CancelPendingContainerAlerts(systemID string) {
 	for _, alertData := range am.alertsCache.GetAlertsByName(systemID, containerAlertName) {
-		if err := am.clearPendingAlert(alertData); err != nil {
+		if err := am.clearPendingContainerAlert(alertData); err != nil {
 			am.hub.Logger().Error("Failed to clear pending container alert", "err", err)
 		}
 	}
@@ -247,7 +246,7 @@ func (am *AlertManager) sendContainerHealthAlert(unhealthy bool, systemName stri
 		message = message[:cut] + "\n…(truncated)"
 	}
 
-	claimed, err := am.claimPendingAlert(alertData)
+	claimed, err := am.claimPendingContainerAlert(alertData)
 	if err != nil || !claimed {
 		return err
 	}
