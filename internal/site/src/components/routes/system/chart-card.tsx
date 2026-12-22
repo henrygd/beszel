@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro"
 import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
-import { BoxesIcon, XIcon } from "lucide-react"
+import { ListFilterIcon, XIcon } from "lucide-react"
 import React, { type JSX, memo, useCallback, useEffect, useMemo, useState } from "react"
 import { $containerFilter, $containerStackFilter, $containerStacks, $maxValues } from "@/lib/stores"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
@@ -107,11 +107,11 @@ export function ContainerFilterBar({
 		<div className="flex flex-col sm:flex-row gap-2">
 			<MultiSelect
 				id="container-chart-stacks"
-				className="sm:w-44"
+				className="sm:w-40"
 				options={options}
 				selectedIds={stackFilter}
 				onChange={(ids) => $containerStackFilter.set(ids)}
-				icon={BoxesIcon}
+				icon={ListFilterIcon}
 				placeholder={t({ message: "All stacks", context: "Docker stack" })}
 				searchPlaceholder={t({ message: "Search stacks", context: "Docker stack" })}
 				emptyText={<Trans context="Docker stack">No stacks found.</Trans>}
@@ -150,7 +150,6 @@ export function ChartCard({
 	grid,
 	empty,
 	cornerEl,
-	legend,
 	className,
 }: {
 	title: string
@@ -159,7 +158,6 @@ export function ChartCard({
 	grid?: boolean
 	empty?: boolean
 	cornerEl?: JSX.Element | null
-	legend?: boolean
 	className?: string
 }) {
 	const { isIntersecting, ref } = useIntersectionObserver()
@@ -167,7 +165,7 @@ export function ChartCard({
 	return (
 		<Card
 			className={cn(
-				"px-3 py-5 sm:py-6 sm:px-6 odd:last-of-type:col-span-full min-h-full",
+				"px-3 pt-5 pb-4 sm:pt-6 sm:pb-5 sm:px-6 odd:last-of-type:col-span-full min-h-full",
 				{ "col-span-full": !grid },
 				className
 			)}
@@ -178,7 +176,7 @@ export function ChartCard({
 				<CardDescription>{description}</CardDescription>
 				{cornerEl && <div className="grid sm:justify-end sm:absolute sm:top-0 sm:end-0 my-1 sm:my-0">{cornerEl}</div>}
 			</CardHeader>
-			<div className={cn("ps-0 -me-1 -ms-3.5 relative group", legend ? "h-54 md:h-56" : "h-48 md:h-52")}>
+			<div className="ps-0 -me-1 -ms-3.5 relative group h-54 md:h-56">
 				{
 					<Spinner
 						msg={empty ? t`Waiting for enough records to display` : undefined}

@@ -16,8 +16,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/use-toast"
 import { alertInfo } from "@/lib/alerts"
 import { pb } from "@/lib/api"
-import { $alerts, $systems } from "@/lib/stores"
-import { cn, debounceByKey } from "@/lib/utils"
+import { Unit } from "@/lib/enums"
+import { $alerts, $systems, $userSettings } from "@/lib/stores"
+import { cn, debounceByKey, toFixedFloat } from "@/lib/utils"
 import type { AlertInfo, AlertRecord, AlertUnit, SystemRecord } from "@/types"
 
 const Slider = lazy(() => import("@/components/ui/slider"))
@@ -265,22 +266,32 @@ export function AlertContent({
 	const noDuration = alertData.noDuration === true
 	/** Binary alerts have no threshold to configure */
 	const noThreshold = !!singleDescription || alertData.noThreshold === true
+	const { valueOptions } = alertData
 	/** Whether enabling the alert reveals anything to configure */
-	const hasControls = !(noThreshold && noDuration)
+	const hasControls = !(noThreshold && noDuration) || !!valueOptions
 
 	const [checked, setChecked] = useState(global ? false : !!alert)
 	const [min, setMin] = useState(alert?.min || (noDuration ? 0 : 10))
 	const { units } = alertData
 	const storedValue = alert?.value ?? (noThreshold ? 0 : (alertData.start ?? 80))
+	const { unitTemp } = useStore($userSettings, { keys: ["unitTemp"] })
+	/** Temperature thresholds are stored in Celsius but shown in the user's temperature unit */
+	// biome-ignore lint/suspicious/noDoubleEquals: settings form stores the unit as a string
+	const fahrenheit = alertKey === "Temperature" && unitTemp == Unit.Fahrenheit
 	const [unitIndex, setUnitIndex] = useState(() => (units ? getUnitIndex(units, storedValue) : 0))
 	/** Selected threshold unit, if the alert has selectable units */
 	const unit = units?.[unitIndex]
 	const factor = unit?.factor ?? 1
-	const unitLabel = unit?.unit ?? alertData.unit
+	const unitLabel = fahrenheit ? "°F" : (unit?.unit ?? alertData.unit)
 	const { min: valueMin, max: valueMax, step = 1 } = unit ?? alertData
 	const { min: inputMin, step: inputStep } = unit ? getInputRange(unit) : { min: valueMin, step }
+	// 34 to 210 is the default 1 to 99 °C range in whole degrees Fahrenheit. Typed values aren't
+	// clamped to it, because clamping on each keystroke would turn the "1" of "160" into 34.
+	const [rangeMin, rangeMax] = fahrenheit ? [34, 210] : [valueMin ?? 1, valueMax ?? 99]
 	/** Threshold value in the selected unit */
-	const [value, setValue] = useState(() => Number((storedValue / factor).toFixed(6)))
+	const [value, setValue] = useState(() =>
+		fahrenheit ? toFixedFloat(storedValue * 1.8 + 32, 2) : Number((storedValue / factor).toFixed(6))
+	)
 
 	const Icon = alertData.icon
 
@@ -307,7 +318,7 @@ export function AlertContent({
 		systems.length &&
 			upsertAlerts(alertKey, {
 				name: alertKey,
-				value: Number((value * valueFactor).toFixed(6)),
+				value: Number((fahrenheit ? (value - 32) / 1.8 : value * valueFactor).toFixed(6)),
 				min,
 				systems,
 			})
@@ -353,6 +364,32 @@ export function AlertContent({
 			{checked && hasControls && (
 				<div className="grid sm:grid-cols-2 mt-1.5 gap-5 px-4 pb-5 tabular-nums text-muted-foreground">
 					<Suspense fallback={<div className="h-10" />}>
+						{valueOptions && (
+							<div className="col-span-full">
+								<p id={`v${name}`} className="text-sm block h-6">
+									{valueOptions.label()}
+								</p>
+								<Select
+									value={String(value)}
+									onValueChange={(selected) => {
+										const next = Number(selected)
+										setValue(next)
+										sendUpsert(min, next)
+									}}
+								>
+									<SelectTrigger aria-labelledby={`v${name}`} className="h-8 w-full sm:w-64">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{valueOptions.options.map((option) => (
+											<SelectItem key={option.value} value={String(option.value)}>
+												{option.label()}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						)}
 						{!noThreshold && (
 							<div className={cn(noDuration && "col-span-full")}>
 								<p id={`v${name}`} className="text-sm block h-6">
@@ -388,8 +425,8 @@ export function AlertContent({
 										onValueCommit={(val) => sendUpsert(min, val[0])}
 										onValueChange={(val) => setValue(val[0])}
 										step={step}
-										min={valueMin ?? 1}
-										max={valueMax ?? 99}
+										min={rangeMin}
+										max={rangeMax}
 									/>
 									<Input
 										type="number"
@@ -408,8 +445,8 @@ export function AlertContent({
 											}
 										}}
 										step={inputStep}
-										min={inputMin ?? 1}
-										max={valueMax ?? 99}
+										min={inputMin ?? rangeMin}
+										max={rangeMax}
 										className="w-16 h-8 text-center px-1"
 									/>
 									{units && (

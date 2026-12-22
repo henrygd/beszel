@@ -1,10 +1,48 @@
 ## Unreleased
 
-- Add a TCP connections chart (established, time wait, total) on Linux (#2796)
+- Add a Swap usage column to the systems overview (#2140)
+
+- Add tags for systems (#87)
+
+- Keep the connection, pause state and active alerts when editing a system without changing its host or port
+
+- Fix 1 minute charts freezing for everyone when one realtime client stops reading (#3028)
+
+- Fix missing realtime updates for systems changed through the API right after a hub restart
+
+- Save theme preference to user settings so it persists across browsers (#2167)
+
+- Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
+
+- Add alert for system reboots (#2029)
+
+- Add alert for pending package updates, for normal updates, security updates or both (#2698)
+
+- Show legends on all charts
+
+- Limit chart legends to 5 items on narrow charts (#3070)
+
+- List containers with the most usage first in container chart legends
+
+- Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
+
+- Add inode usage charts and alerts (#2610)
+
+- Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
+
+- Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
+
+- Add a network errors and discards chart, with a breakdown per interface (#2436)
+
+- Add a TCP connections chart (established, time wait) on Linux (#2796)
+
+- Add a swap I/O chart on Linux, show the swap chart if swap was used at any point in the chart range, and add a view option to always show it (#2015)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
 - Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
+
+- Fix fan speeds above 65,535 RPM wrapping around to a wrong value on Linux (#3068)
 
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
@@ -52,6 +90,8 @@
 
 - Add Wi-Fi collection for OpenWrt access point interfaces (#2507)
 
+- Add agent installation and updates on Keenetic routers running Entware (#2413)
+
 - Show the number of active alerts on the favicon (#2779)
 
 - Show chart legends without hovering (#2424)
@@ -92,7 +132,7 @@
 
 - Fix the container image update indicator being hidden for long container names (#2895)
 
-- Fix containers using different colors across Docker charts (#2423)
+- Add option to use the same color for each container across charts (#2423)
 
 - Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
 
@@ -143,6 +183,8 @@
 - Fix the CPU cores chart missing its y axis and stacking cores (#2511)
 
 - Fix realtime subscriptions continuing after leaving a page (#3037, #2917)
+
+- Fix temperature alerts ignoring the temperature unit setting in the alert sheet, alert history and notifications (#2962)
 
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 

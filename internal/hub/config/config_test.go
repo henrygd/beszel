@@ -5,6 +5,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/henrygd/beszel/internal/tests"
@@ -243,4 +244,79 @@ func TestConfigMigrationScenario(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "migrated-server", updatedSystem.GetString("name"))
 	assert.Equal(t, "migrated.example.com", updatedSystem.GetString("host"))
+}
+
+// TestConfigSyncTags tests that config.yml sets tags only when it lists them
+func TestConfigSyncTags(t *testing.T) {
+	testHub, err := tests.NewTestHub(t.TempDir())
+	require.NoError(t, err)
+	defer testHub.Cleanup()
+
+	user, err := tests.CreateUser(testHub.App, "admin@example.com", "testtesttest")
+	require.NoError(t, err)
+	existing, err := tests.CreateRecord(testHub.App, "systems", map[string]any{
+		"name":  "tagged-server",
+		"host":  "tagged.example.com",
+		"port":  45876,
+		"users": []string{user.Id},
+		"tags":  []string{"web"},
+	})
+	require.NoError(t, err)
+
+	sync := func(yamlSystems string) {
+		t.Helper()
+		configPath := filepath.Join(testHub.DataDir(), "config.yml")
+		require.NoError(t, os.WriteFile(configPath, []byte("systems:\n"+yamlSystems), 0644))
+		require.NoError(t, config.SyncSystems(&core.ServeEvent{App: testHub.App}))
+	}
+	tagsOf := func(name string) []string {
+		t.Helper()
+		record, err := testHub.FindFirstRecordByData("systems", "name", name)
+		require.NoError(t, err)
+		return record.GetStringSlice("tags")
+	}
+
+	// left out: tags set in the web UI are kept
+	sync(`  - name: "tagged-server"
+    host: "tagged.example.com"`)
+	assert.Equal(t, []string{"web"}, tagsOf(existing.GetString("name")))
+
+	// listed: tags are replaced, and new systems get them
+	sync(`  - name: "tagged-server"
+    host: "tagged.example.com"
+    tags: ["db", "prod"]
+  - name: "new-server"
+    host: "new.example.com"
+    tags: ["prod"]`)
+	assert.Equal(t, []string{"db", "prod"}, tagsOf("tagged-server"))
+	assert.Equal(t, []string{"prod"}, tagsOf("new-server"))
+
+	// empty list: tags are cleared
+	sync(`  - name: "tagged-server"
+    host: "tagged.example.com"
+    tags: []`)
+	assert.Empty(t, tagsOf("tagged-server"))
+}
+
+// TestConfigSyncNormalizesTags tests that tags are normalized and invalid ones skipped
+// when config.yml is synced before the system manager binds its hooks, as on hub startup
+func TestConfigSyncNormalizesTags(t *testing.T) {
+	testHub, err := tests.NewTestHub(t.TempDir())
+	require.NoError(t, err)
+	defer testHub.Cleanup()
+	_, err = tests.CreateUser(testHub.App, "admin@example.com", "testtesttest")
+	require.NoError(t, err)
+
+	// sync twice, to cover both new and existing systems
+	configPath := filepath.Join(testHub.DataDir(), "config.yml")
+	require.NoError(t, os.WriteFile(configPath, []byte(`systems:
+  - name: "server"
+    host: "server.example.com"
+    tags: [" eu  west ", "Prod", "prod", "a,b", "`+strings.Repeat("x", 60)+`", "db"]`), 0644))
+	for range 2 {
+		require.NoError(t, config.SyncSystems(&core.ServeEvent{App: testHub.App}))
+		record, err := testHub.FindFirstRecordByData("systems", "name", "server")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"eu west", "Prod", "db"}, record.GetStringSlice("tags"))
+	}
 }

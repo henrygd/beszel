@@ -149,13 +149,11 @@ export default memo(function CpuCoresSheet({
 							grid={grid}
 							title={t`CPU Time Breakdown`}
 							description={t`Percentage of time spent in each state`}
-							legend={true}
 							className="min-h-auto"
 						>
 							<AreaChartDefault
 								chartData={chartData}
 								maxToggled={maxValues}
-								legend={true}
 								dataPoints={breakdownDataPoints}
 								tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 								contentFormatter={({ value }) => `${decimalString(value)}%`}
@@ -172,14 +170,12 @@ export default memo(function CpuCoresSheet({
 							empty={dataEmpty}
 							grid={grid}
 							title={t`CPU Cores`}
-							legend={true}
 							description={t`Per-core average utilization`}
 							className="min-h-auto"
 						>
 							<AreaChartDefault
 								chartData={chartData}
 								maxToggled={maxValues}
-								legend={true}
 								dataPoints={Array.from({ length: numCores }).map((_, i) => ({
 									label: `CPU ${i}`,
 									dataKey: ({ stats }: SystemStatsRecord) => stats?.cpus?.[i],
@@ -201,7 +197,6 @@ export default memo(function CpuCoresSheet({
 							grid={grid}
 							title={`CPU ${i}`}
 							description={t`Per-core average utilization`}
-							legend={false}
 							className="min-h-auto"
 						>
 							<AreaChartDefault

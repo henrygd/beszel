@@ -214,6 +214,26 @@ export function formatNumber(num: number) {
 	return num.toLocaleString(numberLocale(), { numberingSystem: "latn" })
 }
 
+const compactFormatters = new Map<string, Intl.NumberFormat>()
+
+/** Format a large count compactly in the app's selected language (e.g. 1.2M, 850K) */
+export function formatCompactCount(num: number) {
+	if (!Number.isFinite(num)) {
+		return "-"
+	}
+	const locale = numberLocale()
+	let formatter = compactFormatters.get(locale ?? "")
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			notation: "compact",
+			maximumFractionDigits: 1,
+			numberingSystem: "latn",
+		})
+		compactFormatters.set(locale ?? "", formatter)
+	}
+	return formatter.format(num)
+}
+
 /** Format an amount of a time unit in the app's selected language (e.g. "7 days", "7 Tage") */
 export function formatTimeUnit(num: number, unit: "minute" | "hour" | "day" | "week" | "month" | "year") {
 	return new Intl.NumberFormat(numberLocale(), {

@@ -23,15 +23,13 @@ export function TcpConnectionsChart({
 			empty={dataEmpty}
 			grid={grid}
 			title={t`TCP Connections`}
-			description={t`Established includes close wait. Total includes listening and time wait sockets.`}
-			legend={true}
+			description={t`TCP sockets by state. Established includes close wait.`}
 		>
 			<LineChartDefault
 				chartData={chartData}
 				contentFormatter={(item) => formatCount(item.value)}
 				tickFormatter={formatCount}
-				legend={true}
-				// [established, time_wait, total]
+				// the total at index 2 isn't charted, as it mostly repeats these plus listening sockets
 				dataPoints={[
 					{
 						label: t({ message: `Established`, comment: "TCP connection state" }),
@@ -42,11 +40,6 @@ export function TcpConnectionsChart({
 						label: t({ message: `Time wait`, comment: "TCP connection state" }),
 						color: "hsl(25, 95%, 53%)", // Orange
 						dataKey: ({ stats }) => stats?.tcp?.[1],
-					},
-					{
-						label: t`Total`,
-						color: "hsl(173, 80%, 40%)", // Teal
-						dataKey: ({ stats }) => stats?.tcp?.[2],
 					},
 				]}
 			/>
