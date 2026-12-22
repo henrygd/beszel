@@ -1028,6 +1028,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 		"g":    map[string]any{"nvidia0": map[string]any{"n": "RTX", "u": 30, "mu": 1024, "mt": 8192}},
 		"swap": [2]uint64{1073741824, 536870912},
 		"tcp":  [3]uint32{120, 35, 190},
+		"swio": [2]uint64{4096, 0},
 		"f":    map[string]uint16{"fan1": 1200},
 		"efs":  map[string]any{"mnt/data": map[string]any{"d": 100, "du": 20, "rb": 4096, "wb": 2048}},
 		"bat":  [2]uint8{80, 1},
@@ -1041,6 +1042,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	gpus := current["gpus"].(map[string]any)["nvidia0"].(map[string]any)
 	require.Equal(t, float64(30), gpus["u"])
 	require.Equal(t, []any{float64(1073741824), float64(536870912)}, current["swap_bytes"])
+	require.Equal(t, []any{float64(4096), float64(0)}, current["swap_io_bps"])
 	require.Equal(t, map[string]any{"fan1": float64(1200)}, current["fans"])
 	require.Equal(t, map[string]any{"established": float64(120), "time_wait": float64(35), "total": float64(190)}, current["tcp_connections"])
 	filesystems := current["filesystems"].(map[string]any)["mnt/data"].(map[string]any)

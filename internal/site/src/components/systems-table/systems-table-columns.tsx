@@ -299,22 +299,38 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 		{
 			accessorFn: ({ info, status }) => (status !== SystemStatus.Up ? undefined : info.bb),
 			id: "net",
-			meta: { label: () => t`Net`, Icon: EthernetIcon },
+			meta: { label: () => t`Network`, Icon: EthernetIcon },
 			size: 0,
 			header: sortableHeader,
 			sortUndefined: "last",
 			cell(info) {
-				const val = info.getValue() as number | undefined
-				if (val === undefined) {
+				const userSettings = useStore($userSettings, { keys: ["unitNet"] })
+				const row = info.row.original
+				if (row.status !== SystemStatus.Up) {
 					return null
 				}
-				const userSettings = useStore($userSettings, { keys: ["unitNet"] })
-				const { value, unit } = formatBytes(val, true, userSettings.unitNet, false)
-				return (
-					<span className="tabular-nums whitespace-nowrap">
-						{decimalString(value, value >= 100 ? 1 : 2)} {unit}
-					</span>
-				)
+				const { bs, br, bb } = row.info
+				const format = (bytes: number) => {
+					const { value, unit } = formatBytes(bytes, true, userSettings.unitNet, false)
+					return `${decimalString(value, value >= 100 ? 1 : 2)} ${unit}`
+				}
+				// the hub always sets both (zero included), so they are only missing on records saved by older hubs
+				if (bs !== undefined && br !== undefined) {
+					return (
+						<div className="flex flex-col gap-0.5 tabular-nums whitespace-nowrap">
+							<span>
+								<span className="text-chart-5">↑</span> {format(bs)}
+							</span>
+							<span>
+								<span className="text-chart-2">↓</span> {format(br)}
+							</span>
+						</div>
+					)
+				}
+				if (bb === undefined) {
+					return null
+				}
+				return <span className="tabular-nums whitespace-nowrap">{format(bb)}</span>
 			},
 		},
 		{

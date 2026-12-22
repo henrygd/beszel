@@ -56,6 +56,11 @@ function setCpuFixed(cpuFixed: boolean) {
 	queueUserSettings({ cpuFixed })
 }
 
+function setSwapChart(swapChart: UserSettings["swapChart"]) {
+	$userSettings.setKey("swapChart", swapChart)
+	queueUserSettings({ swapChart })
+}
+
 function setContainerColors(containerColors: UserSettings["containerColors"]) {
 	$userSettings.setKey("containerColors", containerColors)
 	queueUserSettings({ containerColors })
@@ -77,7 +82,9 @@ export function ViewMenu({
 	setChartSync: (mode: ChartSync) => void
 }) {
 	const { t } = useLingui()
-	const { cpuFixed, containerColors } = useStore($userSettings, { keys: ["cpuFixed", "containerColors"] })
+	const { cpuFixed, containerColors, swapChart } = useStore($userSettings, {
+		keys: ["cpuFixed", "containerColors", "swapChart"],
+	})
 
 	return (
 		<DropdownMenu>
@@ -126,6 +133,15 @@ export function ViewMenu({
 							value: "consistent",
 							label: <Trans context="Container colors option: same color in every chart">Consistent</Trans>,
 						},
+					]}
+				/>
+				<ViewOption
+					label={<Trans>Swap chart</Trans>}
+					value={swapChart ?? "used"}
+					onChange={setSwapChart}
+					options={[
+						{ value: "used", label: <Trans context="Swap chart option: only when swap was used">When used</Trans> },
+						{ value: "always", label: <Trans context="Swap chart option: whenever swap is configured">Always</Trans> },
 					]}
 				/>
 				<ViewOption

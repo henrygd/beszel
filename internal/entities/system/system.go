@@ -73,7 +73,9 @@ type Stats struct {
 	NetworkInterfaceErrors map[string][4]uint64 `json:"nie,omitempty" cbor:"44,keyasint,omitempty"`
 	InodesTotal            float64              `json:"it,omitzero" cbor:"45,keyasint,omitzero"` // root filesystem inode total
 	InodesUsed             float64              `json:"iu,omitzero" cbor:"46,keyasint,omitzero"` // root filesystem inode used
-	SwapPct                *float64             `json:"sp,omitempty" cbor:"47,keyasint,omitempty"`
+	// [swap in, swap out] bytes/sec. nil when the agent doesn't report it (older agent, other OS, missing kernel support); zero is a real reading.
+	SwapIO  *[2]uint64 `json:"swio,omitempty" cbor:"47,keyasint,omitempty"`
+	SwapPct *float64   `json:"sp,omitempty" cbor:"48,keyasint,omitempty"`
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
@@ -233,8 +235,14 @@ type Info struct {
 	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
 	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
 
-	InodesPct float64  `json:"ip,omitzero" cbor:"31,keyasint,omitzero"` // root filesystem inode used percent
-	SwapPct   *float64 `json:"sp,omitempty" cbor:"32,keyasint,omitempty"`
+	InodesPct float64 `json:"ip,omitzero" cbor:"31,keyasint,omitzero"` // root filesystem inode used percent
+
+	// BandwidthBytesSent and BandwidthBytesRecv are copied from Stats.Bandwidth by the hub, never sent by the agent.
+	// Zero values are kept so the UI can tell an idle system from a hub that does not provide them.
+	BandwidthBytesSent uint64 `json:"bs" cbor:"-"`
+	BandwidthBytesRecv uint64 `json:"br" cbor:"-"`
+
+	SwapPct *float64 `json:"sp,omitempty" cbor:"32,keyasint,omitempty"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

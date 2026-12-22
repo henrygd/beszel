@@ -92,7 +92,7 @@ func TestSwapTransport(t *testing.T) {
 			for _, field := range []struct {
 				value any
 				key   uint64
-			}{{info, 32}, {stats, 47}} {
+			}{{info, 32}, {stats, 48}} {
 				data, err := cbor.Marshal(field.value)
 				require.NoError(t, err)
 				var payload map[uint64]cbor.RawMessage

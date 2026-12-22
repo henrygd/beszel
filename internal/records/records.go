@@ -303,6 +303,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	fsInodeCounts := make(map[string]float64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
+	// swap I/O is averaged over the records that have it, and stays nil if none do
+	var swapIOSum [2]uint64
+	swapIOCount := uint64(0)
 	// uint32 could overflow when summing many records
 	var tcpSums [3]uint64
 	tcpCount := uint64(0)
@@ -335,6 +338,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		if stats.SwapPct != nil {
 			swapSum += *stats.SwapPct
 			swapCount++
+		}
+		if v := stats.SwapIO; v != nil {
+			swapIOSum[0] += v[0]
+			swapIOSum[1] += v[1]
+			swapIOCount++
 		}
 		sum.DiskTotal += stats.DiskTotal
 		sum.DiskUsed += stats.DiskUsed
@@ -563,6 +571,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.SwapUsed = bytesToGigabytes(sum.SwapBytes[1])
 	if swapCount > 0 {
 		sum.SwapPct = new(twoDecimals(swapSum / swapCount))
+	}
+	if swapIOCount > 0 {
+		sum.SwapIO = &[2]uint64{swapIOSum[0] / swapIOCount, swapIOSum[1] / swapIOCount}
 	}
 	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
 	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)

@@ -205,6 +205,9 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	// memory
 	a.updateMemoryStats(&systemStats)
 
+	// swap I/O (Linux only)
+	a.swapTracker.update(cacheTimeMs, a.forceUseCgroup, &systemStats)
+
 	// disk usage
 	a.updateDiskUsage(&systemStats)
 

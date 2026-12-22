@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro"
-import { ContainerIcon, CpuIcon, FilesIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, RotateCcwIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
+import { ContainerIcon, CpuIcon, FilesIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, PackageOpenIcon, RotateCcwIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
 import { computed } from "nanostores"
 import type { RecordSubscription } from "pocketbase"
 import { EthernetIcon, GpuIcon } from "@/components/ui/icons"
@@ -158,6 +158,31 @@ export const alertInfo: Record<string, AlertInfo> = {
     triggeredDesc: () => t`One or more containers are unhealthy`,
     singleDesc: () => `${t`Container`} ${t`Unhealthy`}`,
 
+  },
+  PackageUpdates: {
+    name: () => t`Package Updates`,
+    unit: "",
+    icon: PackageOpenIcon,
+    desc: () => t`Triggers when package updates are available`,
+    // value: 0 normal and security, 1 security only, 2 normal only
+    triggeredDesc: (value) =>
+      value === 1
+        ? t`Security updates are available`
+        : value === 2
+          ? t`Normal updates are available`
+          : t`Package updates are available`,
+    /** Fires when the agent reports updates - it only checks for them periodically */
+    noDuration: true,
+    noThreshold: true,
+    valueOptions: {
+      label: () => t`Update type`,
+      options: [
+        { value: 0, label: () => t`Normal and security` },
+        { value: 1, label: () => t`Security only` },
+        { value: 2, label: () => t`Normal only` },
+      ],
+    },
+    note: () => t`Only apt, dnf and zypper report security updates`,
   },
   SystemdFailed: {
     name: () => t`Failed Services`,

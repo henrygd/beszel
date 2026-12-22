@@ -16,6 +16,8 @@
 
 - Add alert for system reboots (#2029)
 
+- Add alert for pending package updates, for normal updates, security updates or both (#2698)
+
 - Show legends on all charts
 
 - Limit chart legends to 5 items on narrow charts (#3070)
@@ -33,6 +35,8 @@
 - Add a network errors and discards chart, with a breakdown per interface (#2436)
 
 - Add a TCP connections chart (established, time wait) on Linux (#2796)
+
+- Add a swap I/O chart on Linux, show the swap chart if swap was used at any point in the chart range, and add a view option to always show it (#2015)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 

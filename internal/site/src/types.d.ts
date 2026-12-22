@@ -82,6 +82,10 @@ export interface SystemInfo {
 	b: number
 	/** bandwidth bytes */
 	bb?: number
+	/** bandwidth bytes sent */
+	bs?: number
+	/** bandwidth bytes received */
+	br?: number
 	/** agent version */
 	v: string
 	/** agent can read the system journal */
@@ -149,6 +153,8 @@ export interface SystemStats {
 	su?: number
 	/** swap percent */
 	sp?: number
+	/** swap I/O [in, out] (bytes/sec), missing if the agent doesn't report it */
+	swio?: [number, number]
 	/** disk size (gb) */
 	d: number
 	/** disk used (gb) */
@@ -494,6 +500,8 @@ export interface UserSettings {
 	cpuFixed?: boolean
 	/** container chart colors: by usage in each chart (default), or the same color in every chart */
 	containerColors?: "usage" | "consistent"
+	/** swap chart: shown when swap was used in the chart range (default), or whenever swap is configured */
+	swapChart?: "used" | "always"
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
@@ -573,8 +581,10 @@ export interface AlertInfo {
 	noDuration?: boolean
 	/** Hides the threshold control for binary alerts */
 	noThreshold?: boolean
-	/** Description shown instead of numeric threshold and duration values */
-	triggeredDesc?: () => string
+	/** Description shown instead of numeric threshold and duration values. Receives the alert's value. */
+	triggeredDesc?: (value: number) => string
+	/** Choices stored in the alert's value, shown instead of a threshold */
+	valueOptions?: { label: () => string; options: { value: number; label: () => string }[] }
 	/** Additional information that remains visible while the alert is enabled */
 	note?: () => string
 	invert?: boolean
