@@ -171,10 +171,11 @@ func (am *AlertManager) clearPendingAlert(alertData CachedAlertData) error {
 	return am.hub.Save(record)
 }
 
-// claimPendingContainerAlert marks an alert triggered only if the pending
-// generation is still current. A healthy/unknown update can clear the timestamp
-// while logs are being fetched, causing this claim to become a no-op.
-func (am *AlertManager) claimPendingContainerAlert(alertData CachedAlertData) (bool, error) {
+// claimPendingAlert marks an alert triggered only if the pending generation is
+// still current. A healthy/unknown update or a cancel can clear the timestamp
+// in the meantime, causing this claim to become a no-op. It saves through the
+// record API so the alert history hooks and realtime subscribers see the change.
+func (am *AlertManager) claimPendingAlert(alertData CachedAlertData) (bool, error) {
 	record, err := am.hub.FindRecordById("alerts", alertData.Id)
 	if err != nil {
 		return false, err
@@ -246,7 +247,7 @@ func (am *AlertManager) sendContainerHealthAlert(unhealthy bool, systemName stri
 		message = message[:cut] + "\n…(truncated)"
 	}
 
-	claimed, err := am.claimPendingContainerAlert(alertData)
+	claimed, err := am.claimPendingAlert(alertData)
 	if err != nil || !claimed {
 		return err
 	}

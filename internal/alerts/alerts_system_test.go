@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/alerts"
 	"github.com/henrygd/beszel/internal/entities/system"
@@ -296,6 +297,38 @@ func TestPackageUpdatesDelayedAlert(t *testing.T) {
 		waitForSystemAlert(time.Second)
 		fixture.assertTriggered(t, false, "The delayed alert should resolve")
 		assert.Equal(t, 2, fixture.hub.TestMailer.TotalSend(), "A recovery email should be sent")
+	})
+}
+
+// Triggering must go through the record API so the alert history hooks run,
+// and must leave pending_since empty rather than storing a zero time string.
+func TestPackageUpdatesRecordsAlertHistory(t *testing.T) {
+	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 0, 0)
+	defer fixture.cleanup()
+
+	synctest.Test(t, func(t *testing.T) {
+		submitValue(fixture, t, []uint16{3}, setPackageUpdateAlertValue)
+		waitForSystemAlert(time.Second)
+		fixture.assertTriggered(t, true, "The alert should trigger when updates are reported")
+
+		history, err := fixture.hub.FindAllRecords("alerts_history", dbx.HashExp{"alert_id": fixture.alertID})
+		require.NoError(t, err)
+		require.Len(t, history, 1, "Triggering should create an alert history record")
+		assert.True(t, history[0].GetDateTime("resolved").IsZero(), "The history record should be open")
+
+		var stored struct {
+			PendingSince string `db:"pending_since"`
+		}
+		require.NoError(t, fixture.hub.DB().NewQuery("SELECT pending_since FROM alerts WHERE id = {:id}").
+			Bind(dbx.Params{"id": fixture.alertID}).One(&stored))
+		assert.Empty(t, stored.PendingSince, "A claimed alert should clear pending_since")
+
+		submitValue(fixture, t, []uint16{0}, setPackageUpdateAlertValue)
+		waitForSystemAlert(time.Second)
+		history, err = fixture.hub.FindAllRecords("alerts_history", dbx.HashExp{"alert_id": fixture.alertID})
+		require.NoError(t, err)
+		require.Len(t, history, 1)
+		assert.False(t, history[0].GetDateTime("resolved").IsZero(), "Resolving should close the history record")
 	})
 }
 

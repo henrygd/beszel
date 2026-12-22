@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/entities/system"
 )
@@ -47,26 +46,26 @@ func (am *AlertManager) HandlePackageUpdateAlerts(systemRecord *core.Record, dat
 				lock.Unlock()
 				continue
 			}
-			pendingSince := alertData.PendingSince
-			if pendingSince.IsZero() {
-				var err error
-				pendingSince, err = am.setPendingAlert(alertData, now)
+			if alertData.PendingSince.IsZero() {
+				pendingSince, err := am.setPendingAlert(alertData, now)
 				if err != nil {
 					result = errors.Join(result, err)
 					lock.Unlock()
 					continue
 				}
-			}
-			if pendingSince.IsZero() {
-				lock.Unlock()
-				continue
+				if pendingSince.IsZero() {
+					lock.Unlock()
+					continue
+				}
+				// the claim checks this generation against the stored value
+				alertData.PendingSince = pendingSince
 			}
 			min := int(alertData.Min)
-			if min > 0 && now.Before(pendingSince.Add(time.Duration(min)*time.Minute)) {
+			if min > 0 && now.Before(alertData.PendingSince.Add(time.Duration(min)*time.Minute)) {
 				lock.Unlock()
 				continue
 			}
-			claimed, err := am.claimPendingPackageUpdateAlert(alertData)
+			claimed, err := am.claimPendingAlert(alertData)
 			if err != nil {
 				result = errors.Join(result, err)
 				lock.Unlock()
@@ -94,31 +93,6 @@ func (am *AlertManager) HandlePackageUpdateAlerts(systemRecord *core.Record, dat
 		lock.Unlock()
 	}
 	return result
-}
-
-func (am *AlertManager) claimPendingPackageUpdateAlert(alertData CachedAlertData) (bool, error) {
-	result, err := am.hub.DB().NewQuery(`
-		UPDATE alerts
-		SET triggered = true, pending_since = {:zero}
-		WHERE id = {:id}
-		AND triggered = false
-		AND pending_since != {:zero}
-	`).Bind(dbx.Params{
-		"id":   alertData.Id,
-		"zero": time.Time{},
-	}).Execute()
-	if err != nil {
-		return false, err
-	}
-	rows, err := result.RowsAffected()
-	if err == nil && rows == 1 {
-		record, findErr := am.hub.FindRecordById("alerts", alertData.Id)
-		if findErr != nil {
-			return false, findErr
-		}
-		am.alertsCache.Update(record)
-	}
-	return rows == 1, err
 }
 
 func (am *AlertManager) sendPackageUpdateAlert(systemRecord *core.Record, alertData CachedAlertData, count int, triggered bool) error {
