@@ -40,8 +40,9 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"Pass tag to list only systems with that tag (ignoring case).",
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
-		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
+		Name: "get_system",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal, TCP connections and swap) for one system, looked up by name or id. " +
+			"swap_io_bps is omitted when the agent doesn't report it.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -146,6 +147,7 @@ type systemCurrent struct {
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
 	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
+	SwapIO       *[2]uint64                `json:"swap_io_bps,omitempty"` // [in, out], omitted when the agent doesn't report it
 }
 
 // tcpConnections holds TCP socket counts reported by Linux agents.
@@ -435,7 +437,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if err := record.UnmarshalJSONField("stats", &s); err != nil {
 		return nil, err
 	}
-	current := &systemCurrent{}
+	current := &systemCurrent{SwapIO: s.SwapIO}
 	if len(s.Temperatures) > 0 {
 		current.Temperatures = s.Temperatures
 	}
@@ -477,7 +479,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
+		current.Fans == nil && current.Swap == nil && current.Tcp == nil && current.SwapIO == nil {
 		return nil, nil
 	}
 	return current, nil

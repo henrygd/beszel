@@ -1,13 +1,17 @@
 import { t } from "@lingui/core/macro"
+import { useStore } from "@nanostores/react"
+import { useState } from "react"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
 import { Unit } from "@/lib/enums"
-import { $containerFilter } from "@/lib/stores"
+import { $containerFilter, $userSettings } from "@/lib/stores"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
 import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
+import SwapSheet from "../swap-sheet"
+import type { SystemData } from "../use-system-data"
 
 /**
  * Converts deprecated GB memory values from records before 0.21.1 to bytes.
@@ -164,23 +168,35 @@ export function SwapChart({
 	chartData,
 	grid,
 	dataEmpty,
-	systemStats,
+	systemData,
 }: {
 	chartData: ChartData
 	grid: boolean
 	dataEmpty: boolean
-	systemStats: SystemStatsRecord[]
+	systemData?: SystemData
 }) {
-	// const userSettings = useStore($userSettings)
-
-	const lastStats = systemStats.at(-1)?.stats
-	const hasSwapData = (lastStats?.swap?.[1] ?? gbToBytes(lastStats?.su) ?? 0) > 0
-	if (!hasSwapData) {
+	const [sheetOpen, setSheetOpen] = useState(false)
+	const showAlways = useStore($userSettings, { keys: ["swapChart"] }).swapChart === "always"
+	const lastStats = chartData.systemStats.at(-1)?.stats
+	const totalSwap = lastStats?.swap?.[0] ?? gbToBytes(lastStats?.s) ?? 0
+	// Many systems have swap configured but never use it, so by default the chart only
+	// shows if swap was used in the chart range. Never show it without swap configured.
+	const visible =
+		totalSwap > 0 &&
+		(showAlways || chartData.systemStats.some(({ stats }) => (stats?.swap?.[1] ?? gbToBytes(stats?.su) ?? 0) > 0))
+	// stay mounted while the sheet is open, as the selected time range may have no data
+	if (!visible && !sheetOpen) {
 		return null
 	}
-	const totalSwap = lastStats?.swap?.[0] ?? gbToBytes(lastStats?.s) ?? 0
+	const cornerEl = systemData ? <SwapSheet systemData={systemData} open={sheetOpen} setOpen={setSheetOpen} /> : null
 	return (
-		<ChartCard empty={dataEmpty} grid={grid} title={t`Swap Usage`} description={t`Swap space used by the system`}>
+		<ChartCard
+			empty={dataEmpty}
+			grid={grid}
+			title={t`Swap Usage`}
+			description={t`Swap space used by the system`}
+			cornerEl={cornerEl}
+		>
 			<AreaChartDefault
 				chartData={chartData}
 				domain={[0, totalSwap]}
@@ -189,7 +205,8 @@ export function SwapChart({
 				dataPoints={[
 					{
 						label: t`Used`,
-						dataKey: ({ stats }) => stats?.swap?.[1] ?? gbToBytes(stats?.su),
+						// su is omitted when zero in records before 0.21.1
+						dataKey: ({ stats }) => stats && (stats.swap?.[1] ?? gbToBytes(stats.su ?? 0)),
 						color: 2,
 						opacity: 0.4,
 					},
