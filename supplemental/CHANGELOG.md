@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix SATA SMART collection for disks reported as `scsi` when the first query finds them in standby (#3080)
+
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
