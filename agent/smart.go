@@ -378,11 +378,18 @@ func (sm *SmartManager) collectTarget(target smartTarget) (smartResult, error) {
 	}
 
 	var err error
+	// A disk that has not been collected yet is woken once per agent run. That
+	// wake is a pass over the attempts: if the wake query fails, the remaining
+	// attempts also run without -n standby until one succeeds. The attempt that
+	// reported standby may be the wrong type for the disk; only the next one
+	// (e.g. sat after a scsi scan) can wake it (#2295, #3080).
+	waking := false
+	var standby, standbySleep bool
 	for _, i := range order {
 		attempt := target.attempts[i]
 		// A scanned ata type requests devstat until a reading confirms the protocol.
 		ata := prev.ata || !hasPrev && strings.EqualFold(target.dtype, "ata")
-		args := smartctlArgs(attempt, ata, true)
+		args := smartctlArgs(attempt, ata, !waking)
 		output, exitCode, runErr := sm.runSmartctl(15*time.Second, args...)
 		if runErr != nil {
 			err = runErr
@@ -393,8 +400,9 @@ func (sm *SmartManager) collectTarget(target smartTarget) (smartResult, error) {
 		if parseErr == nil {
 			return smartResult{key: data.SerialNumber, data: data, attempt: i, ata: protocol == "ata"}, nil
 		}
-		// Don't wake a sleeping disk that was collected before: reuse its last data.
-		if isStandby(output, exitCode) {
+		standbyResult := isStandby(output, exitCode)
+		if standbyResult && !waking {
+			// Don't wake a sleeping disk that was collected before: reuse its last data.
 			if hasPrev {
 				slog.Debug("smartctl device in standby", "device", attempt.path)
 				return prev, nil
@@ -412,23 +420,32 @@ func (sm *SmartManager) collectTarget(target smartTarget) (smartResult, error) {
 				if wakeErr == nil {
 					return result, nil
 				}
-				// The disk is awake now, so the remaining attempts can run with
-				// -n standby (e.g. sat after scsi auto-detection, #2295).
 				err = wakeErr
+				waking = true
 				continue
 			}
-			// Already woken once: skip it until it wakes, so the refresh is
+		}
+		if standbyResult {
+			// Already woken once: try the remaining attempts as well, so a type
+			// that can read the disk is not skipped just because the first one
+			// reports standby. Skip the disk until it wakes, so the refresh is
 			// incomplete and the hub keeps its record. smartctl also reports SLEEP
-			// when it lacks permission to check the power mode, so say so.
-			if bytes.Contains(bytes.ToUpper(output), []byte("SLEEP MODE")) {
-				slog.Info("smartctl reports device asleep (or lacks permission), skipping", "device", attempt.path)
-			} else {
-				slog.Info("smartctl reports device in standby, skipping", "device", attempt.path)
-			}
-			return smartResult{}, errStandby
+			// when it lacks permission to check the power mode.
+			standby = true
+			standbySleep = standbySleep || bytes.Contains(bytes.ToUpper(output), []byte("SLEEP MODE"))
+			slog.Debug("smartctl device in standby", "device", attempt.path, "type", attempt.dtype)
+			continue
 		}
 		err = fmt.Errorf("%w (exit status %d)", parseErr, exitCode)
 		slog.Debug("smartctl attempt failed", "device", attempt.path, "type", attempt.dtype, "args", args, "exit", exitCode, "err", parseErr)
+	}
+	if standby && err == nil {
+		if standbySleep {
+			slog.Info("smartctl reports device asleep (or lacks permission), skipping", "device", target.name)
+		} else {
+			slog.Info("smartctl reports device in standby, skipping", "device", target.name)
+		}
+		return smartResult{}, errStandby
 	}
 	return smartResult{}, err
 }
