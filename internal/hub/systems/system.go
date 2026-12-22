@@ -49,7 +49,7 @@ type System struct {
 	manager        *SystemManager                 // Manager that this system belongs to
 	sshMu          sync.Mutex                     // Protects sshTransport creation
 	sshTransport   *transport.SSHTransport        // Owns the SSH connection to the agent
-	data           *system.CombinedData           // system data from agent
+	data           *system.CombinedData           // Latest data from the agent, nil until it first reports
 	ctx            context.Context                // Context for stopping the updater
 	cancel         context.CancelFunc             // Stops and removes system from updater
 	WsConn         *ws.WsConn                     // Handler for agent WebSocket connection
@@ -96,8 +96,7 @@ func (sys *System) swapStatus(status string) string {
 
 func (sm *SystemManager) NewSystem(systemId string) *System {
 	system := &System{
-		Id:   systemId,
-		data: &system.CombinedData{},
+		Id: systemId,
 	}
 	system.ctx, system.cancel = system.getContext(sm.ctx)
 	return system
@@ -259,18 +258,40 @@ func (sys *System) handlePaused() {
 	}
 }
 
+// maxRebootGap limits reboot alerts to quick reboots. Longer outages are left to the status alert.
+const maxRebootGap = time.Hour
+
+// hasRebooted reports whether uptime went backwards since the last recorded update.
+// Zero means the uptime is unknown, such as when the agent failed to read it.
+func hasRebooted(prev, current system.Info, now time.Time) bool {
+	if prev.Uptime == 0 || current.Uptime == 0 || current.Uptime >= prev.Uptime {
+		return false
+	}
+	return now.Sub(time.Unix(prev.LastSeen, 0)) <= maxRebootGap
+}
+
 // createRecords updates the system record and adds system_stats, container_stats, and related records
 func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error) {
 	sys.recordsMu.Lock()
 	defer sys.recordsMu.Unlock()
 
-	systemRecord, err := sys.getRecord(sys.manager.hub)
-	if err != nil {
-		return nil, err
-	}
 	hub := sys.manager.hub
+	var systemRecord *core.Record
+	var rebooted bool
 	savedMonitorProbes := make(map[string]int64)
-	err = hub.RunInTransaction(func(txApp core.App) error {
+	err := hub.RunInTransaction(func(txApp core.App) error {
+		// Saving writes every field, so load the record in the transaction. Otherwise a change
+		// made while waiting for it to start, such as new tags, would be overwritten.
+		var err error
+		systemRecord, err = sys.getRecord(txApp)
+		if err != nil {
+			return err
+		}
+		// compare with the previous info before it's overwritten below
+		var prevInfo system.Info
+		_ = systemRecord.UnmarshalJSONField("info", &prevInfo)
+		rebooted = hasRebooted(prevInfo, data.Info, time.Now())
+
 		// add system_stats record
 		systemStatsCollection, err := txApp.FindCachedCollectionByNameOrId("system_stats")
 		if err != nil {
@@ -285,19 +306,21 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		}
 
 		// add containers and container_stats records
-		if len(data.Containers) > 0 {
-			if data.Containers[0].Id != "" {
-				if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
-					return err
-				}
+		if len(data.Containers) > 0 && data.Containers[0].Id != "" {
+			if err := createContainerRecords(txApp, data.Containers, sys.Id); err != nil {
+				return err
 			}
+		}
+		// Stopped containers stay in the containers list but are left out of the
+		// history: they have no stats, so they would only add empty chart series.
+		if runningContainers := slices.DeleteFunc(slices.Clone(data.Containers), isStoppedContainer); len(runningContainers) > 0 {
 			containerStatsCollection, err := txApp.FindCachedCollectionByNameOrId("container_stats")
 			if err != nil {
 				return err
 			}
 			containerStatsRecord := core.NewRecord(containerStatsCollection)
 			containerStatsRecord.Set("system", systemRecord.Id)
-			containerStatsRecord.Set("stats", data.Containers)
+			containerStatsRecord.Set("stats", runningContainers)
 			containerStatsRecord.Set("type", "1m")
 			if err := txApp.SaveNoValidate(containerStatsRecord); err != nil {
 				return err
@@ -344,6 +367,9 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 
 		// update system record (do this last because it triggers alerts and we need above records to be inserted first)
 		systemRecord.Set("status", up)
+		data.Info.Containers = getContainerCounts(data.Containers)
+		data.Info.LastSeen = time.Now().Unix()
+		data.Info.BandwidthBytesSent, data.Info.BandwidthBytesRecv = data.Stats.Bandwidth[0], data.Stats.Bandwidth[1]
 		// Distinguish an idle GPU from a system without GPU data (#2312)
 		info := struct {
 			system.Info
@@ -381,8 +407,47 @@ func (sys *System) createRecords(data *system.CombinedData) (*core.Record, error
 		if alertErr := hub.HandleNetworkMonitorAlerts(systemRecord, data.Monitors); alertErr != nil {
 			hub.Logger().Error("Error handling network monitor alerts", "err", alertErr)
 		}
+		if rebooted {
+			if alertErr := hub.HandleRebootAlert(systemRecord); alertErr != nil {
+				hub.Logger().Error("Error handling reboot alert", "err", alertErr)
+			}
+		}
 	}
 	return systemRecord, err
+}
+
+func getContainerCounts(stats []*container.Stats) []uint16 {
+	if len(stats) == 0 {
+		return nil
+	}
+	// The total counts only running containers, so stopped ones don't inflate it.
+	// Issues are unhealthy running containers plus crashed stopped ones.
+	var running, issues uint16
+	for _, stat := range stats {
+		if isStoppedContainer(stat) {
+			if isCrashedContainer(stat) {
+				issues++
+			}
+			continue
+		}
+		running++
+		if stat.Health == container.DockerHealthUnhealthy {
+			issues++
+		}
+	}
+	return []uint16{running, issues}
+}
+
+// isCrashedContainer reports whether a stopped container failed (see
+// container.IsCrashedStatus).
+func isCrashedContainer(c *container.Stats) bool {
+	return container.IsCrashedStatus(c.Status)
+}
+
+// isStoppedContainer reports whether the agent sent a container that is not
+// running (see container.IsStoppedStatus).
+func isStoppedContainer(c *container.Stats) bool {
+	return container.IsStoppedStatus(c.Status)
 }
 
 // sanitizeNilEntries removes null elements from agent-supplied slices and maps
@@ -623,11 +688,12 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 	valueStrings := make([]string, 0, len(data))
 	for i, container := range data {
 		suffix := fmt.Sprintf("%d", i)
-		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
+		valueStrings = append(valueStrings, fmt.Sprintf("({:id%[1]s}, {:system}, {:name%[1]s}, {:image%[1]s}, {:ports%[1]s}, {:stack%[1]s}, {:status%[1]s}, {:health%[1]s}, {:cpu%[1]s}, {:memory%[1]s}, {:net%[1]s}, {:updateAvailable%[1]s}, {:updated})", suffix))
 		params["id"+suffix] = container.Id
 		params["name"+suffix] = container.Name
 		params["image"+suffix] = container.Image
 		params["ports"+suffix] = container.Ports
+		params["stack"+suffix] = container.Stack
 		params["status"+suffix] = container.Status
 		params["health"+suffix] = container.Health
 		params["cpu"+suffix] = container.Cpu
@@ -640,7 +706,7 @@ func createContainerRecords(app core.App, data []*container.Stats, systemId stri
 		params["updateAvailable"+suffix] = container.UpdateAvailable
 	}
 	queryString := fmt.Sprintf(
-		"INSERT INTO containers (id, system, name, image, ports, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, image = excluded.image, ports = excluded.ports, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
+		"INSERT INTO containers (id, system, name, image, ports, stack, status, health, cpu, memory, net, updatable, updated) VALUES %s ON CONFLICT(id) DO UPDATE SET name = excluded.name, image = excluded.image, ports = excluded.ports, stack = excluded.stack, status = excluded.status, health = excluded.health, cpu = excluded.cpu, memory = excluded.memory, net = excluded.net, updatable = excluded.updatable, updated = excluded.updated WHERE containers.system = excluded.system",
 		strings.Join(valueStrings, ","),
 	)
 	_, err := app.DB().NewQuery(queryString).Bind(params).Execute()
@@ -700,16 +766,19 @@ func (sys *System) setDown(originalError error) error {
 	if sys.ctx != nil && sys.ctx.Err() != nil {
 		return sys.ctx.Err()
 	}
-	record, err := sys.getRecord(sys.manager.hub)
-	if err != nil {
-		return err
-	}
-	if originalError != nil {
-		sys.manager.hub.Logger().Error("System down", "system", record.GetString("name"), "err", originalError)
-	}
-	sys.detailsFetched.Store(false)
-	record.Set("status", down)
-	return sys.manager.hub.SaveNoValidate(record)
+	// load and save in one transaction so that changes made in between aren't overwritten
+	return sys.manager.hub.RunInTransaction(func(txApp core.App) error {
+		record, err := sys.getRecord(txApp)
+		if err != nil {
+			return err
+		}
+		if originalError != nil {
+			sys.manager.hub.Logger().Error("System down", "system", record.GetString("name"), "err", originalError)
+		}
+		sys.detailsFetched.Store(false)
+		record.Set("status", down)
+		return txApp.SaveNoValidate(record)
+	})
 }
 
 func (sys *System) getContext(ctx context.Context) (context.Context, context.CancelFunc) {

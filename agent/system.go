@@ -205,6 +205,9 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	// memory
 	a.updateMemoryStats(&systemStats)
 
+	// swap I/O (Linux only)
+	a.swapTracker.update(cacheTimeMs, a.forceUseCgroup, &systemStats)
+
 	// disk usage
 	a.updateDiskUsage(&systemStats)
 
@@ -217,6 +220,9 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 
 	// network stats (per cache interval)
 	a.updateNetworkStats(cacheTimeMs, &systemStats)
+
+	// tcp connection counts (cheap kernel counters, so read on every call)
+	systemStats.TcpConnections = getTcpConnections()
 
 	// temperatures
 	// TODO: maybe refactor to methods on systemStats
@@ -271,6 +277,10 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	a.systemInfo.LoadAvg = systemStats.LoadAvg
 	a.systemInfo.MemPct = systemStats.MemPct
 	a.systemInfo.DiskPct = systemStats.DiskPct
+	a.systemInfo.InodesPct = 0
+	if systemStats.InodesTotal > 0 {
+		a.systemInfo.InodesPct = utils.TwoDecimals(systemStats.InodesUsed / systemStats.InodesTotal * 100)
+	}
 	a.systemInfo.Battery = systemStats.Battery
 	a.systemInfo.Uptime, _ = getUptime()
 	a.systemInfo.BandwidthBytes = systemStats.Bandwidth[0] + systemStats.Bandwidth[1]

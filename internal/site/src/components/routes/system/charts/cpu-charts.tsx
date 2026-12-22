@@ -1,13 +1,14 @@
 import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
-import { $containerFilter } from "@/lib/stores"
+import { $containerFilter, $userSettings } from "@/lib/stores"
 import { decimalString, toFixedFloat } from "@/lib/utils"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData } from "@/types"
 import CpuCoresSheet from "../cpu-sheet"
-import { ChartCard, FilterBar, SelectAvgMax } from "../chart-card"
+import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
+import { useStore } from "@nanostores/react"
 
 export function CpuChart({
 	chartData,
@@ -24,6 +25,7 @@ export function CpuChart({
 	isLongerChart: boolean
 	maxValues: boolean
 }) {
+	const cpuFixed = useStore($userSettings).cpuFixed
 	const maxValSelect = isLongerChart ? <SelectAvgMax max={maxValues} /> : null
 
 	return (
@@ -35,7 +37,13 @@ export function CpuChart({
 			cornerEl={
 				<div className="flex gap-2">
 					{maxValSelect}
-					<CpuCoresSheet chartData={chartData} dataEmpty={dataEmpty} grid={grid} maxValues={maxValues} />
+					<CpuCoresSheet
+						chartData={chartData}
+						dataEmpty={dataEmpty}
+						grid={grid}
+						maxValues={maxValues}
+						cpuFixed={cpuFixed}
+					/>
 				</div>
 			}
 		>
@@ -52,6 +60,7 @@ export function CpuChart({
 				]}
 				tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 				contentFormatter={({ value }) => `${decimalString(value)}%`}
+				domain={cpuFixed ? [0, 100] : undefined}
 			/>
 		</ChartCard>
 	)
@@ -80,7 +89,11 @@ export function ContainerCpuChart({
 	title?: string
 	description?: string
 }) {
-	const { filter, dataPoints } = useContainerDataPoints(cpuConfig, (key, data) => data[key]?.c ?? null, filterStore)
+	const { dataPoints, filteredKeys } = useContainerDataPoints(
+		cpuConfig,
+		(key, data) => data[key]?.c ?? null,
+		filterStore
+	)
 
 	return (
 		<ChartCard
@@ -88,7 +101,7 @@ export function ContainerCpuChart({
 			grid={grid}
 			title={title ?? dockerOrPodman(t`Docker CPU Usage`, isPodman)}
 			description={description ?? t`Average CPU utilization of containers`}
-			cornerEl={<FilterBar store={filterStore} />}
+			cornerEl={<ContainerFilterBar chartConfig={cpuConfig} store={filterStore} />}
 		>
 			<AreaChartDefault
 				chartData={chartData}
@@ -98,7 +111,8 @@ export function ContainerCpuChart({
 				contentFormatter={({ value }) => `${decimalString(value)}%`}
 				showTotal={true}
 				reverseStackOrder={true}
-				filter={filter}
+				reverseLegend={true}
+				hiddenKeys={filteredKeys}
 				truncate={true}
 				itemSorter={(a, b) => b.value - a.value}
 			/>

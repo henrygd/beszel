@@ -447,6 +447,15 @@ func (h *Hub) containerRequestHandler(e *core.RequestEvent, fetchFunc func(*syst
 	if err != nil || !system.HasUser(e.App, e.Auth) {
 		return e.NotFoundError("", nil)
 	}
+	// Only serve containers reported by this system. Containers hidden with
+	// EXCLUDE_CONTAINERS are never reported. Records are keyed by the short ID.
+	_, err = e.App.FindFirstRecordByFilter("containers", "system = {:system} && id = {:id}", dbx.Params{
+		"system": systemID,
+		"id":     containerID[:12],
+	})
+	if err != nil {
+		return e.NotFoundError("", err)
+	}
 
 	data, err := fetchFunc(system, containerID)
 	if err != nil {

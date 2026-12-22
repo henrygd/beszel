@@ -1,17 +1,19 @@
 import { t } from "@lingui/core/macro"
 import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
-import { XIcon } from "lucide-react"
-import React, { type JSX, memo, useCallback, useEffect, useState } from "react"
-import { $containerFilter, $maxValues } from "@/lib/stores"
+import { ListFilterIcon, XIcon } from "lucide-react"
+import React, { type JSX, memo, useCallback, useEffect, useMemo, useState } from "react"
+import { $containerFilter, $containerStackFilter, $containerStacks, $maxValues } from "@/lib/stores"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 import { cn } from "@/lib/utils"
 import Spinner from "../../spinner"
 import { Button } from "../../ui/button"
 import { Card, CardDescription, CardHeader, CardTitle } from "../../ui/card"
 import { ChartAverage, ChartMax } from "../../ui/icons"
+import type { ChartConfig } from "../../ui/chart"
 import { Input } from "../../ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select"
+import { MultiSelect } from "../../network-monitors-table/monitor-dialog"
 
 export function FilterBar({ store = $containerFilter }: { store?: typeof $containerFilter }) {
 	const storeValue = useStore(store)
@@ -64,6 +66,63 @@ export function FilterBar({ store = $containerFilter }: { store?: typeof $contai
 	)
 }
 
+/**
+ * Text filter for container charts, with a stack select when the chart has containers in stacks.
+ * Only stacks with a series in the chart are offered, so removed containers don't add empty stacks.
+ * Charts using another filter store (e.g. Proxmox guests) only get the text filter.
+ */
+export function ContainerFilterBar({
+	chartConfig,
+	store = $containerFilter,
+}: {
+	chartConfig: ChartConfig
+	store?: typeof $containerFilter
+}) {
+	const stackFilter = useStore($containerStackFilter)
+	const containerStacks = useStore($containerStacks)
+	const showStacks = store === $containerFilter
+	const options = useMemo(() => {
+		if (!showStacks) {
+			return []
+		}
+		const stacks = new Set(stackFilter)
+		for (const name in chartConfig) {
+			const stack = containerStacks[name]
+			if (stack) {
+				stacks.add(stack)
+			}
+		}
+		return [...stacks].sort((a, b) => a.localeCompare(b)).map((stack) => ({ id: stack, label: stack }))
+	}, [chartConfig, containerStacks, stackFilter, showStacks])
+
+	if (!options.length) {
+		return (
+			<div className="relative">
+				<FilterBar store={store} />
+			</div>
+		)
+	}
+
+	return (
+		<div className="flex flex-col sm:flex-row gap-2">
+			<MultiSelect
+				id="container-chart-stacks"
+				className="sm:w-40"
+				options={options}
+				selectedIds={stackFilter}
+				onChange={(ids) => $containerStackFilter.set(ids)}
+				icon={ListFilterIcon}
+				placeholder={t({ message: "All stacks", context: "Docker stack" })}
+				searchPlaceholder={t({ message: "Search stacks", context: "Docker stack" })}
+				emptyText={<Trans context="Docker stack">No stacks found.</Trans>}
+			/>
+			<div className="relative">
+				<FilterBar store={store} />
+			</div>
+		</div>
+	)
+}
+
 export const SelectAvgMax = memo(({ max }: { max: boolean }) => {
 	const Icon = max ? ChartMax : ChartAverage
 	return (
@@ -91,7 +150,6 @@ export function ChartCard({
 	grid,
 	empty,
 	cornerEl,
-	legend,
 	className,
 }: {
 	title: string
@@ -100,7 +158,6 @@ export function ChartCard({
 	grid?: boolean
 	empty?: boolean
 	cornerEl?: JSX.Element | null
-	legend?: boolean
 	className?: string
 }) {
 	const { isIntersecting, ref } = useIntersectionObserver()
@@ -108,7 +165,7 @@ export function ChartCard({
 	return (
 		<Card
 			className={cn(
-				"px-3 py-5 sm:py-6 sm:px-6 odd:last-of-type:col-span-full min-h-full",
+				"px-3 pt-5 pb-4 sm:pt-6 sm:pb-5 sm:px-6 odd:last-of-type:col-span-full min-h-full",
 				{ "col-span-full": !grid },
 				className
 			)}
@@ -119,7 +176,7 @@ export function ChartCard({
 				<CardDescription>{description}</CardDescription>
 				{cornerEl && <div className="grid sm:justify-end sm:absolute sm:top-0 sm:end-0 my-1 sm:my-0">{cornerEl}</div>}
 			</CardHeader>
-			<div className={cn("ps-0 -me-1 -ms-3.5 relative group", legend ? "h-54 md:h-56" : "h-48 md:h-52")}>
+			<div className="ps-0 -me-1 -ms-3.5 relative group h-54 md:h-56">
 				{
 					<Spinner
 						msg={empty ? t`Waiting for enough records to display` : undefined}

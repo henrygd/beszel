@@ -33,11 +33,14 @@ const SettingsNotificationsPage = ({ userSettings }: { userSettings: UserSetting
 	const [emails, setEmails] = useState<string[]>(userSettings.emails ?? [])
 	const [isLoading, setIsLoading] = useState(false)
 
-	// update values when userSettings changes
+	// Update values when the saved webhooks or emails change. Compared by value because saving
+	// any other setting also replaces userSettings, which would discard unsaved edits here.
+	const savedValues = JSON.stringify([userSettings.webhooks ?? [], userSettings.emails ?? []])
 	useEffect(() => {
-		setWebhooks(userSettings.webhooks ?? [])
-		setEmails(userSettings.emails ?? [])
-	}, [userSettings])
+		const [savedWebhooks, savedEmails] = JSON.parse(savedValues)
+		setWebhooks(savedWebhooks)
+		setEmails(savedEmails)
+	}, [savedValues])
 
 	function addWebhook() {
 		setWebhooks([...webhooks, ""])

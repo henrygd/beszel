@@ -1,4 +1,4 @@
-import { getMonitorTarget, monitorGapRecord } from "@/lib/network-monitor-utils"
+import { getMonitorLabel, monitorGapRecord } from "@/lib/network-monitor-utils"
 import LineChartDefault from "@/components/charts/line-chart"
 import type { DataPoint } from "@/components/charts/line-chart"
 import { decimalString, formatMicroseconds, matchesFilterGroups, parseFilterGroups, toFixedFloat } from "@/lib/utils"
@@ -48,7 +48,7 @@ function MonitorChart({
 	contentFormatter,
 	domain,
 	color,
-	getLabel = getMonitorTarget,
+	getLabel = getMonitorLabel,
 	filterStore = $monitorFilter,
 	showFilter = monitors.length > 1,
 }: MonitorChartBaseProps) {
@@ -93,11 +93,8 @@ function MonitorChart({
 		return monitorStats.filter((record) => visibleKeys.some((id) => record.stats?.[id] != null))
 	}, [monitorStats, visibleKeys, multipleMonitors])
 
-	const legend = dataPoints.length < 10 && showFilter
-
 	return (
 		<ChartCard
-			legend={legend || !showFilter}
 			cornerEl={showFilter ? <FilterBar store={filterStore} /> : undefined}
 			empty={empty}
 			title={title}
@@ -113,7 +110,6 @@ function MonitorChart({
 				connectNulls={multipleMonitors}
 				tickFormatter={tickFormatter}
 				contentFormatter={contentFormatter}
-				legend={legend}
 				filter={filter}
 			/>
 		</ChartCard>
@@ -173,11 +169,8 @@ export function AvgMinMaxResponseChart({ monitorStats, monitor, chartData, empty
 		)
 	}, [monitorStats, monitor?.id])
 
-	const legend = dataPoints.length > 1
-
 	return (
 		<ChartCard
-			legend={true}
 			empty={empty}
 			title={t`Response`}
 			description={t`Average, minimum, and maximum response time`}
@@ -189,7 +182,6 @@ export function AvgMinMaxResponseChart({ monitorStats, monitor, chartData, empty
 				customData={data}
 				dataPoints={dataPoints}
 				domain={["auto", "auto"]}
-				legend={legend}
 				tickFormatter={(value) => formatMicroseconds(value, false)}
 				contentFormatter={({ value }) => {
 					if (typeof value !== "number") {

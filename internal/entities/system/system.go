@@ -68,6 +68,13 @@ type Stats struct {
 	MemBytes          [4]uint64            `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`  // [total, used, buff/cache, zfs arc] bytes
 	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
 	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
+	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`  // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
+	// Per-interface event counts since the previous sample: [errors sent, errors recv, discards sent, discards recv]
+	NetworkInterfaceErrors map[string][4]uint64 `json:"nie,omitempty" cbor:"44,keyasint,omitempty"`
+	InodesTotal            float64              `json:"it,omitzero" cbor:"45,keyasint,omitzero"` // root filesystem inode total
+	InodesUsed             float64              `json:"iu,omitzero" cbor:"46,keyasint,omitzero"` // root filesystem inode used
+	// [swap in, swap out] bytes/sec. nil when the agent doesn't report it (older agent, other OS, missing kernel support); zero is a real reading.
+	SwapIO *[2]uint64 `json:"swio,omitempty" cbor:"47,keyasint,omitempty"`
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
@@ -158,6 +165,8 @@ type FsStats struct {
 	MaxDiskWriteBytes uint64     `json:"wbm,omitzero" cbor:"-"`
 	DiskIoStats       [6]float64 `json:"dios,omitzero" cbor:"8,keyasint,omitzero"` // [read time %, write time %, io utilization %, r_await ms, w_await ms, weighted io %]
 	MaxDiskIoStats    [6]float64 `json:"diosm,omitzero" cbor:"-"`                  // max values for DiskIoStats
+	InodesTotal       float64    `json:"it,omitzero" cbor:"11,keyasint,omitzero"`  // inode total
+	InodesUsed        float64    `json:"iu,omitzero" cbor:"12,keyasint,omitzero"`  // inode used
 }
 
 type NetIoStats struct {
@@ -211,7 +220,7 @@ type Info struct {
 	Services       []uint16           `json:"sv,omitempty" cbor:"22,keyasint,omitempty"`  // [totalServices, numFailedServices]
 	Battery        Battery            `json:"bat,omitzero" cbor:"23,keyasint,omitzero"`   // [percent, charge state]
 	RootDiskName   string             `json:"rdn,omitempty" cbor:"24,keyasint,omitempty"` // custom name for root disk (set via FILESYSTEM=device__name)
-	PackageUpdates []uint16           `json:"pu,omitempty" cbor:"25,keyasint,omitempty"`  // [totalUpdates, securityUpdates] (security omitted if unknown)
+	PackageUpdates []uint16           `json:"pu,omitempty" cbor:"25,keyasint,omitempty"`  // [totalUpdates, securityUpdates, phasedUpdates] (security omitted if unknown, phased only for apt when > 0)
 	WiFi           map[string]WiFi    `json:"wf,omitempty" cbor:"26,keyasint,omitempty"`  // connected Wi-Fi interfaces
 	SystemdLogs    bool               `json:"jl,omitzero" cbor:"27,keyasint,omitempty"`   // agent can read the system journal
 	// Proxmox is [totalGuests, runningGuests], set whenever the agent polled Proxmox VE
@@ -219,6 +228,18 @@ type Info struct {
 	Proxmox []uint16 `json:"pve,omitempty" cbor:"28,keyasint,omitempty"`
 	// ProxmoxConfigured is set even if the last poll failed, so the UI can keep showing Proxmox data.
 	ProxmoxConfigured bool `json:"pvc,omitzero" cbor:"29,keyasint,omitempty"`
+	// Containers is [runningContainers, numWithIssues], computed by the hub. Issues are
+	// unhealthy running containers plus crashed stopped ones.
+	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
+	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
+	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
+
+	InodesPct float64 `json:"ip,omitzero" cbor:"31,keyasint,omitzero"` // root filesystem inode used percent
+
+	// BandwidthBytesSent and BandwidthBytesRecv are copied from Stats.Bandwidth by the hub, never sent by the agent.
+	// Zero values are kept so the UI can tell an idle system from a hub that does not provide them.
+	BandwidthBytesSent uint64 `json:"bs" cbor:"-"`
+	BandwidthBytesRecv uint64 `json:"br" cbor:"-"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

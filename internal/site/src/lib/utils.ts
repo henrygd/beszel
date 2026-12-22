@@ -187,9 +187,51 @@ function numberLocale() {
 	return i18n.locale || undefined
 }
 
+const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>()
+
+/** Format an age in seconds as relative time in the app's language, e.g. "now", "5 min. ago", "3 days ago" */
+export function formatRelativeTime(ageSeconds: number) {
+	const locale = numberLocale()
+	let formatter = relativeTimeFormatters.get(locale ?? "")
+	if (!formatter) {
+		formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" })
+		relativeTimeFormatters.set(locale ?? "", formatter)
+	}
+	if (ageSeconds < 60) {
+		return formatter.format(-ageSeconds, "second")
+	}
+	if (ageSeconds < 3600) {
+		return formatter.format(-Math.floor(ageSeconds / 60), "minute")
+	}
+	if (ageSeconds < 86400) {
+		return formatter.format(-Math.floor(ageSeconds / 3600), "hour")
+	}
+	return formatter.format(-Math.floor(ageSeconds / 86400), "day")
+}
+
 /** Format number using the app's selected language (e.g. decimal and grouping separators) */
 export function formatNumber(num: number) {
 	return num.toLocaleString(numberLocale(), { numberingSystem: "latn" })
+}
+
+const compactFormatters = new Map<string, Intl.NumberFormat>()
+
+/** Format a large count compactly in the app's selected language (e.g. 1.2M, 850K) */
+export function formatCompactCount(num: number) {
+	if (!Number.isFinite(num)) {
+		return "-"
+	}
+	const locale = numberLocale()
+	let formatter = compactFormatters.get(locale ?? "")
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			notation: "compact",
+			maximumFractionDigits: 1,
+			numberingSystem: "latn",
+		})
+		compactFormatters.set(locale ?? "", formatter)
+	}
+	return formatter.format(num)
 }
 
 /** Format an amount of a time unit in the app's selected language (e.g. "7 days", "7 Tage") */
@@ -493,19 +535,7 @@ export function runOnce<T extends (...args: any[]) => any>(fn: T): T {
 	}) as T
 }
 
-/** Parses a filter string into OR'd groups of AND'd terms: "a b, c" -> [["a","b"], ["c"]] */
-export function parseFilterGroups(value: string): string[][] {
-	return value
-		.toLowerCase()
-		.split(",")
-		.map((group) => group.trim().split(" ").filter((term) => term.length > 0))
-		.filter((terms) => terms.length > 0)
-}
-
-/** True if every term in at least one OR'd group is found in searchString. */
-export function matchesFilterGroups(searchString: string, groups: string[][]): boolean {
-	return groups.some((terms) => terms.every((term) => searchString.includes(term)))
-}
+export { matchesFilterGroups, matchesTableFilter, parseFilterGroups } from "./table-filter"
 
 /** Format seconds to hours, minutes, or seconds */
 export function secondsToString(seconds: number, unit: "hour" | "minute" | "day"): string {

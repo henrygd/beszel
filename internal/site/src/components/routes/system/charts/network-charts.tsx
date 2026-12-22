@@ -8,7 +8,7 @@ import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
 import { Separator } from "@/components/ui/separator"
 import NetworkSheet from "../network-sheet"
-import { ChartCard, FilterBar, SelectAvgMax } from "../chart-card"
+import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
 
 export function BandwidthChart({
@@ -132,7 +132,7 @@ export function ContainerNetworkChart({
 		}
 	}, [io])
 
-	const { filter, dataPoints, filteredKeys } = useContainerDataPoints(
+	const { dataPoints, filteredKeys } = useContainerDataPoints(
 		networkConfig,
 		(key, data) => {
 			const payload = data[key]
@@ -197,7 +197,7 @@ export function ContainerNetworkChart({
 			grid={grid}
 			title={title ?? dockerOrPodman(t`Docker Network I/O`, isPodman)}
 			description={description ?? t`Network traffic of containers`}
-			cornerEl={<FilterBar store={filterStore} />}
+			cornerEl={<ContainerFilterBar chartConfig={networkConfig} store={filterStore} />}
 		>
 			<AreaChartDefault
 				chartData={chartData}
@@ -210,7 +210,8 @@ export function ContainerNetworkChart({
 				contentFormatter={contentFormatter}
 				showTotal={true}
 				reverseStackOrder={true}
-				filter={filter}
+				reverseLegend={true}
+				hiddenKeys={filteredKeys}
 				truncate={true}
 				itemSorter={(a, b) => b.value - a.value}
 			/>
