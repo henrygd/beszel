@@ -151,7 +151,6 @@ func (am *AlertManager) bindEvents() {
 		if err := resolveStatusAlerts(e.App); err != nil {
 			e.App.Logger().Error("Failed to resolve stale status alerts", "err", err)
 		}
-
 		if err := resolveSystemdAlerts(e.App); err != nil {
 			e.App.Logger().Error("Failed to resolve stale systemd alerts", "err", err)
 		}
@@ -162,13 +161,18 @@ func (am *AlertManager) bindEvents() {
 	})
 }
 
-func validateAlertDuration(record *core.Record) error {
-	maxMin := 60
-	if record.GetString("name") == packageUpdateAlertName {
-		maxMin = 43200
+// maxAlertMinutes is the longest duration an alert can wait before triggering.
+// Package updates are often left pending for days, so they allow up to 30 days.
+func maxAlertMinutes(name string) int {
+	if name == packageUpdateAlertName {
+		return 43200
 	}
-	min := record.GetInt("min")
-	if min < 0 || min > maxMin {
+	return 60
+}
+
+func validateAlertDuration(record *core.Record) error {
+	maxMin := maxAlertMinutes(record.GetString("name"))
+	if min := record.GetInt("min"); min < 0 || min > maxMin {
 		return fmt.Errorf("alert duration must be between 0 and %d minutes", maxMin)
 	}
 	return nil

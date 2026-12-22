@@ -31,68 +31,53 @@ func (am *AlertManager) HandlePackageUpdateAlerts(systemRecord *core.Record, dat
 
 	updateCount := int(data.Info.PackageUpdates[0])
 	now := time.Now().UTC()
-	if updated := systemRecord.GetDateTime("updated").Time().UTC(); !updated.IsZero() &&
-		updated.After(now.Add(-time.Hour)) && updated.Before(now.Add(time.Hour)) {
-		now = updated
-	}
 	var result error
-
 	for _, alertData := range alerts {
-		lockValue, _ := am.packageLocks.LoadOrStore(alertData.Id, &sync.Mutex{})
-		lock := lockValue.(*sync.Mutex)
-		lock.Lock()
-		if updateCount > 0 {
-			if alertData.Triggered {
-				lock.Unlock()
-				continue
-			}
-			if alertData.PendingSince.IsZero() {
-				pendingSince, err := am.setPendingAlert(alertData, now)
-				if err != nil {
-					result = errors.Join(result, err)
-					lock.Unlock()
-					continue
-				}
-				if pendingSince.IsZero() {
-					lock.Unlock()
-					continue
-				}
-				// the claim checks this generation against the stored value
-				alertData.PendingSince = pendingSince
-			}
-			min := int(alertData.Min)
-			if min > 0 && now.Before(alertData.PendingSince.Add(time.Duration(min)*time.Minute)) {
-				lock.Unlock()
-				continue
-			}
-			claimed, err := am.claimPendingAlert(alertData)
-			if err != nil {
-				result = errors.Join(result, err)
-				lock.Unlock()
-				continue
-			}
-			if !claimed {
-				lock.Unlock()
-				continue
-			}
-			if err := am.sendPackageUpdateAlert(systemRecord, alertData, updateCount, true); err != nil {
-				result = errors.Join(result, err)
-			}
-			lock.Unlock()
-			continue
-		}
-
-		if err := am.clearPendingAlert(alertData); err != nil {
+		if err := am.handlePackageUpdateAlert(systemRecord, alertData, updateCount, now); err != nil {
 			result = errors.Join(result, err)
 		}
-		if alertData.Triggered {
-			if err := am.sendPackageUpdateAlert(systemRecord, alertData, 0, false); err != nil {
-				result = errors.Join(result, err)
-			}
-		}
-		lock.Unlock()
 	}
 	return result
+}
+
+// handlePackageUpdateAlert evaluates one alert. System updates and edits of the
+// system record both run alerts, so checks of the same alert can overlap; the
+// lock keeps them from sending the alert twice.
+func (am *AlertManager) handlePackageUpdateAlert(systemRecord *core.Record, alertData CachedAlertData, updateCount int, now time.Time) error {
+	lockValue, _ := am.packageLocks.LoadOrStore(alertData.Id, &sync.Mutex{})
+	lock := lockValue.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
+
+	if updateCount == 0 {
+		if err := am.clearPendingAlert(alertData); err != nil {
+			return err
+		}
+		if !alertData.Triggered {
+			return nil
+		}
+		return am.sendPackageUpdateAlert(systemRecord, alertData, 0, false)
+	}
+
+	if alertData.Triggered {
+		return nil
+	}
+	if alertData.PendingSince.IsZero() {
+		pendingSince, err := am.setPendingAlert(alertData, now)
+		if err != nil || pendingSince.IsZero() {
+			return err
+		}
+		// the claim checks this generation against the stored value
+		alertData.PendingSince = pendingSince
+	}
+	if min := time.Duration(alertData.Min) * time.Minute; now.Before(alertData.PendingSince.Add(min)) {
+		return nil
+	}
+	claimed, err := am.claimPendingAlert(alertData)
+	if err != nil || !claimed {
+		return err
+	}
+	return am.sendPackageUpdateAlert(systemRecord, alertData, updateCount, true)
 }
 
 func (am *AlertManager) sendPackageUpdateAlert(systemRecord *core.Record, alertData CachedAlertData, count int, triggered bool) error {
@@ -124,12 +109,4 @@ func (am *AlertManager) sendPackageUpdateAlert(systemRecord *core.Record, alertD
 		Link:     am.hub.MakeLink("system", systemRecord.Id),
 		LinkText: "View " + systemName,
 	})
-}
-
-func (am *AlertManager) CancelPendingPackageUpdateAlerts(systemID string) {
-	for _, alertData := range am.alertsCache.GetAlertsByName(systemID, packageUpdateAlertName) {
-		if err := am.clearPendingAlert(alertData); err != nil {
-			am.hub.Logger().Error("Failed to clear pending package update alert", "err", err)
-		}
-	}
 }

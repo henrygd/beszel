@@ -28,11 +28,7 @@ func UpsertUserAlerts(e *core.RequestEvent) error {
 	if err != nil || userID == "" || reqData.Name == "" || len(reqData.Systems) == 0 {
 		return e.BadRequestError("Bad data", err)
 	}
-	maxMin := uint16(60)
-	if reqData.Name == packageUpdateAlertName {
-		maxMin = 43200
-	}
-	if reqData.Min > maxMin {
+	if int(reqData.Min) > maxAlertMinutes(reqData.Name) {
 		return e.BadRequestError("Alert duration is out of range", nil)
 	}
 

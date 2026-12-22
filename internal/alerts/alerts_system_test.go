@@ -332,6 +332,27 @@ func TestPackageUpdatesRecordsAlertHistory(t *testing.T) {
 	})
 }
 
+// Pending updates don't go away while the agent is unreachable, so a brief outage
+// must not restart a long alert duration.
+func TestPackageUpdatesSystemDownKeepsPending(t *testing.T) {
+	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 60, 0)
+	defer fixture.cleanup()
+
+	data := createCombinedData([]uint16{3}, setPackageUpdateAlertValue)
+	require.NoError(t, fixture.hub.GetAlertManager().HandlePackageUpdateAlerts(fixture.system, data))
+	pendingBefore, err := fixture.hub.FindRecordById("alerts", fixture.alertID)
+	require.NoError(t, err)
+	require.False(t, pendingBefore.GetDateTime("pending_since").IsZero(), "Updates should start the pending duration")
+
+	fixture.system.Set("status", "down")
+	require.NoError(t, fixture.hub.Save(fixture.system))
+
+	pendingAfter, err := fixture.hub.FindRecordById("alerts", fixture.alertID)
+	require.NoError(t, err)
+	assert.Equal(t, pendingBefore.GetDateTime("pending_since"), pendingAfter.GetDateTime("pending_since"),
+		"A system going down should keep the pending duration")
+}
+
 func TestPackageUpdatesMissingDataDoesNotResolveAlert(t *testing.T) {
 	fixture := newSystemAlertTestFixture(t, "PackageUpdates", 0, 0)
 	defer fixture.cleanup()
