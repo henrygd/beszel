@@ -70,6 +70,8 @@ export interface SystemInfo {
 	u: number
 	/** memory percent */
 	mp: number
+	/** swap percent, missing when the system has no swap configured */
+	sp?: number
 	/** disk percent */
 	dp: number
 	/** root filesystem inode used percent */

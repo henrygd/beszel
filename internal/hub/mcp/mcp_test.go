@@ -432,6 +432,33 @@ func TestMcpInodes(t *testing.T) {
 	require.NotContains(t, filesystems["boot"], "inodes_used")
 }
 
+func TestMcpSwapPercentage(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	params := map[string]any{"system": "user-system-1", "hours": 1}
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"mp": 10}, 30)
+	data := callTool(t, session, "get_system_stats", params)
+	require.NotContains(t, data["summary"], "avg_swap_pct")
+	require.NotContains(t, data["summary"], "max_swap_pct")
+
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"swap": []uint64{1000, 500}}, 20)
+	// records from agents before 0.21.1 only have the deprecated GB fields
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"s": 4, "su": 0}, 10)
+	data = callTool(t, session, "get_system_stats", params)
+	samples := data["samples"].([]any)
+	require.Len(t, samples, 3)
+	require.NotContains(t, samples[0], "swap_pct")
+	require.Equal(t, float64(0), samples[2].(map[string]any)["swap_pct"])
+	summary := data["summary"].(map[string]any)
+	require.Equal(t, float64(25), summary["avg_swap_pct"])
+	require.Equal(t, float64(50), summary["max_swap_pct"])
+
+	userSystem.Set("info", map[string]any{"sp": 0})
+	require.NoError(t, hub.Save(userSystem))
+	current := callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
+	require.Equal(t, float64(0), current["swap_pct"])
+}
+
 func TestMcpGetSystemStats(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)
@@ -1303,6 +1330,7 @@ func TestMcpSystemTags(t *testing.T) {
 	hub, user, _, server, _ := setupHub(t)
 	tagged := createSystem(t, hub, "tagged-system", user.Record.Id)
 	tagged.Set("tags", []string{"Prod", "eu"})
+	tagged.Set("info", map[string]any{"sp": 0})
 	require.NoError(t, hub.Save(tagged))
 	// another user's system with the same tag
 	other, err := hub.FindFirstRecordByData("systems", "name", "other-system")
@@ -1317,6 +1345,7 @@ func TestMcpSystemTags(t *testing.T) {
 	system := data["systems"].([]any)[0].(map[string]any)
 	require.Equal(t, "tagged-system", system["name"])
 	require.Equal(t, []any{"Prod", "eu"}, system["tags"])
+	require.Equal(t, float64(0), system["swap_pct"])
 
 	data = callTool(t, session, "list_systems", map[string]any{"tag": "missing"})
 	require.Equal(t, float64(0), data["count"])

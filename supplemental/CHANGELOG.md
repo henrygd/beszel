@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add a Swap usage column to the systems overview (#2140)
+
 - Add tags for systems (#87)
 
 - Keep the connection, pause state and active alerts when editing a system without changing its host or port
