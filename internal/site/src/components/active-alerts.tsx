@@ -14,7 +14,7 @@ function AlertTriggeredDesc({ alert }: { alert: AlertRecord }) {
 	// re-render when the unit changes, because formatAlertValue reads it without subscribing
 	useStore($userSettings, { keys: ["unitTemp"] })
 	if (info.triggeredDesc) {
-		return info.triggeredDesc()
+		return info.triggeredDesc(alert.value)
 	}
 	if (alert.name === "NetworkMonitorLoss") {
 		return <Trans>One or more monitors exceed {alert.value}% loss</Trans>

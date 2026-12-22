@@ -55,7 +55,7 @@ export const alertsHistoryColumns: ColumnDef<AlertsHistoryRecord>[] = [
 			const name = row.original.name
 			const info = alertInfo[name]
 			if (info?.triggeredDesc) {
-				return <span className="ps-2">{info.triggeredDesc()}</span>
+				return <span className="ps-2">{info.triggeredDesc(getValue() as number)}</span>
 			}
 			if (name === "Status") {
 				return <span className="ps-2">{t`Down`}</span>
