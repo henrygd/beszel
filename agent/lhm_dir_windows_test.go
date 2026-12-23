@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,4 +61,26 @@ func TestRemoveOutdatedLHMIgnoresErrors(t *testing.T) {
 	removeOutdatedLHM(base, "lhm-0.21.2")
 	_, err = os.Stat(filepath.Join(base, "lhm-0.20.0"))
 	assert.True(t, os.IsNotExist(err))
+}
+
+func TestCopyMissingFilesRestoresDeletedDLL(t *testing.T) {
+	src := fstest.MapFS{
+		"lhm/beszel_lhm.exe":              {Data: []byte("exe")},
+		"lhm/LibreHardwareMonitorLib.dll": {Data: []byte("dll")},
+	}
+	dest := t.TempDir()
+	exe, dll := filepath.Join(dest, "beszel_lhm.exe"), filepath.Join(dest, "LibreHardwareMonitorLib.dll")
+	require.NoError(t, copyMissingFiles(src, "lhm", dest))
+
+	// a temp cleaner deleted the DLL but not the executable, which must stay as it is
+	require.NoError(t, os.Remove(dll))
+	require.NoError(t, os.WriteFile(exe, []byte("in use"), 0o644))
+	require.NoError(t, copyMissingFiles(src, "lhm", dest))
+
+	got, err := os.ReadFile(dll)
+	require.NoError(t, err)
+	assert.Equal(t, "dll", string(got))
+	got, err = os.ReadFile(exe)
+	require.NoError(t, err)
+	assert.Equal(t, "in use", string(got))
 }

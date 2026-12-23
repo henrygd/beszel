@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"os"
@@ -132,12 +133,11 @@ func newlhmProcess() (*lhmProcess, error) {
 		return nil, fmt.Errorf("failed to create temp directory: %w", err)
 	}
 
-	// Only copy if executable doesn't exist. The folder name includes the agent
-	// version, so this is true on the first start of each release.
-	if _, err := os.Stat(execPath); os.IsNotExist(err) {
-		if err := copyEmbeddedDir(lhmFs, "lhm/bin/Release/net48", destDir); err != nil {
-			return nil, fmt.Errorf("failed to copy embedded directory: %w", err)
-		}
+	// Copy the files that don't exist, not only when the executable is missing: temp
+	// cleaners skip files in use, so they can leave the .exe but delete its DLLs, and
+	// the helper then crashes on every start.
+	if err := copyMissingFiles(lhmFs, "lhm/bin/Release/net48", destDir); err != nil {
+		return nil, fmt.Errorf("failed to copy embedded directory: %w", err)
 	}
 	removeOutdatedLHM(baseDir, filepath.Base(destDir))
 
@@ -342,9 +342,9 @@ func (lhm *lhmProcess) cleanup() {
 	}
 }
 
-// copyEmbeddedDir copies the embedded directory to the destination path
-func copyEmbeddedDir(fs embed.FS, srcPath, destPath string) error {
-	entries, err := fs.ReadDir(srcPath)
+// copyMissingFiles copies the files in srcPath that don't exist in destPath yet
+func copyMissingFiles(fsys fs.FS, srcPath, destPath string) error {
+	entries, err := fs.ReadDir(fsys, srcPath)
 	if err != nil {
 		return err
 	}
@@ -357,13 +357,17 @@ func copyEmbeddedDir(fs embed.FS, srcPath, destPath string) error {
 		destEntryPath := filepath.Join(destPath, entry.Name())
 
 		if entry.IsDir() {
-			if err := copyEmbeddedDir(fs, srcEntryPath, destEntryPath); err != nil {
+			if err := copyMissingFiles(fsys, srcEntryPath, destEntryPath); err != nil {
 				return err
 			}
 			continue
 		}
 
-		data, err := fs.ReadFile(srcEntryPath)
+		if _, err := os.Stat(destEntryPath); err == nil {
+			continue
+		}
+
+		data, err := fs.ReadFile(fsys, srcEntryPath)
 		if err != nil {
 			return err
 		}
