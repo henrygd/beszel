@@ -8,6 +8,7 @@ import DiskIoSheet from "../disk-io-sheet"
 import type { SystemData } from "../use-system-data"
 import { useStore } from "@nanostores/react"
 import { $userSettings } from "@/lib/stores"
+import { percentContentFormatter, percentTickFormatter, toPercent, usePercentUsage } from "./usage-percent"
 
 // Helpers for indexed dios/diosm access
 const dios =
@@ -34,12 +35,23 @@ export const diskDataFns = {
 		(name: string) =>
 		({ stats }: SystemStatsRecord) =>
 			stats?.efs?.[name]?.du ?? 0,
+	// usage as a percent of each record's disk size
+	usagePercent: ({ stats }: SystemStatsRecord) => toPercent(stats?.du ?? 0, stats?.d),
+	extraUsagePercent:
+		(name: string) =>
+		({ stats }: SystemStatsRecord) =>
+			toPercent(stats?.efs?.[name]?.du ?? 0, stats?.efs?.[name]?.d),
 	// inodes
 	inodesUsed: ({ stats }: SystemStatsRecord) => stats?.iu ?? 0,
 	extraInodesUsed:
 		(name: string) =>
 		({ stats }: SystemStatsRecord) =>
 			stats?.efs?.[name]?.iu ?? 0,
+	inodesPercent: ({ stats }: SystemStatsRecord) => toPercent(stats?.iu ?? 0, stats?.it),
+	extraInodesPercent:
+		(name: string) =>
+		({ stats }: SystemStatsRecord) =>
+			toPercent(stats?.efs?.[name]?.iu ?? 0, stats?.efs?.[name]?.it),
 	// throughput
 	read: ({ stats }: SystemStatsRecord) => stats?.dio?.[0] ?? 0,
 	readMax: ({ stats }: SystemStatsRecord) => stats?.diom?.[0] ?? 0,
@@ -121,6 +133,7 @@ export function RootDiskCharts({ systemData }: { systemData: SystemData }) {
 
 export function DiskUsageChart({ systemData, extraFsName }: { systemData: SystemData; extraFsName?: string }) {
 	const { chartData, grid, dataEmpty } = systemData
+	const percent = usePercentUsage()
 
 	let diskSize = chartData.systemStats?.at(-1)?.stats.d ?? NaN
 	if (extraFsName) {
@@ -139,22 +152,38 @@ export function DiskUsageChart({ systemData, extraFsName }: { systemData: System
 	return (
 		<ChartCard empty={dataEmpty} grid={grid} title={title} description={description}>
 			<AreaChartDefault
+				// remount when the unit changes, as the chart memoizes its series without their dataKey
+				key={percent ? "percent" : "bytes"}
 				chartData={chartData}
-				domain={[0, diskSize]}
-				tickFormatter={(val) => {
-					const { value, unit } = formatBytes(val * 1024, false, Unit.Bytes, true)
-					return `${toFixedFloat(value, value >= 10 ? 0 : 1)} ${unit}`
-				}}
-				contentFormatter={({ value }) => {
-					const { value: convertedValue, unit } = formatBytes(value * 1024, false, Unit.Bytes, true)
-					return `${decimalString(convertedValue)} ${unit}`
-				}}
+				domain={[0, percent ? 100 : diskSize]}
+				tickFormatter={
+					percent
+						? percentTickFormatter
+						: (val) => {
+								const { value, unit } = formatBytes(val * 1024, false, Unit.Bytes, true)
+								return `${toFixedFloat(value, value >= 10 ? 0 : 1)} ${unit}`
+							}
+				}
+				contentFormatter={
+					percent
+						? percentContentFormatter
+						: ({ value }) => {
+								const { value: convertedValue, unit } = formatBytes(value * 1024, false, Unit.Bytes, true)
+								return `${decimalString(convertedValue)} ${unit}`
+							}
+				}
 				dataPoints={[
 					{
 						label: t`Disk Usage`,
 						color: 4,
 						opacity: 0.4,
-						dataKey: extraFsName ? diskDataFns.extraUsage(extraFsName) : diskDataFns.usage,
+						dataKey: percent
+							? extraFsName
+								? diskDataFns.extraUsagePercent(extraFsName)
+								: diskDataFns.usagePercent
+							: extraFsName
+								? diskDataFns.extraUsage(extraFsName)
+								: diskDataFns.usage,
 					},
 				]}
 			></AreaChartDefault>
@@ -164,6 +193,7 @@ export function DiskUsageChart({ systemData, extraFsName }: { systemData: System
 
 export function InodeUsageChart({ systemData, extraFsName }: { systemData: SystemData; extraFsName?: string }) {
 	const { chartData, grid, dataEmpty } = systemData
+	const percent = usePercentUsage()
 
 	const hasInodes = chartData.systemStats?.some((record) => {
 		if (extraFsName) {
@@ -188,16 +218,24 @@ export function InodeUsageChart({ systemData, extraFsName }: { systemData: Syste
 	return (
 		<ChartCard empty={dataEmpty} grid={grid} title={title} description={description}>
 			<AreaChartDefault
+				// remount when the unit changes, as the chart memoizes its series without their dataKey
+				key={percent ? "percent" : "count"}
 				chartData={chartData}
-				domain={[0, inodesTotal]}
-				tickFormatter={(val) => formatCompactCount(val)}
-				contentFormatter={({ value }) => formatCompactCount(value)}
+				domain={[0, percent ? 100 : inodesTotal]}
+				tickFormatter={percent ? percentTickFormatter : (val) => formatCompactCount(val)}
+				contentFormatter={percent ? percentContentFormatter : ({ value }) => formatCompactCount(value)}
 				dataPoints={[
 					{
 						label: t`Inode Usage`,
 						color: 5,
 						opacity: 0.4,
-						dataKey: extraFsName ? diskDataFns.extraInodesUsed(extraFsName) : diskDataFns.inodesUsed,
+						dataKey: percent
+							? extraFsName
+								? diskDataFns.extraInodesPercent(extraFsName)
+								: diskDataFns.inodesPercent
+							: extraFsName
+								? diskDataFns.extraInodesUsed(extraFsName)
+								: diskDataFns.inodesUsed,
 					},
 				]}
 			></AreaChartDefault>

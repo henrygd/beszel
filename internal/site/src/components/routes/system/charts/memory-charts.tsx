@@ -12,6 +12,7 @@ import { dockerOrPodman } from "../chart-data"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
 import SwapSheet from "../swap-sheet"
 import type { SystemData } from "../use-system-data"
+import { percentContentFormatter, percentTickFormatter, toPercent, usePercentUsage } from "./usage-percent"
 
 /**
  * Converts deprecated GB memory values from records before 0.21.1 to bytes.
@@ -19,6 +20,9 @@ import type { SystemData } from "../use-system-data"
  * agents < 0.21.1, which is not migrated by the hub, and for stored records (kept up to 30 days).
  */
 const gbToBytes = (gb?: number) => (gb === undefined ? undefined : gb * 1024 ** 3)
+
+const memTotal = (stats?: SystemStatsRecord["stats"]) => stats?.mem?.[0] ?? gbToBytes(stats?.m)
+const swapTotal = (stats?: SystemStatsRecord["stats"]) => stats?.swap?.[0] ?? gbToBytes(stats?.s)
 
 const tickFormatter = (value: number) => {
 	const { value: convertedValue, unit } = formatBytes(value, false, Unit.Bytes)
@@ -46,8 +50,11 @@ export function MemoryChart({
 	maxValues: boolean
 }) {
 	const maxValSelect = isLongerChart ? <SelectAvgMax max={maxValues} /> : null
-	const lastStats = chartData.systemStats.at(-1)?.stats
-	const totalMem = lastStats?.mem?.[0] ?? gbToBytes(lastStats?.m) ?? 0
+	const percent = usePercentUsage()
+	const totalMem = memTotal(chartData.systemStats.at(-1)?.stats) ?? 0
+	// each record is divided by its own total, as the total can change over time (e.g. a resized VM)
+	const value = (stats: SystemStatsRecord["stats"], bytes: number | null | undefined) =>
+		percent ? toPercent(bytes, memTotal(stats)) : bytes
 	const hasZfsArc = chartData.systemStats.some((record) => record.stats?.mem?.[3] || record.stats?.mz)
 
 	return (
@@ -59,18 +66,20 @@ export function MemoryChart({
 			cornerEl={maxValSelect}
 		>
 			<AreaChartDefault
+				// remount when the unit changes, as the chart memoizes its series without their dataKey
+				key={percent ? "percent" : "bytes"}
 				chartData={chartData}
-				domain={[0, totalMem]}
+				domain={[0, percent ? 100 : totalMem]}
 				itemSorter={(a, b) => a.order - b.order}
 				maxToggled={showMax}
 				showTotal={true}
-				tickFormatter={tickFormatter}
-				contentFormatter={contentFormatter}
+				tickFormatter={percent ? percentTickFormatter : tickFormatter}
+				contentFormatter={percent ? percentContentFormatter : contentFormatter}
 				dataPoints={[
 					{
 						label: t`Used`,
 						dataKey: ({ stats }) =>
-							showMax ? (stats?.memm ?? gbToBytes(stats?.mm)) : (stats?.mem?.[1] ?? gbToBytes(stats?.mu)),
+							value(stats, showMax ? (stats?.memm ?? gbToBytes(stats?.mm)) : (stats?.mem?.[1] ?? gbToBytes(stats?.mu))),
 						color: 2,
 						opacity: 0.4,
 						stackId: "1",
@@ -82,7 +91,7 @@ export function MemoryChart({
 									label: "ZFS ARC",
 									// undefined when zero to keep ZFS ARC out of the tooltip
 									dataKey: ({ stats }: SystemStatsRecord) =>
-										showMax ? null : (stats?.mem?.[3] ?? gbToBytes(stats?.mz)) || undefined,
+										showMax ? null : value(stats, (stats?.mem?.[3] ?? gbToBytes(stats?.mz)) || undefined),
 									color: "hsla(175 60% 45% / 0.8)",
 									opacity: 0.5,
 									stackId: "1",
@@ -92,7 +101,7 @@ export function MemoryChart({
 						: []),
 					{
 						label: t`Cache / Buffers`,
-						dataKey: ({ stats }) => (showMax ? null : (stats?.mem?.[2] ?? gbToBytes(stats?.mb))),
+						dataKey: ({ stats }) => (showMax ? null : value(stats, stats?.mem?.[2] ?? gbToBytes(stats?.mb))),
 						color: "hsla(160 60% 45% / 0.5)",
 						opacity: 0.4,
 						stackId: "1",
@@ -177,8 +186,8 @@ export function SwapChart({
 }) {
 	const [sheetOpen, setSheetOpen] = useState(false)
 	const showAlways = useStore($userSettings, { keys: ["swapChart"] }).swapChart === "always"
-	const lastStats = chartData.systemStats.at(-1)?.stats
-	const totalSwap = lastStats?.swap?.[0] ?? gbToBytes(lastStats?.s) ?? 0
+	const percent = usePercentUsage()
+	const totalSwap = swapTotal(chartData.systemStats.at(-1)?.stats) ?? 0
 	// Many systems have swap configured but never use it, so by default the chart only
 	// shows if swap was used in the chart range. Never show it without swap configured.
 	const visible =
@@ -198,15 +207,20 @@ export function SwapChart({
 			cornerEl={cornerEl}
 		>
 			<AreaChartDefault
+				// remount when the unit changes, as the chart memoizes its series without their dataKey
+				key={percent ? "percent" : "bytes"}
 				chartData={chartData}
-				domain={[0, totalSwap]}
-				contentFormatter={contentFormatter}
-				tickFormatter={tickFormatter}
+				domain={[0, percent ? 100 : totalSwap]}
+				contentFormatter={percent ? percentContentFormatter : contentFormatter}
+				tickFormatter={percent ? percentTickFormatter : tickFormatter}
 				dataPoints={[
 					{
 						label: t`Used`,
 						// su is omitted when zero in records before 0.21.1
-						dataKey: ({ stats }) => stats && (stats.swap?.[1] ?? gbToBytes(stats.su ?? 0)),
+						dataKey: ({ stats }) => {
+							const used = stats && (stats.swap?.[1] ?? gbToBytes(stats.su ?? 0))
+							return percent ? toPercent(used, swapTotal(stats)) : used
+						},
 						color: 2,
 						opacity: 0.4,
 					},

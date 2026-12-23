@@ -500,6 +500,8 @@ export interface UserSettings {
 	containerColors?: "usage" | "consistent"
 	/** swap chart: shown when swap was used in the chart range (default), or whenever swap is configured */
 	swapChart?: "used" | "always"
+	/** memory, swap, disk and inode usage charts: absolute values (default) or percent of the total */
+	usageChartUnit?: "bytes" | "percent"
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
