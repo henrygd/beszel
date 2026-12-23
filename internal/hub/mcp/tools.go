@@ -35,12 +35,14 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	h := &mcphub{app: app}
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_systems",
-		Description: "List monitored systems visible to the authenticated user with current CPU, memory, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
-			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors.",
+		Description: "List monitored systems visible to the authenticated user with tags, current CPU, memory, swap, disk, inode, bandwidth, temperature, battery, Wi-Fi signal and status. " +
+			"temp_c is the highest sensor (or the agent's configured primary sensor); use get_system for all sensors. " +
+			"Pass tag to list only systems with that tag (ignoring case).",
 	}, h.listSystems)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
-		Name:        "get_system",
-		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal and TCP connections) for one system, looked up by name or id.",
+		Name: "get_system",
+		Description: "Get hardware details and current usage (including temperatures, GPUs, fans, battery, Wi-Fi signal, TCP connections and swap) for one system, looked up by name or id. " +
+			"swap_io_bps is omitted when the agent doesn't report it.",
 	}, h.getSystem)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_system_stats",
@@ -51,6 +53,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"Samples are averages over each record's interval; the summary's max CPU, memory, bandwidth and disk I/O values are the peaks within those intervals, " +
 			"each with the time of the record holding it (the peak falls within the interval ending at that time). " +
 			"net_errors and net_discards are the number of network packet errors and discards in each record's interval, omitted when zero or not reported. " +
+			"swap_pct is swap utilization, omitted when not reported. " +
 			"inodes_pct is the root filesystem's inode usage, omitted when not reported.",
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
@@ -102,8 +105,10 @@ type systemSummary struct {
 	Name         string              `json:"name"`
 	Host         string              `json:"host,omitempty"`
 	Status       string              `json:"status"`
+	Tags         []string            `json:"tags,omitempty"`
 	Cpu          float64             `json:"cpu_pct,omitzero"`
 	Mem          float64             `json:"memory_pct,omitzero"`
+	SwapPct      *float64            `json:"swap_pct,omitempty"`
 	Disk         float64             `json:"disk_pct,omitzero"`
 	Inodes       float64             `json:"inodes_pct,omitzero"`    // root filesystem
 	Bandwidth    *uint64             `json:"bandwidth_bps,omitzero"` // aggregate bytes/sec
@@ -144,6 +149,7 @@ type systemCurrent struct {
 	Fans         map[string]uint16         `json:"fans,omitempty"`         // fan -> RPM
 	Swap         *[2]uint64                `json:"swap_bytes,omitempty"`   // [total, used] bytes
 	Tcp          *tcpConnections           `json:"tcp_connections,omitempty"`
+	SwapIO       *[2]uint64                `json:"swap_io_bps,omitempty"` // [in, out], omitted when the agent doesn't report it
 }
 
 // tcpConnections holds TCP socket counts reported by Linux agents.
@@ -204,6 +210,8 @@ type statsSummary struct {
 	AvgMem           float64     `json:"avg_memory_pct"`
 	MaxMem           float64     `json:"max_memory_pct"`
 	MaxMemTime       string      `json:"max_memory_time,omitempty"` // RFC3339
+	AvgSwap          *float64    `json:"avg_swap_pct,omitempty"`
+	MaxSwap          *float64    `json:"max_swap_pct,omitempty"`
 	AvgDisk          float64     `json:"avg_disk_pct"`
 	MaxDisk          float64     `json:"max_disk_pct"`
 	AvgInodes        *float64    `json:"avg_inodes_pct,omitempty"` // over records with inode data
@@ -220,6 +228,7 @@ type statsSample struct {
 	Time      string   `json:"time"` // RFC3339
 	Cpu       float64  `json:"cpu_pct"`
 	Mem       float64  `json:"memory_pct"`
+	SwapPct   *float64 `json:"swap_pct,omitempty"`
 	Disk      float64  `json:"disk_pct"`
 	Inodes    *float64 `json:"inodes_pct,omitempty"` // omitted when not reported
 	NetSent   uint64   `json:"net_sent_bps,omitzero"`
@@ -248,13 +257,34 @@ type alertSummary struct {
 // listVisibleSystems returns up to maxListRecords systems visible to the auth
 // record, sorted by name, plus whether more exist beyond the cap.
 func (h *mcphub) listVisibleSystems(auth *core.Record) ([]*core.Record, bool, error) {
-	params := dbx.Params{}
-	filter := ""
-	if !auth.IsSuperuser() && !shareAllSystems() {
-		filter = "users.id ?= {:uid}"
-		params["uid"] = auth.Id
-	}
+	filter, params := visibleSystemsFilter(auth)
 	return h.findLimited("systems", filter, "name", maxListRecords, params)
+}
+
+// listVisibleSystemsWithTag is listVisibleSystems for only the systems with a
+// tag, ignoring case. Filters can't match values inside a JSON array, so it
+// loads every visible system and filters them here.
+func (h *mcphub) listVisibleSystemsWithTag(auth *core.Record, tag string) ([]*core.Record, bool, error) {
+	filter, params := visibleSystemsFilter(auth)
+	records, err := h.app.FindRecordsByFilter("systems", filter, "name", 0, 0, params)
+	if err != nil {
+		return nil, false, err
+	}
+	records = slices.DeleteFunc(records, func(record *core.Record) bool {
+		return !slices.ContainsFunc(record.GetStringSlice("tags"), func(t string) bool { return strings.EqualFold(t, tag) })
+	})
+	if len(records) > maxListRecords {
+		return records[:maxListRecords], true, nil
+	}
+	return records, false, nil
+}
+
+// visibleSystemsFilter returns the filter for systems visible to the auth record.
+func visibleSystemsFilter(auth *core.Record) (string, dbx.Params) {
+	if auth.IsSuperuser() || shareAllSystems() {
+		return "", nil
+	}
+	return "users.id ?= {:uid}", dbx.Params{"uid": auth.Id}
 }
 
 // newSystemSummary builds the common fields from a system record.
@@ -264,11 +294,13 @@ func newSystemSummary(record *core.Record) systemSummary {
 		Name:   record.GetString("name"),
 		Host:   record.GetString("host"),
 		Status: record.GetString("status"),
+		Tags:   record.GetStringSlice("tags"),
 	}
 	var info system.Info
 	if err := record.UnmarshalJSONField("info", &info); err == nil {
 		s.Cpu = info.Cpu
 		s.Mem = info.MemPct
+		s.SwapPct = info.SwapPct
 		s.Disk = info.DiskPct
 		s.Inodes = info.InodesPct
 		s.AgentVersion = info.AgentVersion
@@ -317,13 +349,23 @@ func newSystemSummary(record *core.Record) systemSummary {
 
 type noParams struct{}
 
+type listSystemsParams struct {
+	Tag string `json:"tag,omitempty" jsonschema:"only systems with this tag (case-insensitive)"`
+}
+
 // listSystems returns all visible systems with current usage.
-func (h *mcphub) listSystems(ctx context.Context, req *mcpsdk.CallToolRequest, _ noParams) (*mcpsdk.CallToolResult, systemList, error) {
+func (h *mcphub) listSystems(ctx context.Context, req *mcpsdk.CallToolRequest, params listSystemsParams) (*mcpsdk.CallToolResult, systemList, error) {
 	auth, err := h.authRecord(ctx)
 	if err != nil {
 		return nil, systemList{}, err
 	}
-	records, hasMore, err := h.listVisibleSystems(auth)
+	var records []*core.Record
+	var hasMore bool
+	if tag := strings.TrimSpace(params.Tag); tag != "" {
+		records, hasMore, err = h.listVisibleSystemsWithTag(auth, tag)
+	} else {
+		records, hasMore, err = h.listVisibleSystems(auth)
+	}
 	if err != nil {
 		return nil, systemList{}, err
 	}
@@ -401,7 +443,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 	if err := record.UnmarshalJSONField("stats", &s); err != nil {
 		return nil, err
 	}
-	current := &systemCurrent{}
+	current := &systemCurrent{SwapIO: s.SwapIO}
 	if len(s.Temperatures) > 0 {
 		current.Temperatures = s.Temperatures
 	}
@@ -443,7 +485,7 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 		current.Filesystems = filesystems
 	}
 	if current.Temperatures == nil && current.Gpus == nil && current.Filesystems == nil &&
-		current.Fans == nil && current.Swap == nil && current.Tcp == nil {
+		current.Fans == nil && current.Swap == nil && current.Tcp == nil && current.SwapIO == nil {
 		return nil, nil
 	}
 	return current, nil
@@ -654,7 +696,7 @@ type decodedStat struct {
 func newStatsSample(recordTime string, s system.Stats) statsSample {
 	sample := statsSample{
 		Time: recordTime,
-		Cpu:  s.Cpu, Mem: s.MemPct, Disk: s.DiskPct,
+		Cpu:  s.Cpu, Mem: s.MemPct, SwapPct: s.SwapUsedPct(), Disk: s.DiskPct,
 	}
 	if s.InodesTotal > 0 {
 		pct := math.Round(s.InodesUsed/s.InodesTotal*100*100) / 100
@@ -708,6 +750,7 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		return summary
 	}
 	var avgBandwidth, maxBandwidth, avgDiskIO, maxDiskIO [2]float64
+	var swapSum, swapMax, swapCount float64
 	var inodesSum, inodesMax, inodesCount float64
 	count := float64(len(decoded))
 	for _, item := range decoded {
@@ -726,6 +769,11 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 		summary.MaxDisk = max(summary.MaxDisk, s.DiskPct)
 		// sample conversion applies the deprecated-field fallbacks
 		sample := newStatsSample("", s)
+		if sample.SwapPct != nil {
+			swapSum += *sample.SwapPct
+			swapMax = max(swapMax, *sample.SwapPct)
+			swapCount++
+		}
 		if sample.Inodes != nil {
 			inodesSum += *sample.Inodes
 			inodesMax = max(inodesMax, *sample.Inodes)
@@ -757,6 +805,9 @@ func summarizeStats(decoded []decodedStat) statsSummary {
 	summary.AvgCpu /= count
 	summary.AvgMem /= count
 	summary.AvgDisk /= count
+	if swapCount > 0 {
+		summary.AvgSwap, summary.MaxSwap = new(swapSum/swapCount), &swapMax
+	}
 	if inodesCount > 0 {
 		avgInodes := inodesSum / inodesCount
 		summary.AvgInodes, summary.MaxInodes = &avgInodes, &inodesMax

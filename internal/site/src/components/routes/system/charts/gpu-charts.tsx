@@ -85,7 +85,6 @@ export function GpuPowerChart({
 			description={t`Average power consumption of GPUs`}
 		>
 			<LineChartDefault
-				legend={dataPoints.length > 1}
 				chartData={chartData}
 				dataPoints={dataPoints}
 				itemSorter={(a: { value: number }, b: { value: number }) => b.value - a.value}
@@ -121,7 +120,6 @@ export function GpuCharts({
 					{children}
 					{hasGpuEnginesData && (
 						<ChartCard
-							legend={true}
 							empty={dataEmpty}
 							grid={grid}
 							title={t`GPU Engines`}
@@ -234,7 +232,6 @@ function GpuEnginesChart({ chartData }: { chartData: ChartData }) {
 
 	return (
 		<LineChartDefault
-			legend={true}
 			chartData={chartData}
 			dataPoints={dataPoints}
 			tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}

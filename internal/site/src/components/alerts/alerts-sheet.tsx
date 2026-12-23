@@ -266,8 +266,9 @@ export function AlertContent({
 	const noDuration = alertData.noDuration === true
 	/** Binary alerts have no threshold to configure */
 	const noThreshold = !!singleDescription || alertData.noThreshold === true
+	const { valueOptions } = alertData
 	/** Whether enabling the alert reveals anything to configure */
-	const hasControls = !(noThreshold && noDuration)
+	const hasControls = !(noThreshold && noDuration) || !!valueOptions
 
 	const [checked, setChecked] = useState(global ? false : !!alert)
 	const [min, setMin] = useState(alert?.min || (noDuration ? 0 : 10))
@@ -363,6 +364,32 @@ export function AlertContent({
 			{checked && hasControls && (
 				<div className="grid sm:grid-cols-2 mt-1.5 gap-5 px-4 pb-5 tabular-nums text-muted-foreground">
 					<Suspense fallback={<div className="h-10" />}>
+						{valueOptions && (
+							<div className="col-span-full">
+								<p id={`v${name}`} className="text-sm block h-6">
+									{valueOptions.label()}
+								</p>
+								<Select
+									value={String(value)}
+									onValueChange={(selected) => {
+										const next = Number(selected)
+										setValue(next)
+										sendUpsert(min, next)
+									}}
+								>
+									<SelectTrigger aria-labelledby={`v${name}`} className="h-8 w-full sm:w-64">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{valueOptions.options.map((option) => (
+											<SelectItem key={option.value} value={String(option.value)}>
+												{option.label()}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						)}
 						{!noThreshold && (
 							<div className={cn(noDuration && "col-span-full")}>
 								<p id={`v${name}`} className="text-sm block h-6">
