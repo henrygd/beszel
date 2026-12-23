@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add an option to show memory, swap, disk and inode usage charts as a percentage (#747)
+- Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
 
 - Detect OpenBSD as its own operating system instead of Linux (#2964)
 
