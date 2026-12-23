@@ -84,7 +84,7 @@
 
 - Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)
 
-- Fix the MCP server reporting the last edit of a system as its last seen time
+- Fix the MCP server reporting the last edit of a system as its last seen time (#3099)
 
 - Add an API keys settings page (#2786)
 
