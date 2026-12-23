@@ -287,9 +287,10 @@ func (lhm *lhmProcess) getTemps(ctx context.Context) (temps []sensors.Temperatur
 	if len(temps) == 0 && len(fans) == 0 {
 		lhm.consecutiveNoSensors++
 		if lhm.consecutiveNoSensors >= 3 {
-			lhm.stoppedNoSensors = true
 			slog.Warn(errNoSensors.Error())
 			lhm.cleanup()
+			// cleanup resets this, so set it afterwards
+			lhm.stoppedNoSensors = true
 		}
 		return sensors.TemperaturesWithContext(ctx)
 	}
