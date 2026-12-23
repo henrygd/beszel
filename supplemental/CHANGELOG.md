@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Serve the Proxmox Guests page with a 200 status instead of 404
+- Serve the Proxmox Guests page with a 200 status instead of 404 (#3101)
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
 
