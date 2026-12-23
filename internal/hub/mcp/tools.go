@@ -82,7 +82,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.listAlertEvents)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_services",
-		Description: "List systemd services with state, CPU and memory usage. " +
+		Description: "List systemd services and timers (names ending in .timer) with state, CPU and memory usage. " +
 			"Omit system to search all visible systems at once; use state=failed to spot broken services anywhere.",
 	}, h.listServices)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
@@ -1227,6 +1227,8 @@ var serviceSubStateNames = map[uint]string{
 	uint(systemd.SubStateExited):  "exited",
 	uint(systemd.SubStateFailed):  "failed",
 	uint(systemd.SubStateUnknown): "unknown",
+	uint(systemd.SubStateWaiting): "waiting",
+	uint(systemd.SubStateElapsed): "elapsed",
 }
 
 type listServicesParams struct {

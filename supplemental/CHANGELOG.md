@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Show the schedule, last run, next run and last result of monitored systemd timers (#3073)
+
 - Add a Swap usage column to the systems overview (#2140)
 
 - Add tags for systems (#87)

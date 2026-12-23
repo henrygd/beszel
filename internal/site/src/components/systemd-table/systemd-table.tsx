@@ -469,7 +469,26 @@ function SystemdSheet({
 		)
 	})()
 
-	const statusTextValue = details?.Result
+	const isTimer = service.name.endsWith(".timer")
+	// A timer's own result is only useful if it failed. Otherwise it reads as if its service succeeded.
+	const statusTextValue = isTimer && details?.Result === "success" ? undefined : details?.Result
+
+	const jobResultValue = details?.JobResult && (
+		<div className="flex items-center gap-2">
+			<div
+				className={cn(
+					"w-2 h-2 rounded-full flex-shrink-0",
+					details.JobResult === "success"
+						? "bg-green-500"
+						: details.JobResult === "running"
+							? "bg-yellow-500"
+							: "bg-red-500"
+				)}
+			/>
+			{details.JobExitStatus ? `${details.JobResult} (${details.JobExitStatus})` : details.JobResult}
+		</div>
+	)
+	const jobDuration = formatCpuTime((details?.JobDurationUSec ?? 0) * 1000)
 
 	const cpuTime = formatCpuTime(details?.CPUUsageNSec)
 	const tasks = formatTasks(details?.TasksCurrent, details?.TasksMax)
@@ -594,7 +613,7 @@ function SystemdSheet({
 									)}
 									{renderRow("unitFile", t`Unit file`, details?.FragmentPath, true)}
 									{renderRow("active", t`Active state`, activeStateValue, true)}
-									{renderRow("status", t`Status`, statusTextValue, true)}
+									{renderRow("status", t`Status`, statusTextValue, !isTimer)}
 									{renderRow(
 										"documentation",
 										t`Documentation`,
@@ -607,25 +626,46 @@ function SystemdSheet({
 						</div>
 					</div>
 
-					<div>
-						<h3 className="text-sm font-medium mb-3">
-							<Trans>Runtime Metrics</Trans>
-						</h3>
-						<div className="border rounded-md">
-							<table className="w-full text-sm">
-								<tbody>
-									{renderRow("mainPid", t`Main PID`, mainPidValue, true)}
-									{renderRow("execMainPid", t`Exec main PID`, execMainPidValue)}
-									{renderRow("tasks", t`Tasks`, tasks, true)}
-									{renderRow("cpuTime", t`CPU time`, cpuTime)}
-									{renderRow("memory", t`Memory`, memoryCurrent, true)}
-									{renderRow("memoryPeak", capitalize(t`Memory Peak`), memoryPeak)}
-									{renderRow("memoryLimit", t`Memory limit`, memoryLimit)}
-									{renderRow("restarts", t`Restarts`, restartsValue, true)}
-								</tbody>
-							</table>
+					{details?.TimerSchedule && (
+						<div>
+							<h3 className="text-sm font-medium mb-3">
+								<Trans>Timer</Trans>
+							</h3>
+							<div className="border rounded-md">
+								<table className="w-full text-sm">
+									<tbody>
+										{renderRow("schedule", t`Schedule`, details.TimerSchedule.join(", ") || undefined, true)}
+										{renderRow("lastRun", t`Last run`, formatTimestamp(details.LastTriggerUSec), true)}
+										{renderRow("lastResult", t`Last result`, jobResultValue, true)}
+										{renderRow("lastDuration", t`Last duration`, jobDuration)}
+										{renderRow("nextRun", t`Next run`, formatTimestamp(details.NextElapseUSec), true)}
+									</tbody>
+								</table>
+							</div>
 						</div>
-					</div>
+					)}
+
+					{!isTimer && (
+						<div>
+							<h3 className="text-sm font-medium mb-3">
+								<Trans>Runtime Metrics</Trans>
+							</h3>
+							<div className="border rounded-md">
+								<table className="w-full text-sm">
+									<tbody>
+										{renderRow("mainPid", t`Main PID`, mainPidValue, true)}
+										{renderRow("execMainPid", t`Exec main PID`, execMainPidValue)}
+										{renderRow("tasks", t`Tasks`, tasks, true)}
+										{renderRow("cpuTime", t`CPU time`, cpuTime)}
+										{renderRow("memory", t`Memory`, memoryCurrent, true)}
+										{renderRow("memoryPeak", capitalize(t`Memory Peak`), memoryPeak)}
+										{renderRow("memoryLimit", t`Memory limit`, memoryLimit)}
+										{renderRow("restarts", t`Restarts`, restartsValue, true)}
+									</tbody>
+								</table>
+							</div>
+						</div>
+					)}
 
 					<div className="hidden has-[tr]:block">
 						<h3 className="text-sm font-medium mb-3">

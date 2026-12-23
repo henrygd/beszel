@@ -1078,7 +1078,7 @@ func TestMcpListServices(t *testing.T) {
 	})
 	require.NoError(t, err)
 	_, err = beszelTests.CreateRecord(hub, "systemd_services", map[string]any{
-		"system": findSystemByName(t, hub, "user-system-2").Id, "name": "sshd.service", "state": 0, "sub": 1,
+		"system": findSystemByName(t, hub, "user-system-2").Id, "name": "backup.timer", "state": 0, "sub": 5,
 		"cpu": 0.5, "memory": 900000,
 	})
 	require.NoError(t, err)
@@ -1110,7 +1110,8 @@ func TestMcpListServices(t *testing.T) {
 	data = callTool(t, session, "list_services", map[string]any{"sort": "memory"})
 	services = data["services"].([]any)
 	require.Len(t, services, 2)
-	require.Equal(t, "sshd.service", services[0].(map[string]any)["name"])
+	require.Equal(t, "backup.timer", services[0].(map[string]any)["name"])
+	require.Equal(t, "waiting", services[0].(map[string]any)["sub"])
 	require.Equal(t, "user-system-2", services[0].(map[string]any)["system"])
 
 	require.Contains(t, callToolError(t, session, "list_services", map[string]any{"state": "broken"}), "invalid state")
