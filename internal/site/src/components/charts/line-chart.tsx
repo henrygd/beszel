@@ -44,7 +44,6 @@ export default function LineChartDefault({
 	domain,
 	domain2,
 	max2,
-	legend,
 	itemSorter,
 	showTotal = false,
 	reverseStackOrder = false,
@@ -71,7 +70,6 @@ export default function LineChartDefault({
 	domain?: AxisDomain
 	/** Domain for the right axis, when any dataPoint uses it. */
 	domain2?: AxisDomain
-	legend?: boolean
 	showTotal?: boolean
 	// biome-ignore lint/suspicious/noExplicitAny: recharts tooltip item interop
 	itemSorter?: (a: any, b: any) => number
@@ -214,7 +212,7 @@ export default function LineChartDefault({
 						}
 					/>
 					{Lines}
-					{legend && <ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />}
+					<ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />
 				</LineChart>
 			</ChartContainer>
 		)
