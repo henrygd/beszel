@@ -94,7 +94,7 @@
 
 - Add filtering and grouping of containers by Docker stack or Compose project (#2826)
 
-- Fix sorting by name, system, image and status when containers are grouped by stack
+- Fix sorting by name, system, image and status when containers are grouped by stack (#3097)
 
 - Add the last btrfs scrub to storage pools, with progress while a scrub is running (#2986)
 
