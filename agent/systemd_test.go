@@ -378,7 +378,7 @@ func TestGetServicePatterns(t *testing.T) {
 
 func TestAddTimerDetails(t *testing.T) {
 	now := time.UnixMicro(1_800_000_000_000_000)
-	uptime := time.Hour
+	monotonicNow := time.Hour
 	hour := uint64(time.Hour / time.Microsecond)
 	calendarNext := uint64(now.UnixMicro()) + 2*hour
 
@@ -436,7 +436,7 @@ func TestAddTimerDetails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			details := systemd.ServiceDetails{}
-			addTimerDetails(details, tt.props, now, uptime)
+			addTimerDetails(details, tt.props, now, monotonicNow)
 			assert.Equal(t, tt.last, details["LastTriggerUSec"])
 			assert.Equal(t, tt.next, details["NextElapseUSec"])
 			assert.Equal(t, tt.schedule, details["TimerSchedule"])
