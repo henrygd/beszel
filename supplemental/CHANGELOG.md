@@ -84,6 +84,8 @@
 
 - Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)
 
+- Fix the MCP server reporting the last edit of a system as its last seen time
+
 - Add an API keys settings page (#2786)
 
 - Add `AGENT_LISTEN` to serve the agent endpoint on a separate port (#2817)
