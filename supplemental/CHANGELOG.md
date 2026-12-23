@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Rename the "Sync charts" view option to "Mouseover sync"
+
 - Detect OpenBSD as its own operating system instead of Linux (#2964)
 
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)

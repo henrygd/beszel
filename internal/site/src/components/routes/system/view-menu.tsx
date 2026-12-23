@@ -145,7 +145,7 @@ export function ViewMenu({
 					]}
 				/>
 				<ViewOption
-					label={<Trans>Sync charts</Trans>}
+					label={<Trans>Mouseover sync</Trans>}
 					value={chartSync}
 					onChange={setChartSync}
 					options={[
