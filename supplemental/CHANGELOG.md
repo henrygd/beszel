@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper
+- Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper (#3089)
 
 - Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
 
