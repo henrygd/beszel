@@ -61,6 +61,11 @@ function setSwapChart(swapChart: UserSettings["swapChart"]) {
 	queueUserSettings({ swapChart })
 }
 
+function setUsageChartUnit(usageChartUnit: UserSettings["usageChartUnit"]) {
+	$userSettings.setKey("usageChartUnit", usageChartUnit)
+	queueUserSettings({ usageChartUnit })
+}
+
 function setContainerColors(containerColors: UserSettings["containerColors"]) {
 	$userSettings.setKey("containerColors", containerColors)
 	queueUserSettings({ containerColors })
@@ -82,8 +87,8 @@ export function ViewMenu({
 	setChartSync: (mode: ChartSync) => void
 }) {
 	const { t } = useLingui()
-	const { cpuFixed, containerColors, swapChart } = useStore($userSettings, {
-		keys: ["cpuFixed", "containerColors", "swapChart"],
+	const { cpuFixed, containerColors, swapChart, usageChartUnit } = useStore($userSettings, {
+		keys: ["cpuFixed", "containerColors", "swapChart", "usageChartUnit"],
 	})
 
 	return (
@@ -121,6 +126,15 @@ export function ViewMenu({
 					options={[
 						{ value: "dynamic", label: <Trans>Dynamic</Trans> },
 						{ value: "fixed", label: "0–100%" },
+					]}
+				/>
+				<ViewOption
+					label={<Trans>Memory and disk usage</Trans>}
+					value={usageChartUnit ?? "bytes"}
+					onChange={setUsageChartUnit}
+					options={[
+						{ value: "bytes", label: <Trans context="Usage chart option: absolute sizes">Size</Trans> },
+						{ value: "percent", label: <Trans context="Usage chart option: percent of total">Percent</Trans> },
 					]}
 				/>
 				<ViewOption
