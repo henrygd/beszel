@@ -2,6 +2,8 @@
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
 
+- Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper (#3089)
+
 - Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
 
 - Detect OpenBSD as its own operating system instead of Linux (#2964)
