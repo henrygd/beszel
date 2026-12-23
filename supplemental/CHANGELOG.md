@@ -32,7 +32,7 @@
 
 - Show legends on all charts
 
-- Hide the disk I/O chart of filesystems that have no I/O stats, such as tmpfs (#1275)
+- Hide the disk I/O chart of filesystems that have no I/O stats, such as tmpfs (#1275, #3095)
 
 - Limit chart legends to 5 items on narrow charts (#3070)
 
