@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add an option to show memory, swap, disk and inode usage charts as a percentage (#747)
+
 - Detect OpenBSD as its own operating system instead of Linux (#2964)
 
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)
