@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none
+- Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
 
 - Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
 
