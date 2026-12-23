@@ -78,7 +78,7 @@
 
 - Show update counts for offline and paused systems (#2601)
 
-- Fix package update counts disappearing when a system is paused
+- Fix package update counts disappearing when a system is paused (#3092)
 
 - Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
 
