@@ -37,6 +37,8 @@ function groupedRows(data: ContainerRecord[], sorting: SortingState = [{ id: "na
 	const table = createTable<ContainerRecord>({
 		data,
 		columns: containerChartCols,
+		// same as in containers-table.tsx
+		defaultColumn: { sortUndefined: "last", aggregatedCell: undefined, aggregationFn: undefined },
 		getCoreRowModel: getCoreRowModel(),
 		getGroupedRowModel: getGroupedRowModel(),
 		getSortedRowModel: getSortedRowModel(),
@@ -77,5 +79,22 @@ describe("containers grouped by stack", () => {
 		// cpu inverts sorting, so ascending puts the highest first
 		const rows = groupedRows(data, [{ id: "cpu", desc: false }])
 		expect(rows.map((row) => row.original.stack || row.original.name)).toEqual(["immich", "zz-solo", "aa-solo"])
+	})
+
+	test("stacks sort by columns that have no total", () => {
+		const mixed = [
+			{ ...ctr("a1", "zzz-server", "immich", 0, 0), image: "b", status: "Up 2 hours" },
+			{ ...ctr("b1", "aa-solo", "", 0, 0), image: "c", status: "Up 3 days" },
+			{ ...ctr("c1", "zz-solo", "", 0, 0), image: "a", status: "Up 5 minutes" },
+		]
+		const order = (id: string, desc: boolean) =>
+			groupedRows(mixed, [{ id, desc }]).map((row) => row.original.stack || row.original.name)
+		expect(order("name", false)).toEqual(["aa-solo", "immich", "zz-solo"])
+		expect(order("name", true)).toEqual(["zz-solo", "immich", "aa-solo"])
+		// same system, so by the name shown
+		expect(order("system", false)).toEqual(["aa-solo", "immich", "zz-solo"])
+		expect(order("image", false)).toEqual(["zz-solo", "immich", "aa-solo"])
+		// status inverts sorting, so ascending puts the longest running first
+		expect(order("status", false)).toEqual(["aa-solo", "immich", "zz-solo"])
 	})
 })

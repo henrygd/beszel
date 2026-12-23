@@ -83,11 +83,14 @@ const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
 const rowName = (row: Row<ContainerRecord>) =>
 	row.getIsGrouped() && row.original.stack ? row.original.stack : row.original.name
 
+// Stack rows have no value in columns without an aggregationFn. `sortUndefined: false` keeps the
+// table default from ordering them before the sortingFn, which uses the record instead.
 export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
 		id: "name",
 		meta: { label: () => t`Name`, Icon: ContainerIcon },
 		enableHiding: false,
+		sortUndefined: false,
 		sortingFn: (a, b) => rowName(a).localeCompare(rowName(b)),
 		accessorFn: (record) => record.name,
 		header: sortableHeader,
@@ -109,6 +112,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "system",
 		meta: { label: () => t`System`, Icon: ServerIcon },
 		accessorFn: (record) => record.system,
+		sortUndefined: false,
 		sortingFn: (a, b) => {
 			const allSystems = $allSystemsById.get()
 			const systemNameA = allSystems[a.original.system]?.name ?? ""
@@ -117,7 +121,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 			if (primary !== 0) {
 				return primary
 			}
-			return a.original.name.localeCompare(b.original.name)
+			return rowName(a).localeCompare(rowName(b))
 		},
 		header: sortableHeader,
 		cell: ({ getValue }) => {
@@ -269,6 +273,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
 		id: "image",
 		meta: { label: () => t({ message: "Image", context: "Docker image" }), Icon: LayersIcon },
+		sortUndefined: false,
 		sortingFn: (a, b) => a.original.image.localeCompare(b.original.image),
 		accessorFn: (record) => record.image,
 		header: sortableHeader,
@@ -300,6 +305,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		meta: { label: () => t`Status`, Icon: HourglassIcon },
 		accessorFn: (record) => record.status,
 		invertSorting: true,
+		sortUndefined: false,
 		sortingFn: (a, b) => getStatusValue(a.original.status) - getStatusValue(b.original.status),
 		header: sortableHeader,
 		cell: ({ getValue }) => {
