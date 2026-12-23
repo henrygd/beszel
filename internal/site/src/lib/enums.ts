@@ -4,6 +4,7 @@ export enum Os {
 	Darwin,
 	Windows,
 	FreeBSD,
+	OpenBSD,
 }
 
 /** Type of chart */

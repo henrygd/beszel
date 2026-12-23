@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Detect OpenBSD as its own operating system instead of Linux (#2964)
+
+- Add a TCP connections chart (established, time wait, total) on Linux (#2796)
+
 - Show the schedule, last run, next run and last result of monitored systemd timers (#3073)
 
 - Add a Swap usage column to the systems overview (#2140)
