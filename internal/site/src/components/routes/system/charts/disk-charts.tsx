@@ -8,6 +8,7 @@ import DiskIoSheet from "../disk-io-sheet"
 import type { SystemData } from "../use-system-data"
 import { useStore } from "@nanostores/react"
 import { $userSettings } from "@/lib/stores"
+import { hasDiskIO } from "./disk-io"
 import { percentContentFormatter, percentTickFormatter, toPercent, usePercentUsage } from "./usage-percent"
 
 // Helpers for indexed dios/diosm access
@@ -248,7 +249,7 @@ export function DiskIOChart({ systemData, extraFsName }: { systemData: SystemDat
 	const maxValSelect = isLongerChart ? <SelectAvgMax max={maxValues} /> : null
 	const userSettings = useStore($userSettings)
 
-	if (!chartData.systemStats?.length) {
+	if (!chartData.systemStats?.length || !hasDiskIO(chartData.systemStats, extraFsName)) {
 		return null
 	}
 

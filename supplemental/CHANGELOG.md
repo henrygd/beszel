@@ -32,6 +32,8 @@
 
 - Show legends on all charts
 
+- Hide the disk I/O chart of filesystems that have no I/O stats, such as tmpfs (#1275)
+
 - Limit chart legends to 5 items on narrow charts (#3070)
 
 - List containers with the most usage first in container chart legends
