@@ -45,6 +45,12 @@ func TestOAuthUserRole(t *testing.T) {
 		// admin and unknown values must never be granted through self-registration
 		{`{}`, "admin", "user"},
 		{`{"role":"readonly"}`, "bogus", "user"},
+		// role modifiers are ignored
+		{`{"role+":"admin"}`, "", "user"},
+		{`{"role+":["admin"]}`, "readonly", "readonly"},
+		{`{"role":"admin","role+":"admin"}`, "", "user"},
+		{`{"+role":"admin"}`, "", "user"},
+		{`{"role-":"readonly"}`, "readonly", "readonly"},
 	} {
 		t.Run(tc.createData+"/default="+tc.defaultRole, func(t *testing.T) {
 			t.Setenv("OAUTH_DEFAULT_USER_ROLE", tc.defaultRole)

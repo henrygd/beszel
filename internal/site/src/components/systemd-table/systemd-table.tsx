@@ -8,10 +8,8 @@ import {
 	getPaginationRowModel,
 	getSortedRowModel,
 	type Row,
-	type SortingState,
 	type Table as TableType,
 	useReactTable,
-	type VisibilityState,
 } from "@tanstack/react-table"
 import { LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
 import { listenKeys } from "nanostores"
@@ -20,15 +18,16 @@ import { getStatusColor, systemdTableCols } from "@/components/systemd-table/sys
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
-import { Input } from "@/components/ui/input"
-import { LogsDisplay, LogsFullscreenDialog, LogsIconButton, LogsTimestampToggle } from "@/components/logs-display"
+import { TableFilterInput, TableSettingsMenu, useTableSettings } from "@/components/ui/data-table-settings"
+import { LogsDisplay, LogsFullscreenDialog, LogsTimestampToggle } from "@/components/logs-display"
+import { IconButton } from "@/components/ui/icon-button"
 import { getLogTimestampDecorations } from "@/lib/logs"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { pb } from "@/lib/api"
 import { ServiceStatus, ServiceStatusLabels, type ServiceSubState, ServiceSubStateLabels } from "@/lib/enums"
 import { $allSystemsById } from "@/lib/stores"
-import { cn, decimalString, formatBytes, useBrowserStorage } from "@/lib/utils"
+import { cn, decimalString, formatBytes, matchesTableFilter } from "@/lib/utils"
 import type { SystemdRecord, SystemdServiceDetails } from "@/types"
 import { Separator } from "../ui/separator"
 
@@ -54,15 +53,15 @@ async function getSystemdLogsHtml(systemId: string, serviceName: string): Promis
 export default function SystemdTable({ systemId }: { systemId?: string }) {
 	const loadTime = Date.now()
 	const [data, setData] = useState<SystemdRecord[]>([])
-	const [sorting, setSorting] = useBrowserStorage<SortingState>(
-		`sort-sd-${systemId ? 1 : 0}`,
-		[{ id: systemId ? "name" : "system", desc: false }],
-		sessionStorage
-	)
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
-	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
 	const [globalFilter, setGlobalFilter] = useState("")
 	const { pagination, onPaginationChange, resetPageIndex } = usePagination()
+	const tableSettings = useTableSettings({
+		colsKey: "systemdCols",
+		sortKey: "systemdSortMode",
+		defaultSort: [{ id: "name", desc: false }],
+		onSortingChange: resetPageIndex,
+	})
 
 	// clear old data when systemId changes
 	useEffect(() => {
@@ -79,26 +78,25 @@ export default function SystemdTable({ systemId }: { systemId?: string }) {
 					fields: "name,state,sub,cpu,cpuPeak,memory,memPeak,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 				})
-				.then(
-					({ items }) =>
-						items.length &&
-						setData((curItems) => {
-							const lastUpdated = Math.max(items[0].updated, items.at(-1)?.updated ?? 0)
-							const systemdNames = new Set()
-							const newItems: SystemdRecord[] = []
-							for (const item of items) {
-								if (Math.abs(lastUpdated - item.updated) < 70_000) {
-									systemdNames.add(item.name)
-									newItems.push(item)
-								}
+				.then(({ items }) =>
+					setData((curItems) => {
+						if (!items.length) return []
+						const lastUpdated = Math.max(items[0].updated, items.at(-1)?.updated ?? 0)
+						const systemdNames = new Set()
+						const newItems: SystemdRecord[] = []
+						for (const item of items) {
+							if (Math.abs(lastUpdated - item.updated) < 70_000) {
+								systemdNames.add(item.name)
+								newItems.push(item)
 							}
-							for (const item of curItems) {
-								if (!systemdNames.has(item.name) && lastUpdated - item.updated < 70_000) {
-									newItems.push(item)
-								}
+						}
+						for (const item of curItems) {
+							if (!systemdNames.has(item.name) && lastUpdated - item.updated < 70_000) {
+								newItems.push(item)
 							}
-							return newItems
-						})
+						}
+						return newItems
+					})
 				)
 		}
 
@@ -135,21 +133,18 @@ export default function SystemdTable({ systemId }: { systemId?: string }) {
 		getPaginationRowModel: getPaginationRowModel(),
 		autoResetPageIndex: false,
 		onPaginationChange,
-		onSortingChange: (updater) => {
-			setSorting(updater)
-			resetPageIndex()
-		},
+		onSortingChange: tableSettings.onSortingChange,
 		onColumnFiltersChange: setColumnFilters,
-		onColumnVisibilityChange: setColumnVisibility,
+		onColumnVisibilityChange: tableSettings.onColumnVisibilityChange,
 		defaultColumn: {
 			sortUndefined: "last",
 			size: 100,
 			minSize: 0,
 		},
 		state: {
-			sorting,
+			sorting: tableSettings.sorting,
 			columnFilters,
-			columnVisibility,
+			columnVisibility: tableSettings.columnVisibility,
 			globalFilter,
 			pagination,
 		},
@@ -159,16 +154,13 @@ export default function SystemdTable({ systemId }: { systemId?: string }) {
 		},
 		globalFilterFn: (row, _columnId, filterValue) => {
 			const service = row.original
-			const systemName = $allSystemsById.get()[service.system]?.name ?? ""
-			const name = service.name ?? ""
-			const statusLabel = ServiceStatusLabels[service.state as ServiceStatus] ?? ""
-			const subState = service.sub ?? ""
-			const searchString = `${systemName} ${name} ${statusLabel} ${subState}`.toLowerCase()
-
-			return (filterValue as string)
-				.toLowerCase()
-				.split(" ")
-				.every((term) => searchString.includes(term))
+			return matchesTableFilter(
+				filterValue,
+				$allSystemsById.get()[service.system]?.name,
+				service.name,
+				ServiceStatusLabels[service.state as ServiceStatus],
+				service.sub
+			)
 		},
 	})
 
@@ -203,16 +195,20 @@ export default function SystemdTable({ systemId }: { systemId?: string }) {
 							<Trans>Updated every 10 minutes.</Trans>
 						</div>
 					</div>
-					<Input
-						placeholder={t`Filter...`}
-						value={globalFilter}
-						onChange={(e) => table.setGlobalFilter(e.target.value)}
-						className="ms-auto px-4 w-full max-w-full md:w-64"
-					/>
+					<div className="flex gap-2 ms-auto w-full md:w-auto">
+						<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
+						<TableSettingsMenu table={table} />
+					</div>
 				</div>
 			</CardHeader>
 			<div className="rounded-md">
-				<AllSystemdTable table={table} rows={rows} colLength={visibleColumns.length} systemId={systemId} />
+				<AllSystemdTable
+					table={table}
+					rows={rows}
+					colLength={visibleColumns.length}
+					visibleColumnsKey={visibleColumns.map((column) => column.id).join(",")}
+					systemId={systemId}
+				/>
 			</div>
 			<DataTablePagination table={table} showSelected={false} />
 		</Card>
@@ -223,11 +219,13 @@ const AllSystemdTable = memo(function AllSystemdTable({
 	table,
 	rows,
 	colLength,
+	visibleColumnsKey,
 	systemId,
 }: {
 	table: TableType<SystemdRecord>
 	rows: Row<SystemdRecord>[]
 	colLength: number
+	visibleColumnsKey: string
 	systemId?: string
 }) {
 	const activeService = useRef<SystemdRecord | null>(null)
@@ -245,7 +243,14 @@ const AllSystemdTable = memo(function AllSystemdTable({
 				<SystemdTableHead table={table} />
 				<TableBody>
 					{rows.length ? (
-						rows.map((row) => <SystemdTableRow key={row.id} row={row} openSheet={openSheet} />)
+						rows.map((row) => (
+							<SystemdTableRow
+								key={row.id}
+								row={row}
+								openSheet={openSheet}
+								visibleColumnsKey={visibleColumnsKey}
+							/>
+						))
 					) : (
 						<TableRow>
 							<TableCell colSpan={colLength} className="h-37 text-center pointer-events-none">
@@ -464,7 +469,26 @@ function SystemdSheet({
 		)
 	})()
 
-	const statusTextValue = details?.Result
+	const isTimer = service.name.endsWith(".timer")
+	// A timer's own result is only useful if it failed. Otherwise it reads as if its service succeeded.
+	const statusTextValue = isTimer && details?.Result === "success" ? undefined : details?.Result
+
+	const jobResultValue = details?.JobResult && (
+		<div className="flex items-center gap-2">
+			<div
+				className={cn(
+					"w-2 h-2 rounded-full flex-shrink-0",
+					details.JobResult === "success"
+						? "bg-green-500"
+						: details.JobResult === "running"
+							? "bg-yellow-500"
+							: "bg-red-500"
+				)}
+			/>
+			{details.JobExitStatus ? `${details.JobResult} (${details.JobExitStatus})` : details.JobResult}
+		</div>
+	)
+	const jobDuration = formatCpuTime((details?.JobDurationUSec ?? 0) * 1000)
 
 	const cpuTime = formatCpuTime(details?.CPUUsageNSec)
 	const tasks = formatTasks(details?.TasksCurrent, details?.TasksMax)
@@ -521,14 +545,14 @@ function SystemdSheet({
 									<Trans>Logs</Trans>
 								</h3>
 								<LogsTimestampToggle className="ms-auto" />
-								<LogsIconButton label={t`Refresh`} onClick={loadLogs} disabled={isLoadingLogs}>
+								<IconButton label={t`Refresh`} onClick={loadLogs} disabled={isLoadingLogs}>
 									<RefreshCwIcon
 										className={cn("size-4 transition-transform duration-300", isLoadingLogs && "animate-spin")}
 									/>
-								</LogsIconButton>
-								<LogsIconButton label={t`Fullscreen`} onClick={() => setLogsFullscreenOpen(true)} disabled={!logs}>
+								</IconButton>
+								<IconButton label={t`Fullscreen`} onClick={() => setLogsFullscreenOpen(true)} disabled={!logs}>
 									<MaximizeIcon className="size-4" />
-								</LogsIconButton>
+								</IconButton>
 							</div>
 							{logs ? (
 								<LogsDisplay logsDisplay={logs} containerRef={logsContainerRef} />
@@ -589,7 +613,7 @@ function SystemdSheet({
 									)}
 									{renderRow("unitFile", t`Unit file`, details?.FragmentPath, true)}
 									{renderRow("active", t`Active state`, activeStateValue, true)}
-									{renderRow("status", t`Status`, statusTextValue, true)}
+									{renderRow("status", t`Status`, statusTextValue, !isTimer)}
 									{renderRow(
 										"documentation",
 										t`Documentation`,
@@ -602,25 +626,46 @@ function SystemdSheet({
 						</div>
 					</div>
 
-					<div>
-						<h3 className="text-sm font-medium mb-3">
-							<Trans>Runtime Metrics</Trans>
-						</h3>
-						<div className="border rounded-md">
-							<table className="w-full text-sm">
-								<tbody>
-									{renderRow("mainPid", t`Main PID`, mainPidValue, true)}
-									{renderRow("execMainPid", t`Exec main PID`, execMainPidValue)}
-									{renderRow("tasks", t`Tasks`, tasks, true)}
-									{renderRow("cpuTime", t`CPU time`, cpuTime)}
-									{renderRow("memory", t`Memory`, memoryCurrent, true)}
-									{renderRow("memoryPeak", capitalize(t`Memory Peak`), memoryPeak)}
-									{renderRow("memoryLimit", t`Memory limit`, memoryLimit)}
-									{renderRow("restarts", t`Restarts`, restartsValue, true)}
-								</tbody>
-							</table>
+					{details?.TimerSchedule && (
+						<div>
+							<h3 className="text-sm font-medium mb-3">
+								<Trans>Timer</Trans>
+							</h3>
+							<div className="border rounded-md">
+								<table className="w-full text-sm">
+									<tbody>
+										{renderRow("schedule", t`Schedule`, details.TimerSchedule.join(", ") || undefined, true)}
+										{renderRow("lastRun", t`Last run`, formatTimestamp(details.LastTriggerUSec), true)}
+										{renderRow("lastResult", t`Last result`, jobResultValue, true)}
+										{renderRow("lastDuration", t`Last duration`, jobDuration)}
+										{renderRow("nextRun", t`Next run`, formatTimestamp(details.NextElapseUSec), true)}
+									</tbody>
+								</table>
+							</div>
 						</div>
-					</div>
+					)}
+
+					{!isTimer && (
+						<div>
+							<h3 className="text-sm font-medium mb-3">
+								<Trans>Runtime Metrics</Trans>
+							</h3>
+							<div className="border rounded-md">
+								<table className="w-full text-sm">
+									<tbody>
+										{renderRow("mainPid", t`Main PID`, mainPidValue, true)}
+										{renderRow("execMainPid", t`Exec main PID`, execMainPidValue)}
+										{renderRow("tasks", t`Tasks`, tasks, true)}
+										{renderRow("cpuTime", t`CPU time`, cpuTime)}
+										{renderRow("memory", t`Memory`, memoryCurrent, true)}
+										{renderRow("memoryPeak", capitalize(t`Memory Peak`), memoryPeak)}
+										{renderRow("memoryLimit", t`Memory limit`, memoryLimit)}
+										{renderRow("restarts", t`Restarts`, restartsValue, true)}
+									</tbody>
+								</table>
+							</div>
+						</div>
+					)}
 
 					<div className="hidden has-[tr]:block">
 						<h3 className="text-sm font-medium mb-3">
@@ -746,9 +791,13 @@ function SystemdTableHead({ table }: { table: TableType<SystemdRecord> }) {
 const SystemdTableRow = memo(function SystemdTableRow({
 	row,
 	openSheet,
+	visibleColumnsKey: _visibleColumnsKey,
 }: {
 	row: Row<SystemdRecord>
 	openSheet: (service: SystemdRecord) => void
+	// Column visibility doesn't change the row object identity, so this prop exists only
+	// to force a re-render (and a fresh row.getVisibleCells() read) when columns are toggled.
+	visibleColumnsKey: string
 }) {
 	return (
 		<TableRow

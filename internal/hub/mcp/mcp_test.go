@@ -182,7 +182,13 @@ func callTool(t *testing.T, session *mcpsdk.ClientSession, name string, args map
 	require.NotNil(t, result)
 	require.False(t, result.IsError)
 	require.NotNil(t, result.StructuredContent)
-	return result.StructuredContent.(map[string]any)
+	// The SDK client decodes numbers as json.Number since v1.9; round-trip the
+	// content so numbers are float64, as a JSON client sees them.
+	raw, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	var content map[string]any
+	require.NoError(t, json.Unmarshal(raw, &content))
+	return content
 }
 
 // callToolError invokes a tool expecting a tool error result, returned as text.
@@ -384,12 +390,82 @@ func TestMcpGetSystem(t *testing.T) {
 	require.Contains(t, errText, "not found or not visible")
 }
 
+// TestMcpInodes checks that inode usage is exposed, and that missing inode data
+// (older agents, unsupported filesystems) is omitted rather than read as zero.
+func TestMcpInodes(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+
+	// nothing is reported before any record has inode data
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20}, 40)
+	data := callTool(t, session, "get_system_stats", map[string]any{"system": "user-system-1", "hours": 1})
+	require.NotContains(t, data["summary"], "avg_inodes_pct")
+	require.NotContains(t, data["summary"], "max_inodes_pct")
+	require.NotContains(t, callTool(t, session, "get_system", map[string]any{"system": "user-system-1"}), "inodes_pct")
+
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 600}, 30)
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "dp": 20, "it": 1000, "iu": 800,
+		"efs": map[string]any{
+			"data":  map[string]any{"d": 100, "du": 20, "it": 5000, "iu": 1234},
+			"empty": map[string]any{"d": 100, "du": 0, "it": 5000},
+			"boot":  map[string]any{"d": 1, "du": 0.1},
+		}}, 10)
+	userSystem.Set("info", map[string]any{"cpu": 42, "dp": 33, "ip": 80})
+	require.NoError(t, hub.Save(userSystem))
+
+	data = callTool(t, session, "get_system_stats", map[string]any{"system": "user-system-1", "hours": 1})
+	samples := data["samples"].([]any)
+	require.Len(t, samples, 3)
+	require.NotContains(t, samples[0], "inodes_pct")
+	require.Equal(t, float64(60), samples[1].(map[string]any)["inodes_pct"])
+	summary := data["summary"].(map[string]any)
+	require.Equal(t, float64(70), summary["avg_inodes_pct"])
+	require.Equal(t, float64(80), summary["max_inodes_pct"])
+
+	data = callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
+	require.Equal(t, float64(80), data["inodes_pct"])
+	filesystems := data["current"].(map[string]any)["filesystems"].(map[string]any)
+	require.Equal(t, float64(5000), filesystems["data"].(map[string]any)["inodes_total"])
+	require.Equal(t, float64(1234), filesystems["data"].(map[string]any)["inodes_used"])
+	require.Equal(t, float64(0), filesystems["empty"].(map[string]any)["inodes_used"])
+	require.NotContains(t, filesystems["boot"], "inodes_total")
+	require.NotContains(t, filesystems["boot"], "inodes_used")
+}
+
+func TestMcpSwapPercentage(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	params := map[string]any{"system": "user-system-1", "hours": 1}
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"mp": 10}, 30)
+	data := callTool(t, session, "get_system_stats", params)
+	require.NotContains(t, data["summary"], "avg_swap_pct")
+	require.NotContains(t, data["summary"], "max_swap_pct")
+
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"swap": []uint64{1000, 500}}, 20)
+	// records from agents before 0.21.1 only have the deprecated GB fields
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"s": 4, "su": 0}, 10)
+	data = callTool(t, session, "get_system_stats", params)
+	samples := data["samples"].([]any)
+	require.Len(t, samples, 3)
+	require.NotContains(t, samples[0], "swap_pct")
+	require.Equal(t, float64(0), samples[2].(map[string]any)["swap_pct"])
+	summary := data["summary"].(map[string]any)
+	require.Equal(t, float64(25), summary["avg_swap_pct"])
+	require.Equal(t, float64(50), summary["max_swap_pct"])
+
+	userSystem.Set("info", map[string]any{"sp": 0})
+	require.NoError(t, hub.Save(userSystem))
+	current := callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
+	require.Equal(t, float64(0), current["swap_pct"])
+}
+
 func TestMcpGetSystemStats(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)
 	// modern (bytes/s, with per-core usage), legacy network (MB/s) and legacy
 	// disk (MB/s) formats
-	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 80, "mp": 40, "dp": 20, "b": [2]uint64{1000, 2000}, "cpus": []uint16{70, 90}}, 30)
+	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 80, "mp": 40, "dp": 20, "b": [2]uint64{1000, 2000}, "cpus": []uint16{70, 90},
+		"nie": map[string][4]uint64{"eth0": {1, 2, 3, 4}, "eth1": {10, 0, 0, 20}}}, 30)
 	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 40, "mp": 60, "dp": 40, "ns": 1, "nr": 2}, 20)
 	createStatsRecord(t, hub, userSystem.Id, map[string]any{"cpu": 10, "mp": 10, "dp": 10, "dr": 2, "dw": 1}, 10)
 
@@ -400,6 +476,11 @@ func TestMcpGetSystemStats(t *testing.T) {
 	require.Len(t, samples, 3)
 	require.Equal(t, float64(1000), samples[0].(map[string]any)["net_sent_bps"])
 	require.Equal(t, float64(1048576), samples[1].(map[string]any)["net_sent_bps"])
+	// errors and discards are totals over all interfaces and directions
+	require.Equal(t, float64(13), samples[0].(map[string]any)["net_errors"])
+	require.Equal(t, float64(27), samples[0].(map[string]any)["net_discards"])
+	require.NotContains(t, samples[1], "net_errors")
+	require.NotContains(t, samples[1], "net_discards")
 	// legacy disk MB/s fields are converted to bytes/sec
 	require.Equal(t, float64(2097152), samples[2].(map[string]any)["disk_read_bps"])
 	require.Equal(t, float64(1048576), samples[2].(map[string]any)["disk_write_bps"])
@@ -508,6 +589,55 @@ func TestMcpListContainersShareAll(t *testing.T) {
 	data := callTool(t, session, "list_containers", nil)
 	require.Equal(t, float64(1), data["count"])
 	require.Equal(t, "other-system", data["containers"].([]any)[0].(map[string]any)["system"])
+}
+
+func TestMcpListContainersState(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	// docker status text -> expected state, using the hub's rules for stopped
+	// and crashed containers
+	statuses := []struct {
+		status string
+		state  string
+	}{
+		{"", "running"}, // older agents send running containers without a status
+		{"Up 2 hours", "running"},
+		{"Up 3 days (healthy)", "running"},
+		{"Up 2 days (Paused)", "stopped"},
+		{"Created", "stopped"},
+		{"Exited (0) 2 hours ago", "stopped"},
+		{"Exited (143) 2 hours ago", "stopped"}, // SIGTERM from docker stop
+		{"Exited (137) 2 hours ago", "crashed"}, // SIGKILL, usually OOM
+		{"Exited (1) 5 minutes ago", "crashed"},
+		{"Restarting (1) 5 seconds ago", "crashed"},
+		{"Dead", "crashed"},
+	}
+	expected := map[string][]string{}
+	for i, s := range statuses {
+		name := fmt.Sprintf("c%02d", i)
+		createContainer(t, hub, fmt.Sprintf("cccccc0000%02d", i), userSystem.Id, map[string]any{"name": name, "status": s.status})
+		expected[s.state] = append(expected[s.state], name)
+	}
+	session := mcpClient(t, server.URL, user.Token)
+
+	// every container reports its state
+	data := callTool(t, session, "list_containers", map[string]any{"sort": "name"})
+	containers := data["containers"].([]any)
+	require.Len(t, containers, len(statuses))
+	for i, c := range containers {
+		require.Equal(t, statuses[i].state, c.(map[string]any)["state"], "status %q", statuses[i].status)
+	}
+
+	// the state filter selects exactly the containers that report that state
+	for _, state := range []string{"running", "stopped", "crashed"} {
+		data := callTool(t, session, "list_containers", map[string]any{"sort": "name", "state": state})
+		var names []string
+		for _, c := range data["containers"].([]any) {
+			names = append(names, c.(map[string]any)["name"].(string))
+		}
+		require.Equal(t, expected[state], names, "state %s", state)
+	}
+
+	require.Contains(t, callToolError(t, session, "list_containers", map[string]any{"state": "paused"}), "invalid state")
 }
 
 func TestMcpListAlerts(t *testing.T) {
@@ -857,14 +987,14 @@ func TestMcpTruncatedSystems(t *testing.T) {
 
 func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
-	// pending package updates ("pu": [total, security]), battery ("bat":
+	// pending package updates ("pu": [total, security, phased]), battery ("bat":
 	// [percent, charge state]) and connected Wi-Fi ("wf") come from system info
 	reloadSystem := hubFindSystem(t, hub, userSystem.Id)
 	reloadSystem.Set("info", map[string]any{
 		"cpu": 42,
 		"dt":  61.5,
-		"pu":  [2]uint16{12, 2},
-		"bat": [2]int{80, 3}, // plain ints: json/v2 encodes [2]uint8 as base64
+		"pu":  [3]uint16{12, 2, 3}, // [total, security, phased]
+		"bat": [2]int{80, 3},       // plain ints: json/v2 encodes [2]uint8 as base64
 		"wf": map[string]any{
 			"wlan0": map[string]any{"s": "home", "r": -52},
 			"wlan1": map[string]any{"s": "guest"}, // associated, no RSSI
@@ -874,7 +1004,7 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	require.NoError(t, hub.Save(reloadSystem))
 	session := mcpClient(t, server.URL, user.Token)
 	data := callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
-	require.Equal(t, map[string]any{"total": float64(12), "security": float64(2)}, data["updates"])
+	require.Equal(t, map[string]any{"total": float64(12), "security": float64(2), "phased": float64(3)}, data["updates"])
 	require.Equal(t, map[string]any{"percent": float64(80), "state": "charging"}, data["battery"])
 	wifi := map[string]any{
 		"wlan0": map[string]any{"ssid": "home", "signal_dbm": float64(-52)},
@@ -898,6 +1028,8 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 		"t":    map[string]float64{"cpu": 45.5, "nvme": 38},
 		"g":    map[string]any{"nvidia0": map[string]any{"n": "RTX", "u": 30, "mu": 1024, "mt": 8192}},
 		"swap": [2]uint64{1073741824, 536870912},
+		"tcp":  [3]uint32{120, 35, 190},
+		"swio": [2]uint64{4096, 0},
 		"f":    map[string]uint16{"fan1": 1200},
 		"efs":  map[string]any{"mnt/data": map[string]any{"d": 100, "du": 20, "rb": 4096, "wb": 2048}},
 		"bat":  [2]uint8{80, 1},
@@ -911,7 +1043,9 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	gpus := current["gpus"].(map[string]any)["nvidia0"].(map[string]any)
 	require.Equal(t, float64(30), gpus["u"])
 	require.Equal(t, []any{float64(1073741824), float64(536870912)}, current["swap_bytes"])
+	require.Equal(t, []any{float64(4096), float64(0)}, current["swap_io_bps"])
 	require.Equal(t, map[string]any{"fan1": float64(1200)}, current["fans"])
+	require.Equal(t, map[string]any{"established": float64(120), "time_wait": float64(35), "total": float64(190)}, current["tcp_connections"])
 	filesystems := current["filesystems"].(map[string]any)["mnt/data"].(map[string]any)
 	require.Equal(t, float64(4096), filesystems["read_bps"])
 	require.Equal(t, float64(2048), filesystems["write_bps"])
@@ -944,7 +1078,7 @@ func TestMcpListServices(t *testing.T) {
 	})
 	require.NoError(t, err)
 	_, err = beszelTests.CreateRecord(hub, "systemd_services", map[string]any{
-		"system": findSystemByName(t, hub, "user-system-2").Id, "name": "sshd.service", "state": 0, "sub": 1,
+		"system": findSystemByName(t, hub, "user-system-2").Id, "name": "backup.timer", "state": 0, "sub": 5,
 		"cpu": 0.5, "memory": 900000,
 	})
 	require.NoError(t, err)
@@ -976,7 +1110,8 @@ func TestMcpListServices(t *testing.T) {
 	data = callTool(t, session, "list_services", map[string]any{"sort": "memory"})
 	services = data["services"].([]any)
 	require.Len(t, services, 2)
-	require.Equal(t, "sshd.service", services[0].(map[string]any)["name"])
+	require.Equal(t, "backup.timer", services[0].(map[string]any)["name"])
+	require.Equal(t, "waiting", services[0].(map[string]any)["sub"])
 	require.Equal(t, "user-system-2", services[0].(map[string]any)["system"])
 
 	require.Contains(t, callToolError(t, session, "list_services", map[string]any{"state": "broken"}), "invalid state")
@@ -1047,7 +1182,7 @@ func TestMcpDiskHealth(t *testing.T) {
 func TestMcpNetworkMonitors(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	_, err := beszelTests.CreateRecord(hub, "network_monitors", map[string]any{
-		"system": userSystem.Id, "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
+		"system": userSystem.Id, "name": "DNS resolver", "target": "1.1.1.1", "protocol": "icmp", "interval": 60,
 		// response times are stored in microseconds
 		"enabled": true, "res": 12500, "resAvg1h": 11000, "resMin1h": 9000, "resMax1h": 40250, "loss1h": 0.5,
 	})
@@ -1066,6 +1201,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	require.Len(t, monitors, 1)
 	monitor := monitors[0].(map[string]any)
 	require.Equal(t, "1.1.1.1", monitor["target"])
+	require.Equal(t, "DNS resolver", monitor["name"])
 	require.NotContains(t, monitor, "system")
 	require.Equal(t, "icmp", monitor["protocol"])
 	require.Equal(t, true, monitor["enabled"])
@@ -1080,6 +1216,7 @@ func TestMcpNetworkMonitors(t *testing.T) {
 	monitors = data["monitors"].([]any)
 	require.Len(t, monitors, 2)
 	require.Equal(t, "example.com", monitors[0].(map[string]any)["target"])
+	require.NotContains(t, monitors[0].(map[string]any), "name")
 	require.Equal(t, "user-system-2", monitors[0].(map[string]any)["system"])
 	require.Equal(t, float64(80), monitors[0].(map[string]any)["latency_ms"])
 }
@@ -1135,6 +1272,41 @@ func TestMcpListAlertEvents(t *testing.T) {
 	require.Len(t, data["events"].([]any), 2)
 }
 
+// For system alerts the history value is the configured threshold (copied
+// from the alert record), so the output schema must say so; otherwise a model
+// reads an 80% CPU threshold as the measured CPU usage.
+func TestMcpListAlertEventsValueSchemaDescribesThreshold(t *testing.T) {
+	_, user, _, server, _ := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	listResult, err := session.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+	var outputSchema any
+	for _, tool := range listResult.Tools {
+		if tool.Name == "list_alert_events" {
+			outputSchema = tool.OutputSchema
+		}
+	}
+	require.NotNil(t, outputSchema)
+	raw, err := json.Marshal(outputSchema)
+	require.NoError(t, err)
+	var schema struct {
+		Properties struct {
+			Events struct {
+				Items struct {
+					Properties map[string]struct {
+						Description string `json:"description"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"events"`
+		} `json:"properties"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	value, ok := schema.Properties.Events.Items.Properties["value"]
+	require.True(t, ok, "events[].value should be in the output schema")
+	require.Contains(t, value.Description, "threshold")
+	require.Contains(t, value.Description, "not the measured value")
+}
+
 // getSystemIdByName returns a system's id by exact name.
 func getSystemIdByName(t *testing.T, hub *beszelTests.TestHub, name string) string {
 	t.Helper()
@@ -1153,4 +1325,33 @@ func TestMcpStatsUndecodableRecords(t *testing.T) {
 	data := callTool(t, session, "get_system_stats", map[string]any{"system": "user-system-1", "hours": 1})
 	require.Len(t, data["samples"].([]any), 1)
 	require.Contains(t, data["note"], "1 of 2 records could not be decoded")
+}
+
+func TestMcpSystemTags(t *testing.T) {
+	hub, user, _, server, _ := setupHub(t)
+	tagged := createSystem(t, hub, "tagged-system", user.Record.Id)
+	tagged.Set("tags", []string{"Prod", "eu"})
+	tagged.Set("info", map[string]any{"sp": 0})
+	require.NoError(t, hub.Save(tagged))
+	// another user's system with the same tag
+	other, err := hub.FindFirstRecordByData("systems", "name", "other-system")
+	require.NoError(t, err)
+	other.Set("tags", []string{"prod"})
+	require.NoError(t, hub.Save(other))
+	session := mcpClient(t, server.URL, user.Token)
+
+	// tags are listed, and filtering by tag ignores case and skips systems the user can't see
+	data := callTool(t, session, "list_systems", map[string]any{"tag": "prod"})
+	require.Equal(t, float64(1), data["count"])
+	system := data["systems"].([]any)[0].(map[string]any)
+	require.Equal(t, "tagged-system", system["name"])
+	require.Equal(t, []any{"Prod", "eu"}, system["tags"])
+	require.Equal(t, float64(0), system["swap_pct"])
+
+	data = callTool(t, session, "list_systems", map[string]any{"tag": "missing"})
+	require.Equal(t, float64(0), data["count"])
+
+	// get_system includes tags
+	data = callTool(t, session, "get_system", map[string]any{"system": "tagged-system"})
+	require.Equal(t, []any{"Prod", "eu"}, data["tags"])
 }

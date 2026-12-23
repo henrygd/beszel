@@ -1,5 +1,5 @@
-import { $activeAlerts, alertInfo } from "@/lib/alerts"
-import { $alerts, $allSystemsById } from "@/lib/stores"
+import { $activeAlerts, alertInfo, formatAlertValue } from "@/lib/alerts"
+import { $alerts, $allSystemsById, $userSettings } from "@/lib/stores"
 import { useBrowserStorage } from "@/lib/utils"
 import type { AlertRecord } from "@/types"
 import { Plural, Trans } from "@lingui/react/macro"
@@ -11,8 +11,10 @@ import { $router } from "./router"
 
 function AlertTriggeredDesc({ alert }: { alert: AlertRecord }) {
 	const info = alertInfo[alert.name as keyof typeof alertInfo]
+	// re-render when the unit changes, because formatAlertValue reads it without subscribing
+	useStore($userSettings, { keys: ["unitTemp"] })
 	if (info.triggeredDesc) {
-		return info.triggeredDesc()
+		return info.triggeredDesc(alert.value)
 	}
 	if (alert.name === "NetworkMonitorLoss") {
 		return <Trans>One or more monitors exceed {alert.value}% loss</Trans>
@@ -27,18 +29,19 @@ function AlertTriggeredDesc({ alert }: { alert: AlertRecord }) {
 	if (alert.name === "Status") {
 		return <Trans>Connection is down</Trans>
 	}
+	const shown = formatAlertValue(alert.name, alert.value)
 	if (info.invert) {
 		return (
 			<Trans>
-				Below {alert.value}
-				{info.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
+				Below {shown.value}
+				{shown.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
 			</Trans>
 		)
 	}
 	return (
 		<Trans>
-			Exceeds {alert.value}
-			{info.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
+			Exceeds {shown.value}
+			{shown.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
 		</Trans>
 	)
 }

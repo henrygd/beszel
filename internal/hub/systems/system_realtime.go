@@ -11,6 +11,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/subscriptions"
 	"github.com/henrygd/beszel/internal/common"
 	"github.com/henrygd/beszel/internal/entities/monitor"
+	"github.com/henrygd/beszel/internal/entities/proxmox"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/henrygd/beszel/internal/hub/utils"
 )
@@ -25,6 +26,12 @@ type realtimeFetch struct {
 	systemID     string
 	subscription string
 	info         *subscriptionInfo
+}
+
+// realtimeSend identifies a message being delivered to one client.
+type realtimeSend struct {
+	clientID     string
+	subscription string
 }
 
 // onRealtimeConnectRequest handles client connection events for realtime subscriptions.
@@ -169,7 +176,7 @@ func (sm *SystemManager) fetchRealtimeDataAndNotify() {
 			}
 			bytes, err := marshalRealtimeData(data)
 			if err == nil {
-				notify(sm.hub, system, fetch.subscription, bytes)
+				sm.notify(sm.hub, system, fetch.subscription, bytes)
 			}
 		}(fetch)
 	}
@@ -207,25 +214,30 @@ func (sm *SystemManager) finishRealtimeFetch(fetch realtimeFetch) {
 }
 
 // marshalRealtimeData marshals combined agent data for a realtime broadcast, converting
-// the per-monitor results into the derived metric fields the frontend charts expect.
+// per-monitor results and Proxmox guests into the metric shapes the frontend charts expect.
 func marshalRealtimeData(data *system.CombinedData) ([]byte, error) {
-	if len(data.Monitors) == 0 {
-		return json.Marshal(data)
+	var monitorStats map[string]monitor.Stats
+	if len(data.Monitors) > 0 {
+		monitorStats = make(map[string]monitor.Stats, len(data.Monitors))
+		for id, result := range data.Monitors {
+			monitorStats[id] = monitor.Stats{}.FromResult(result)
+		}
 	}
-	monitorStats := make(map[string]monitor.Stats, len(data.Monitors))
-	for id, result := range data.Monitors {
-		monitorStats[id] = monitor.Stats{}.FromResult(result)
+	var pveStats []proxmox.GuestStats
+	if len(data.Proxmox) > 0 {
+		pveStats = proxmox.RunningStats(data.Proxmox)
 	}
 	return json.Marshal(struct {
 		*system.CombinedData
 		Monitors map[string]monitor.Stats `json:"Monitors"`
-	}{data, monitorStats})
+		Proxmox  []proxmox.GuestStats     `json:"pve,omitempty"`
+	}{data, monitorStats, pveStats})
 }
 
 // notify broadcasts realtime data to all clients subscribed to a specific subscription.
 // Custom topics bypass collection rules, so check current access for every
 // recipient, including clients whose authentication or membership was revoked.
-func notify(app core.App, system *System, subscription string, data []byte) error {
+func (sm *SystemManager) notify(app core.App, system *System, subscription string, data []byte) error {
 	shareAll, _ := utils.GetEnv("SHARE_ALL_SYSTEMS")
 	members := make(map[string]struct{})
 	if shareAll != "true" {
@@ -259,7 +271,22 @@ func notify(app core.App, system *System, subscription string, data []byte) erro
 		if _, member := members[auth.Id]; shareAll != "true" && !member {
 			continue
 		}
-		client.Send(message)
+		sm.sendRealtimeMessage(client, message)
 	}
 	return nil
+}
+
+// sendRealtimeMessage delivers a message without blocking the caller. Send waits until
+// the client reads, so a stalled connection would otherwise hold up every other client.
+// Messages are dropped while the client's previous one is still waiting.
+func (sm *SystemManager) sendRealtimeMessage(client subscriptions.Client, message subscriptions.Message) {
+	key := realtimeSend{clientID: client.Id(), subscription: message.Name}
+	if _, sending := sm.realtimeSends.LoadOrStore(key, struct{}{}); sending {
+		return
+	}
+	go func() {
+		defer sm.realtimeSends.Delete(key)
+		// returns once the client reads the message or disconnects
+		client.Send(message)
+	}()
 }

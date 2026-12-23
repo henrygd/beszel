@@ -3,31 +3,52 @@ import { plural, t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import { getPagePath } from "@nanostores/router"
-import type { CellContext, ColumnDef, HeaderContext } from "@tanstack/react-table"
+import { atom, onMount } from "nanostores"
+import type { AggregationFn, CellContext, ColumnDef, Row } from "@tanstack/react-table"
 import type { ClassValue } from "clsx"
 import {
-	ArrowUpDownIcon,
+	AppleIcon,
 	ChevronRightSquareIcon,
 	ClockArrowUp,
+	ClockIcon,
+	ContainerIcon,
 	CpuIcon,
 	HardDriveIcon,
+	Layers3Icon,
+	type LucideIcon,
 	MemoryStickIcon,
+	MonitorIcon,
 	PackageIcon,
 	ServerIcon,
 	TerminalSquareIcon,
 	WifiIcon,
 } from "lucide-react"
+import { useEffect } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
-import { BatteryState, ConnectionType, connectionTypeLabels, MeterState, SystemStatus } from "@/lib/enums"
-import { $userSettings } from "@/lib/stores"
-import { cn, decimalString, formatBytes, formatTemperature, parseSemVer, secondsToUptimeString } from "@/lib/utils"
+import { pb } from "@/lib/api"
+import { BatteryState, ConnectionType, connectionTypeLabels, MeterState, Os, SystemStatus } from "@/lib/enums"
+import { $upSystems, $userSettings } from "@/lib/stores"
+import { sortableHeader } from "@/components/ui/data-table-settings"
+import {
+	cn,
+	decimalString,
+	formatBytes,
+	formatRelativeTime,
+	formatShortDate,
+	formatTemperature,
+	matchesTableFilter,
+	parseSemVer,
+	secondsToUptimeString,
+} from "@/lib/utils"
 import { batteryStateTranslations } from "@/lib/i18n"
 import { connectedWiFi, primaryWiFi, primaryWiFiSignal, wifiNetworkName, wifiSignalState } from "@/lib/wifi"
 import type { SystemRecord, WiFi } from "@/types"
 import AlertButton from "../alerts/alert-button"
 import { $router, Link } from "../router"
+import { getDistro } from "../ui/distro-icons"
 import { ActionsButton } from "../system-actions-button"
-import { Button } from "../ui/button"
+import { SystemTags } from "../tags/tag-badge"
+import { getUngroupedTags, TagGroupBar, TagGroupLabel } from "../tags/tag-group-label"
 import {
 	BatteryMediumIcon,
 	EthernetIcon,
@@ -39,7 +60,47 @@ import {
 	BatteryLowIcon,
 	PlugChargingIcon,
 	BatteryFullIcon,
+	FreeBsdIcon,
+	OpenBsdIcon,
+	TuxIcon,
+	WindowsIcon,
 } from "../ui/icons"
+
+const OS_INFO = {
+	[Os.Linux]: { Icon: TuxIcon, name: "Linux" },
+	[Os.Darwin]: { Icon: AppleIcon, name: "macOS" },
+	[Os.Windows]: { Icon: WindowsIcon, name: "Windows" },
+	[Os.FreeBSD]: { Icon: FreeBsdIcon, name: "FreeBSD" },
+	[Os.OpenBSD]: { Icon: OpenBsdIcon, name: "OpenBSD" },
+} as const
+
+type OsDetails = { os: Os; os_name: string }
+
+/** os and os_name from system_details, keyed by system id (systems.info.os is deprecated) */
+const $osDetails = atom<Record<string, OsDetails>>({})
+
+/** Name shown for a system's OS, e.g. "Debian GNU/Linux 12", or just "Linux" if the agent doesn't report os_name */
+function getOsName({ info }: SystemRecord, details?: OsDetails): string | undefined {
+	// fall back to the deprecated info.os for agents older than 0.19.0
+	const os = details?.os ?? info.os
+	return details?.os_name || (os === undefined ? undefined : OS_INFO[os]?.name)
+}
+
+/** Loads and returns OS details for the OS column; refetches when the set of connected systems changes. */
+export function useLoadOsDetails() {
+	const upSystems = useStore($upSystems)
+	const upKey = Object.keys(upSystems).sort().join(",")
+	useEffect(() => {
+		if (!upKey) {
+			return
+		}
+		pb.collection("system_details")
+			.getFullList<OsDetails & { id: string }>({ fields: "id,os,os_name", requestKey: "os-details" })
+			.then((records) => $osDetails.set(Object.fromEntries(records.map(({ id, ...details }) => [id, details]))))
+			.catch(() => {})
+	}, [upKey])
+	return useStore($osDetails)
+}
 
 const STATUS_COLORS = {
 	[SystemStatus.Up]: "bg-green-500",
@@ -61,6 +122,17 @@ function getMeterStateByThresholds(value: number, warn = 65, crit = 90): MeterSt
 	return value >= crit ? MeterState.Crit : value >= warn ? MeterState.Warn : MeterState.Good
 }
 
+/** Data younger than two hub update intervals (60s each) counts as current */
+const lastSeenFreshSeconds = 120
+
+/** Current time, updated every 30 seconds while a component is subscribed */
+const $now = atom(Date.now())
+onMount($now, () => {
+	$now.set(Date.now())
+	const id = setInterval(() => $now.set(Date.now()), 30_000)
+	return () => clearInterval(id)
+})
+
 /**
  * @param viewMode - "table" or "grid"
  * @returns - Column definitions for the systems table
@@ -73,43 +145,36 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			minSize: 0,
 			accessorKey: "name",
 			id: "system",
-			name: () => t`System`,
+			meta: { label: () => t`System`, Icon: ServerIcon },
 			sortingFn: (a, b) => a.original.name.localeCompare(b.original.name),
 			filterFn: (() => {
-				let filterInput = ""
-				let filterInputLower = ""
-				const nameCache = new Map<string, string>()
 				const statusTranslations = {
-					[SystemStatus.Up]: t`Up`.toLowerCase(),
-					[SystemStatus.Down]: t`Down`.toLowerCase(),
-					[SystemStatus.Paused]: t`Paused`.toLowerCase(),
+					[SystemStatus.Up]: t`Up`,
+					[SystemStatus.Down]: t`Down`,
+					[SystemStatus.Paused]: t`Paused`,
 				} as const
 
-				// match filter value against name or translated status
-				return (row, _, newFilterInput) => {
+				// match filter value against name, host, agent version, translated status, or tags
+				return (row, _, filterValue) => {
 					const sys = row.original
-					if (sys.host.includes(newFilterInput) || sys.info.v?.includes(newFilterInput)) {
-						return true
-					}
-					if (newFilterInput !== filterInput) {
-						filterInput = newFilterInput
-						filterInputLower = newFilterInput.toLowerCase()
-					}
-					let nameLower = nameCache.get(sys.name)
-					if (nameLower === undefined) {
-						nameLower = sys.name.toLowerCase()
-						nameCache.set(sys.name, nameLower)
-					}
-					if (nameLower.includes(filterInputLower)) {
-						return true
-					}
-					const statusLower = statusTranslations[sys.status as keyof typeof statusTranslations]
-					return statusLower?.includes(filterInputLower) || false
+					return matchesTableFilter(
+						filterValue,
+						sys.name,
+						sys.host,
+						sys.info.v,
+						statusTranslations[sys.status as keyof typeof statusTranslations],
+						...(sys.tags ?? [])
+					)
 				}
 			})(),
 			enableHiding: false,
 			invertSorting: false,
-			Icon: ServerIcon,
+			aggregatedCell: ({ row }) => (
+				<>
+					<TagGroupBar tag={String(row.groupingValue)} />
+					<TagGroupLabel row={row} className="md:ps-1" />
+				</>
+			),
 			cell: (info) => {
 				const { name, id } = info.row.original
 				const linkUrl = getPagePath($router, "system", { id })
@@ -134,6 +199,10 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 							>
 								{name}
 							</Link>
+							{viewMode === "table" && (
+								// hidden on phones, where they would push the other columns out of view
+								<SystemTags tags={getUngroupedTags(info.row)} max={3} compact className="font-normal max-sm:hidden" />
+							)}
 						</span>
 						<Link href={linkUrl} className="inset-0 absolute size-full" aria-label={name}></Link>
 					</>
@@ -144,33 +213,47 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 		{
 			accessorFn: ({ info }) => info.cpu || undefined,
 			id: "cpu",
-			name: () => t`CPU`,
+			meta: { label: () => t`CPU`, Icon: CpuIcon },
 			cell: TableCellWithMeter,
-			Icon: CpuIcon,
+			aggregationFn: meanOfUpSystems,
+			aggregatedCell: AggregatedMeterCell,
 			header: sortableHeader,
 		},
 		{
 			// accessorKey: "info.mp",
 			accessorFn: ({ info }) => info.mp || undefined,
 			id: "memory",
-			name: () => t`Memory`,
+			meta: { label: () => t`Memory`, Icon: MemoryStickIcon },
 			cell: TableCellWithMeter,
-			Icon: MemoryStickIcon,
+			aggregationFn: meanOfUpSystems,
+			aggregatedCell: AggregatedMeterCell,
+			header: sortableHeader,
+		},
+		{
+			accessorFn: ({ info }) => info.sp,
+			id: "swap",
+			meta: { label: () => t`Swap`, Icon: Layers3Icon },
+			// missing for systems without swap and in records saved by older hubs
+			sortUndefined: "last",
+			cell: (info) => (info.getValue() === undefined ? null : <TableCellWithMeter {...info} />),
+			aggregationFn: meanOfUpSystems,
+			aggregatedCell: AggregatedMeterCell,
 			header: sortableHeader,
 		},
 		{
 			accessorFn: ({ info }) => info.dp || undefined,
 			id: "disk",
-			name: () => t`Disk`,
+			meta: { label: () => t`Disk`, Icon: HardDriveIcon },
 			cell: (info: CellContext<SystemRecord, unknown>) =>
 				info.row.original.info.efs ? DiskCellWithMultiple(info) : TableCellWithMeter(info),
-			Icon: HardDriveIcon,
+			aggregationFn: meanOfUpSystems,
+			aggregatedCell: AggregatedMeterCell,
 			header: sortableHeader,
 		},
 		{
 			accessorFn: ({ info }) => info.g,
 			id: "gpu",
-			name: () => "GPU",
+			meta: { label: () => "GPU", Icon: GpuIcon },
 			cell: (info) => {
 				const val = info.getValue() as number | undefined
 				if (val === undefined) {
@@ -178,15 +261,13 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				}
 				return TableCellWithMeter(info)
 			},
-			Icon: GpuIcon,
 			header: sortableHeader,
 		},
 		{
 			id: "loadAverage",
 			accessorFn: ({ info }) => info.la?.reduce((acc, curr) => acc + curr, 0),
-			name: () => t({ message: "Load Avg", comment: "Short label for load average" }),
+			meta: { label: () => t({ message: "Load Avg", comment: "Short label for load average" }), Icon: HourglassIcon },
 			size: 0,
-			Icon: HourglassIcon,
 			header: sortableHeader,
 			cell(info: CellContext<SystemRecord, unknown>) {
 				const { info: sysInfo, status } = info.row.original
@@ -222,32 +303,49 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 		{
 			accessorFn: ({ info, status }) => (status !== SystemStatus.Up ? undefined : info.bb),
 			id: "net",
-			name: () => t`Net`,
+			meta: { label: () => t`Network`, Icon: EthernetIcon },
 			size: 0,
-			Icon: EthernetIcon,
 			header: sortableHeader,
 			sortUndefined: "last",
 			cell(info) {
-				const val = info.getValue() as number | undefined
-				if (val === undefined) {
+				const userSettings = useStore($userSettings, { keys: ["unitNet"] })
+				const row = info.row.original
+				if (row.status !== SystemStatus.Up) {
 					return null
 				}
-				const userSettings = useStore($userSettings, { keys: ["unitNet"] })
-				const { value, unit } = formatBytes(val, true, userSettings.unitNet, false)
-				return (
-					<span className="tabular-nums whitespace-nowrap">
-						{decimalString(value, value >= 100 ? 1 : 2)} {unit}
-					</span>
-				)
+				const { bs, br, bb } = row.info
+				const format = (bytes: number) => {
+					const { value, unit } = formatBytes(bytes, true, userSettings.unitNet, false)
+					return `${decimalString(value, value >= 100 ? 1 : 2)} ${unit}`
+				}
+				// the hub always sets both (zero included), so they are only missing on records saved by older hubs
+				if (bs !== undefined && br !== undefined) {
+					return (
+						<div className="flex flex-col gap-0.5 tabular-nums whitespace-nowrap">
+							<span>
+								<span className="text-chart-5">↑</span> {format(bs)}
+							</span>
+							<span>
+								<span className="text-chart-2">↓</span> {format(br)}
+							</span>
+						</div>
+					)
+				}
+				if (bb === undefined) {
+					return null
+				}
+				return <span className="tabular-nums whitespace-nowrap">{format(bb)}</span>
 			},
 		},
 		{
 			accessorFn: ({ info }) => info.dt,
 			id: "temp",
-			name: () => t({ message: "Temp", comment: "Temperature label in systems table" }),
+			meta: {
+				label: () => t({ message: "Temp", comment: "Temperature label in systems table" }),
+				Icon: ThermometerIcon,
+				hideSortIcon: true,
+			},
 			size: 50,
-			hideSort: true,
-			Icon: ThermometerIcon,
 			header: sortableHeader,
 			cell(info) {
 				const val = info.getValue() as number
@@ -266,11 +364,13 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 		{
 			accessorFn: ({ info }) => info.bat?.[0],
 			id: "battery",
-			name: () => t({ message: "Bat", comment: "Battery label in systems table header" }),
+			meta: {
+				label: () => t({ message: "Bat", comment: "Battery label in systems table header" }),
+				Icon: BatteryMediumIcon,
+				hideSortIcon: true,
+			},
 			size: 70,
-			Icon: BatteryMediumIcon,
 			header: sortableHeader,
-			hideSort: true,
 			cell(info) {
 				const [pct, state] = info.row.original.info.bat ?? []
 				if (pct === undefined) {
@@ -312,11 +412,9 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 		{
 			accessorFn: primaryWiFiSignal,
 			id: "wifi",
-			name: () => "Wi-Fi",
+			meta: { label: () => "Wi-Fi", Icon: WifiIcon, hideSortIcon: true },
 			size: 80,
-			Icon: WifiIcon,
 			header: sortableHeader,
-			hideSort: true,
 			sortUndefined: "last",
 			cell(info) {
 				const connections = connectedWiFi(info.row.original)
@@ -365,71 +463,29 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 				)
 			},
 		},
-		{
-			accessorFn: ({ info }) => info.sv?.[0],
+		issueCountColumn({
+			id: "containers",
+			key: "cn",
+			name: () => t`Containers`,
+			Icon: ContainerIcon,
+			label: (n) => plural(n, { one: "# container", other: "# containers" }),
+			// unhealthy running containers plus crashed stopped ones
+			issueLabel: (n) => plural(n, { one: "# container with issues", other: "# containers with issues" }),
+		}),
+		issueCountColumn({
 			id: "services",
+			key: "sv",
 			name: () => t`Services`,
-			size: 50,
 			Icon: TerminalSquareIcon,
-			header: sortableHeader,
-			hideSort: true,
-			sortingFn: (a, b) => {
-				// sort priorities: 1) has failed services (dot color), 2) total services
-				const [totalCountA, numFailedA] = a.original.info.sv ?? [0, 0]
-				const [totalCountB, numFailedB] = b.original.info.sv ?? [0, 0]
-				const hasFailedA = numFailedA > 0 ? 1 : 0
-				const hasFailedB = numFailedB > 0 ? 1 : 0
-				if (hasFailedA !== hasFailedB) {
-					return hasFailedA - hasFailedB
-				}
-				return totalCountA - totalCountB
-			},
-			cell(info) {
-				const sys = info.row.original
-				const [totalCount, numFailed] = sys.info.sv ?? [0, 0]
-				if (sys.status !== SystemStatus.Up || totalCount === 0) {
-					return null
-				}
-				const content = (
-					<span className="tabular-nums whitespace-nowrap flex gap-1.5 items-center">
-						<span
-							className={cn("block size-2 rounded-full", {
-								[STATUS_COLORS.pending]: numFailed > 0,
-								[STATUS_COLORS.up]: numFailed === 0,
-							})}
-						/>
-						{plural(totalCount, { one: "# service", other: "# services" })}
-					</span>
-				)
-				if (numFailed === 0) {
-					return content
-				}
-				return (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Link
-								href={getPagePath($router, "system", { id: sys.id })}
-								tabIndex={-1}
-								className="relative z-10 w-fit block"
-							>
-								{content}
-							</Link>
-						</TooltipTrigger>
-						<TooltipContent>
-							{plural(numFailed, { one: "# failed service", other: "# failed services" })}
-						</TooltipContent>
-					</Tooltip>
-				)
-			},
-		},
+			label: (n) => plural(n, { one: "# service", other: "# services" }),
+			issueLabel: (n) => plural(n, { one: "# failed service", other: "# failed services" }),
+		}),
 		{
 			accessorFn: ({ info }) => info.pu?.[0],
 			id: "updates",
-			name: () => t`Updates`,
+			meta: { label: () => t`Updates`, Icon: PackageIcon, hideSortIcon: true },
 			size: 50,
-			Icon: PackageIcon,
 			header: sortableHeader,
-			hideSort: true,
 			sortingFn: (a, b) => {
 				// sort priorities: 1) dot color (security > regular > up to date), 2) total updates
 				const puA = a.original.info.pu
@@ -463,13 +519,49 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			},
 		},
 		{
+			accessorFn: (system) => getOsName(system, $osDetails.get()[system.id]),
+			id: "os",
+			meta: { label: () => t`OS`, Icon: MonitorIcon, hideSortIcon: true },
+			sortingFn: "alphanumeric",
+			invertSorting: false,
+			size: 30,
+			header: sortableHeader,
+			cell(info) {
+				const { id, info: systemInfo } = info.row.original
+				const details = useStore($osDetails)[id]
+				const osName = details?.os_name
+				const os = details?.os ?? systemInfo.os
+				const distro = os === Os.Linux ? getDistro(osName) : undefined
+				const Icon = (distro ?? OS_INFO[os])?.Icon
+				if (!Icon) {
+					return null
+				}
+				const name = getOsName(info.row.original, details)
+				if (viewMode === "grid") {
+					return (
+						<span className="flex gap-1.5 items-center min-w-0">
+							<Icon className="size-4 shrink-0 opacity-75" /> <span className="truncate">{name}</span>
+						</span>
+					)
+				}
+				return (
+					<Tooltip delayDuration={100}>
+						<TooltipTrigger asChild>
+							<span className="flex relative z-10 w-fit mx-auto">
+								<Icon className="size-5 opacity-75" aria-label={name} />
+							</span>
+						</TooltipTrigger>
+						<TooltipContent>{name}</TooltipContent>
+					</Tooltip>
+				)
+			},
+		},
+		{
 			accessorFn: ({ info }) => info.u || undefined,
 			id: "uptime",
-			name: () => t`Uptime`,
+			meta: { label: () => t`Uptime`, Icon: ClockArrowUp, hideSortIcon: true },
 			size: 50,
-			Icon: ClockArrowUp,
 			header: sortableHeader,
-			hideSort: true,
 			cell(info) {
 				const uptime = info.getValue() as number
 				if (!uptime) {
@@ -479,12 +571,39 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			},
 		},
 		{
+			accessorFn: ({ info }) => info.ls || undefined,
+			id: "lastSeen",
+			meta: { label: () => t`Last Seen`, Icon: ClockIcon, hideSortIcon: true },
+			size: 50,
+			header: sortableHeader,
+			cell(info) {
+				const lastSeen = info.getValue() as number | undefined
+				// Re-render on a timer so the relative time keeps counting up when no new data arrives
+				const now = useStore($now)
+				if (!lastSeen) {
+					return null
+				}
+				const ageSeconds = Math.max(0, Math.floor(now / 1000) - lastSeen)
+				const fresh = ageSeconds < lastSeenFreshSeconds
+				return (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<span className="relative z-10 tabular-nums whitespace-nowrap cursor-default">
+								{formatRelativeTime(fresh ? 0 : ageSeconds)}
+							</span>
+						</TooltipTrigger>
+						<TooltipContent>
+							<p>{formatShortDate(new Date(lastSeen * 1000).toISOString())}</p>
+						</TooltipContent>
+					</Tooltip>
+				)
+			},
+		},
+		{
 			accessorFn: ({ info }) => info.v,
 			id: "agent",
-			name: () => t`Agent`,
+			meta: { label: () => t`Agent`, Icon: WifiIcon, hideSortIcon: true },
 			size: 50,
-			Icon: WifiIcon,
-			hideSort: true,
 			header: sortableHeader,
 			cell(info) {
 				const version = info.getValue() as string
@@ -523,8 +642,7 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 		},
 		{
 			id: "actions",
-			// @ts-expect-error
-			name: () => t({ message: "Actions", comment: "Table column" }),
+			meta: { label: () => t({ message: "Actions", comment: "Table column" }) },
 			size: 50,
 			cell: ({ row }) => (
 				<div className="relative z-10 flex justify-end items-center gap-1 -ms-3">
@@ -536,22 +654,99 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 	] as ColumnDef<SystemRecord>[]
 }
 
-function sortableHeader(context: HeaderContext<SystemRecord, unknown>) {
-	const { column } = context
-	// @ts-expect-error
-	const { Icon, hideSort, name }: { Icon: React.ElementType; name: () => string; hideSort: boolean } = column.columnDef
-	const isSorted = column.getIsSorted()
-	return (
-		<Button
-			variant="ghost"
-			className={cn("h-9 px-3 flex duration-50", isSorted && "bg-accent/70 light:bg-accent text-accent-foreground/90")}
-			onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-		>
-			{Icon && <Icon className="me-2 size-4" />}
-			{name()}
-			{hideSort || <ArrowUpDownIcon className="ms-2 size-4" />}
-		</Button>
-	)
+/**
+ * Column for a `[total, numWithIssues]` count in system info (e.g. services, containers).
+ * Shows a yellow dot and a tooltip linking to the system when any item has an issue.
+ */
+function issueCountColumn({
+	id,
+	key,
+	name,
+	Icon,
+	label,
+	issueLabel,
+}: {
+	id: string
+	key: "sv" | "cn"
+	name: () => string
+	Icon: LucideIcon
+	label: (count: number) => string
+	issueLabel: (count: number) => string
+}) {
+	return {
+		accessorFn: ({ info }: SystemRecord) => info[key]?.[0],
+		id,
+		meta: { label: name, Icon, hideSortIcon: true },
+		size: 50,
+		header: sortableHeader,
+		sortingFn: (a: Row<SystemRecord>, b: Row<SystemRecord>) => {
+			// sort priorities: 1) has items with issues (dot color), 2) total items
+			const [totalA, issuesA] = a.original.info[key] ?? [0, 0]
+			const [totalB, issuesB] = b.original.info[key] ?? [0, 0]
+			const hasIssuesA = issuesA > 0 ? 1 : 0
+			const hasIssuesB = issuesB > 0 ? 1 : 0
+			if (hasIssuesA !== hasIssuesB) {
+				return hasIssuesA - hasIssuesB
+			}
+			return totalA - totalB
+		},
+		cell(info: CellContext<SystemRecord, unknown>) {
+			const sys = info.row.original
+			const [total, numIssues] = sys.info[key] ?? [0, 0]
+			// Issues can exist without a total (e.g. only crashed, stopped containers)
+			if (sys.status !== SystemStatus.Up || (total === 0 && numIssues === 0)) {
+				return null
+			}
+			const content = (
+				<span className="tabular-nums whitespace-nowrap flex gap-1.5 items-center">
+					<span
+						className={cn("block size-2 rounded-full", {
+							[STATUS_COLORS.pending]: numIssues > 0,
+							[STATUS_COLORS.up]: numIssues === 0,
+						})}
+					/>
+					{label(total)}
+				</span>
+			)
+			if (numIssues === 0) {
+				return content
+			}
+			return (
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<Link
+							href={getPagePath($router, "system", { id: sys.id })}
+							tabIndex={-1}
+							className="relative z-10 w-fit block"
+						>
+							{content}
+						</Link>
+					</TooltipTrigger>
+					<TooltipContent>{issueLabel(numIssues)}</TooltipContent>
+				</Tooltip>
+			)
+		},
+	}
+}
+
+/** Average of a column over the systems in a tag group that are up, or null if none report it */
+const meanOfUpSystems: AggregationFn<SystemRecord> = (columnId, leafRows) => {
+	let sum = 0
+	let count = 0
+	for (const row of leafRows) {
+		const value = row.getValue(columnId)
+		if (row.original.status === SystemStatus.Up && typeof value === "number") {
+			sum += value
+			count++
+		}
+	}
+	return count ? sum / count : null
+}
+
+/** Meter for a tag group's average, empty if no system in the group reports the value */
+function AggregatedMeterCell(info: CellContext<SystemRecord, unknown>) {
+	// rendered as an element so its hooks don't depend on whether the value is set
+	return info.getValue() == null ? null : <TableCellWithMeter {...info} />
 }
 
 function TableCellWithMeter(info: CellContext<SystemRecord, unknown>) {
@@ -560,7 +755,8 @@ function TableCellWithMeter(info: CellContext<SystemRecord, unknown>) {
 	const threshold = getMeterStateByThresholds(val, colorWarn, colorCrit)
 	const meterClass = cn(
 		"h-full",
-		(info.row.original.status !== SystemStatus.Up && STATUS_COLORS.paused) ||
+		// a tag group's average only includes systems that are up
+		(!info.row.getIsGrouped() && info.row.original.status !== SystemStatus.Up && STATUS_COLORS.paused) ||
 			(threshold === MeterState.Good && STATUS_COLORS.up) ||
 			(threshold === MeterState.Warn && STATUS_COLORS.pending) ||
 			STATUS_COLORS.down

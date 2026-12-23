@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -2180,4 +2181,67 @@ func TestConvertContainerPortsToString(t *testing.T) {
 			assert.Nil(t, ctr.Ports, "ctr.Ports should be nil after formatContainerPorts")
 		})
 	}
+}
+
+func TestGetDockerStatsStoppedContainersOptIn(t *testing.T) {
+	var mu sync.Mutex
+	var listQuery string
+	var statsPaths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.EscapedPath()
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case path == "/containers/json":
+			listQuery = r.URL.RawQuery
+			if r.URL.Query().Get("all") == "1" {
+				fmt.Fprint(w, `[
+					{"Id":"aaaaaaaaaaaa1111","Names":["/web"],"Image":"web:1","State":"running","Status":"Up 3 days"},
+					{"Id":"bbbbbbbbbbbb2222","Names":["/job"],"Image":"job:1","State":"exited","Status":"Exited (1) 2 hours ago"}
+				]`)
+				return
+			}
+			fmt.Fprint(w, `[{"Id":"aaaaaaaaaaaa1111","Names":["/web"],"Image":"web:1","State":"running","Status":"Up 3 days"}]`)
+		case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/stats"):
+			statsPaths = append(statsPaths, path)
+			fmt.Fprint(w, `{"memory_stats":{"usage":1048576}}`)
+		default:
+			t.Errorf("unexpected path: %s", path)
+		}
+	}))
+	defer server.Close()
+
+	statusByName := func(stats []*container.Stats) map[string]string {
+		out := make(map[string]string, len(stats))
+		for _, s := range stats {
+			out[s.Name] = s.Status
+		}
+		return out
+	}
+
+	t.Run("default lists running containers only", func(t *testing.T) {
+		listQuery, statsPaths = "", nil
+		dm := newDockerManagerForVersionTest(server)
+		dm.dockerVersionChecked = true
+		dm.imageUpdatesDisabled = true
+
+		stats, err := dm.getDockerStats(defaultCacheTimeMs)
+		require.NoError(t, err)
+		assert.Empty(t, listQuery)
+		assert.Equal(t, map[string]string{"web": "Up 3 days"}, statusByName(stats))
+	})
+
+	t.Run("opt-in lists stopped containers without fetching their stats", func(t *testing.T) {
+		listQuery, statsPaths = "", nil
+		dm := newDockerManagerForVersionTest(server)
+		dm.dockerVersionChecked = true
+		dm.imageUpdatesDisabled = true
+		dm.includeStopped = true
+
+		stats, err := dm.getDockerStats(defaultCacheTimeMs)
+		require.NoError(t, err)
+		assert.Equal(t, "all=1", listQuery)
+		assert.Equal(t, map[string]string{"web": "Up 3 days", "job": "Exited (1) 2 hours ago"}, statusByName(stats))
+		assert.Equal(t, []string{"/containers/aaaaaaaaaaaa/stats"}, statsPaths)
+	})
 }
