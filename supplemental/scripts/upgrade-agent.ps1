@@ -118,7 +118,7 @@ function Upgrade-BeszelAgentWithWinGet {
     $ErrorActionPreference = "Continue"
     
     # Use call operator (&) and capture exit code properly
-    & winget upgrade --exact --id henrygd.beszel-agent --accept-source-agreements --accept-package-agreements | Out-Null
+    & winget upgrade --exact --id henrygd.beszel-agent --source winget --accept-source-agreements --accept-package-agreements | Out-Null
     $wingetExitCode = $LASTEXITCODE
     
     # Restore original ErrorActionPreference
