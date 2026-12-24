@@ -13,8 +13,8 @@ import (
 	"github.com/henrygd/beszel/internal/hub/expirymap"
 	_ "github.com/henrygd/beszel/internal/migrations"
 
-	"github.com/pocketbase/pocketbase/core"
-	pbtests "github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbtests "ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
@@ -31,6 +31,7 @@ func (stubHub) HandleSystemAlerts(systemRecord *core.Record, data *esystem.Combi
 }
 func (stubHub) HandleNetworkMonitorAlerts(*core.Record, map[string]monitor.Result) error { return nil }
 func (stubHub) HandleStatusAlerts(status string, systemRecord *core.Record) error        { return nil }
+func (stubHub) HandleRebootAlert(systemRecord *core.Record) error                        { return nil }
 func (stubHub) HandleContainerAlerts(systemRecord *core.Record, data *esystem.CombinedData, fetchLogs func(containerID string) (string, error)) error {
 	return nil
 }

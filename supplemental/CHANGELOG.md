@@ -1,20 +1,361 @@
+## Unreleased
+
+- Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
+
+- Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper (#3089)
+
+- Fix the Windows install script failing, and the upgrade script leaving the old version in place, when the Microsoft Store source of WinGet has an error (#3094)
+
+- Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
+
+- Detect OpenBSD as its own operating system instead of Linux (#2964)
+
+- Add a TCP connections chart (established, time wait, total) on Linux (#2796)
+
+- Show the schedule, last run, next run and last result of monitored systemd timers (#3073)
+
+- Add a Swap usage column to the systems overview (#2140)
+
+- Add tags for systems (#87)
+
+- Make URLs in container and systemd logs clickable (#2949)
+
+- Keep the connection, pause state and active alerts when editing a system without changing its host or port
+
+- Fix 1 minute charts freezing for everyone when one realtime client stops reading (#3028)
+
+- Fix missing realtime updates for systems changed through the API right after a hub restart
+
+- Save theme preference to user settings so it persists across browsers (#2167)
+
+- Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
+
+- Add alert for system reboots (#2029)
+
+- Add alert for pending package updates, for normal updates, security updates or both (#2698)
+
+- Show legends on all charts
+
+- Limit chart legends to 5 items on narrow charts (#3070)
+
+- List containers with the most usage first in container chart legends
+
+- Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
+
+- Add inode usage charts and alerts (#2610)
+
+- Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
+
+- Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
+
+- Add a network errors and discards chart, with a breakdown per interface (#2436)
+
+- Add a TCP connections chart (established, time wait) on Linux (#2796)
+
+- Add a swap I/O chart on Linux, show the swap chart if swap was used at any point in the chart range, and add a view option to always show it (#2015)
+
+- Add an OS column to the systems table, with icons for common Linux distros (#2438)
+
+- Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
+
+- Fix fan speeds above 65,535 RPM wrapping around to a wrong value on Linux (#3068)
+
+- Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
+
+- Skip unreadable dnf repositories when listing package updates (#3014)
+
+- Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3063)
+
+- Detect image updates for public registries that require anonymous bearer tokens, such as Forgejo and Codeberg (#3064)
+
+- Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
+
+- Add opt-in reporting of stopped, exited, and paused Docker containers with `DOCKER_STOPPED_CONTAINERS=true`, with a status dot for each container's state (#1886)
+
+- Add a Containers column to the systems overview (#2125)
+
+- Add a Last Seen column to the systems table (#2000)
+
+- Add a selection toolbar with bulk actions to the monitors and alert history tables (#2706)
+
+- Add a Phased badge for apt packages held back by phased rollouts, and exclude them from update counts (#2679)
+
+- Show update counts for offline and paused systems (#2601)
+
+- Fix package update counts disappearing when a system is paused (#3092)
+
+- Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
+
+- Add Proxmox VE guest monitoring, with charts for running VMs and LXC containers and a guests table, enabled with `PROXMOX_TOKEN`
+
+- Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)
+
+- Add an API keys settings page (#2786)
+
+- Add `AGENT_LISTEN` to serve the agent endpoint on a separate port (#2817)
+
+- Add accepted status codes to HTTP monitors (#2808)
+
+- Add an IP version setting to network monitors (#2742)
+
+- Add filtering and grouping of containers by Docker stack or Compose project (#2826, #3097)
+
+- Add the last btrfs scrub to storage pools, with progress while a scrub is running (#2986)
+
+- Add fan speeds from LibreHardwareMonitor on Windows (#2860)
+
+- Add the Wi-Fi profile name on Windows (#2563, #2859)
+
+- Add Wi-Fi collection for OpenWrt access point interfaces (#2507)
+
+- Add agent installation and updates on Keenetic routers running Entware (#2413)
+
+- Show the number of active alerts on the favicon (#2779)
+
+- Show chart legends without hovering (#2424)
+
+- Add a Sync charts option to the system page view menu that shows the same point in time on all charts, as a line only or with tooltips (#2798)
+
+- Add a setting to fix the CPU chart Y-axis at 0–100% (#1885)
+
+- Use the same filter, sorting and column settings across tables (#2901)
+
+- Use consistent icon buttons and tooltips across the web UI, and keep text selected in container logs and details when the view updates (#2569)
+
+- Sandbox the hub systemd unit and tighten the agent unit (#2887)
+
+- Fix non-admin users being able to create systems shared with other users (#2938)
+
+- Fix container health alerts including container logs when `CONTAINER_DETAILS=false` (#3027)
+
+- Fix ICMP monitors reporting 100% loss for devices that pad echo replies (#3001)
+
+- Fix non-default ports being appended to the path or query of bare HTTP monitor targets (#3043)
+
+- Fix GPU package power not being included when averaging records (#2924)
+
+- Fix alert history CSV exports splitting dates and names containing commas into extra columns (#3046)
+
+- Fix stale system details and empty service snapshots not being cleared (#2922)
+
+- Fix the network monitors section showing for systems without monitors (#2607)
+
+- Fix heartbeat errors exposing the full ping URL (#3034)
+
+- Fix isolated data points not showing in area charts (#3021)
+
+- Fix offscreen chart data skewing the Y-axis scale (#3042)
+
+- Fix layout shift when the GPU and Containers tabs load (#2942)
+
+- Fix the container image update indicator being hidden for long container names (#2895)
+
+- Add option to use the same color for each container across charts (#2423)
+
+- Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
+
+- Fix failed ZFS fetch cooldown not being cleared when an agent reconnects over WebSocket (#3036)
+
+- Fix All Containers hiding current containers after a page refresh (#3010)
+
+- Fix temperature alerts checking only one sensor, and name the sensor or disk in one-minute alert notifications (#2977)
+
+- Allow 1m, 5m, and 15m load average alert thresholds above 100 (#3044)
+
+- Fix Disk alerts triggering for extra filesystems with a total size of zero (#2982)
+
+- Fix container alert truncation splitting UTF-8 characters (#2905)
+
+- Fix the agent dropping TLS when `HUB_URL` uses the `wss` scheme (#2981)
+
+- Fix network interface rates not resetting to zero when network stats are reset (#3009)
+
+- Fix swap usage on non-Linux agents (#2844)
+
+- Fix md RAID and eMMC disk capacity being read with the wrong sector size (#2935)
+
+- Fix zpool scrub progress not showing while a scan is running (#2936)
+
+- Fix ZFS stats on QNAP QuTS hero (#2847)
+
+- Fix disk I/O stats for APFS volumes on macOS (#2843)
+
+- Fix the dashboard temperature not resetting when sensor collection is skipped (#2876)
+
+- Fix agent shutdown failing on unused health file paths (#2908)
+
+- Fix a data race when caching the SSH signer (#2882)
+
+- Fix the hub installer not mapping armv6l and armv8l to the ARM binary (#2995)
+
+- Fix the Homebrew agent to install from homebrew-core, and migrate existing tap installs (#2874)
+
+- Fix the login form not showing when initial requests stall or auth methods fail (#2915, #2885)
+
+- Fix editing one-time quiet hours whose start date is in the past (#3045)
+
+- Fix password managers autofilling a hidden field on the login form (#2913)
+
+- Fix short container statuses and sorting by years in the containers table (#2912)
+
+- Fix the CPU cores chart missing its y axis and stacking cores (#2511)
+
+- Fix realtime subscriptions continuing after leaving a page (#3037, #2917)
+
+- Fix temperature alerts ignoring the temperature unit setting in the alert sheet, alert history and notifications (#2962)
+
+- Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
+
+- Add sort and column settings to the Proxmox guests table, saved to user settings like other tables (#3039)
+
+- Fix the agent not reconnecting to the hub after Windows standby or hibernate (#2659)
+
+## 0.21.2
+
+- Add an actions menu with alert settings to the system detail page (#2803)
+
+- Add `FAN_SENSORS` to include or exclude fan sensors (#2713)
+
+- Add styled HTML alert emails (#2697)
+
+- Add `no_self_update` build tag to disable hub and agent self-updates (#2724)
+
+- Add warnings for missing automatic login users and trusted proxy configuration (#2824, #2812)
+
+- Add video encode/decode engine usage to GPU metrics when using nvtop (#2749)
+
+- Limit sign-in attempts to 10 per minute per address (#2642)
+
+- Improve GPU collection retries and back off slow or repeatedly failing reads (#2705, #2687, #2709, #2656)
+
+- Fix hub crashes caused by null entries in agent data (#2834)
+
+- Fix agent health checks incorrectly reporting disconnected agents as healthy (#2825)
+
+- Fix agent connections timing out while waiting for a slow hub (#2772)
+
+- Fix container requests being canceled by requests for other systems (#2838)
+
+- Fix agents being able to overwrite another system's container, service, S.M.A.R.T., or ZFS records (#2835)
+
+- Fix non-admin users being able to change system users
+
+- Fix missing permission checks when moving network monitors between systems (#2714)
+
+- Fix container refreshes overlapping the initial load on the All Containers page
+
+- Fix system users being overwritten when editing a system
+
+- Fix network monitors remaining on the old agent after moving to another system (#2739)
+
+- Fix bulk monitor copy and import for URLs containing commas (#2716)
+
+- Fix alerts not all being saved when enabling multiple alerts quickly (#2781)
+
+- Fix automatic login briefly showing the login form and making redundant requests (#2810)
+
+- Fix password validation on the initial setup form (#2744, #2745)
+
+- Fix hub updates failing due to database access, working directory, or SELinux context issues (#2800, #2801, #2794)
+
+- Fix historical averages including records from the previous interval (#2807)
+
+- Fix failed systemd services being omitted when they have never been active (#2776, #2777)
+
+- Fix NVMe S.M.A.R.T. data being lost when large counters exceed 64 bits (#2732)
+
+- Fix degraded RAID1 arrays with remaining redundancy being reported as failed (#2760)
+
+- Fix LXC memory usage incorrectly subtracting the host's ZFS ARC (#2767)
+
+- Fix swap reporting on macOS (#2778)
+
+- Fix container CPU counts to respect assigned CPU sets (#2728)
+
+- Fix AMD GPU memory usage including GTT on devices without unified memory (#2715)
+
+- Fix stale dnf5 metadata in package update checks (#2790)
+
+- Fix battery data decoding with Go's experimental JSON implementation (#2746, #2748)
+
+- Fix the agent's `-k` flag not accepting a key file path (#2764, #2765)
+
+- Fix unreported S.M.A.R.T. power-on hours and cycles showing as zero (#2719)
+
+- Update Go and Go dependencies
+
 ## 0.21.1
 
 For developers using the agent as a Go package, `Agent.Start` now requires a `context.Context`.
 
+For authors of integrations, please note that existing memory fields other than memory percentage are deprecated in favor of new fields which provide raw byte values. The deprecated fields are still populated, but will be removed in a future version.
+
+```go
+type Stats struct {
+  // Deprecated fields (populated on hubs <= 0.21.1; will be removed in a future version)
+	Mem            float64     `json:"m" cbor:"2,keyasint"`  // Deprecated: GB, use MemBytes. Memory GB fields are kept for older hubs and integrations.
+	MaxMem         float64     `json:"mm,omitzero" cbor:"-"` // Deprecated: GB, use MaxMemBytes.
+	MemUsed        float64     `json:"mu" cbor:"3,keyasint"` // Deprecated: GB, use MemBytes.
+	MemBuffCache   float64     `json:"mb" cbor:"5,keyasint"` // Deprecated: GB, use MemBytes.
+	MemZfsArc      float64     `json:"mz,omitzero" cbor:"6,keyasint,omitempty"` // Deprecated: GB, use MemBytes.
+	Swap           float64     `json:"s,omitzero" cbor:"7,keyasint,omitempty"`  // Deprecated: GB, use SwapBytes.
+	SwapUsed       float64     `json:"su,omitzero" cbor:"8,keyasint,omitempty"` // Deprecated: GB, use SwapBytes.
+  // New fields (populated on hub version 0.21.1+ for all agents)
+	MemBytes       [4]uint64   `json:"mem,omitzero" cbor:"41,keyasint,omitzero"`  // [total, used, buff/cache, zfs arc] bytes
+	MaxMemBytes    uint64      `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
+	SwapBytes      [2]uint64   `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
+}
+```
+
+- Add TLS certificate expiry alert for network monitors (#2627)
+
 - Add opt-in cgroup CPU and memory accounting (#2505)
 
-- Add `HUB_HEADERS` environment variable to set custom WebSocket headers on the agent (#2585)
+- Add pagination with a shared rows-per-page setting to data tables (#2444)
+
+- Add IRQ, SoftIRQ and Nice to the CPU usage breakdown (#2647)
 
 - Add `OAUTH_DEFAULT_USER_ROLE` environment variable to set the role of new OAuth users (#2516)
+
+- Add `HUB_HEADERS` environment variable to set custom WebSocket headers on the agent (#2585)
 
 - Add option to ignore TLS errors for HTTPS monitors (#2500)
 
 - Add zpool status messages to ZFS pool health (#2509)
 
+- Add CPU socket count to the system page (#2646)
+
+- Add `CONTAINER_NAME_LABEL` environment variable to name containers from a label (#2644)
+
+- Add `env` and `envFrom` options to the Helm chart (#2626)
+
+- Add Brazilian Portuguese (pt-BR) and Catalan translations (#2635)
+
 - Add xbps support to package update checks (#2522)
 
+- Change agent tokens to be masked until explicitly revealed (#2625)
+
 - Change the user created from `USER_EMAIL` to be an admin (#2516)
+
+- Fix users being able to reassign record ownership through updates (#2632)
+
+- Fix dashboard universal tokens appearing in request URLs (#2630)
+
+- Fix fan sensor reads blocking collection indefinitely (#2638, #2639)
+
+- Fix HTTPS monitor certificates not being re-checked (now hourly) (#2673)
+
+- Fix scheduled monitor probes running while the hub isn't requesting stats
+
+- Fix sensor names being changed by exclude filters (#2645)
+
+- Fix Libre Hardware Monitor helper stopping after sensor failures (#2624)
+
+- Fix arm/v6 Docker images being built with the wrong GOARM setting (#2637)
+
+- Fix numbers not using the app language for formatting (#2621)
+
+- Fix systems table showing no loading spinner until systems are loaded
 
 - Fix btrfs pool health when sysfs device info is unavailable (#2489)
 

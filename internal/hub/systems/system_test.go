@@ -9,10 +9,125 @@ import (
 	"time"
 
 	"github.com/henrygd/beszel/internal/common"
+	"github.com/henrygd/beszel/internal/entities/container"
 	"github.com/henrygd/beszel/internal/entities/system"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 )
+
+func TestGetContainerCounts(t *testing.T) {
+	tests := []struct {
+		name     string
+		stats    []*container.Stats
+		expected []uint16
+	}{
+		{
+			name:     "no containers",
+			stats:    nil,
+			expected: nil,
+		},
+		{
+			name: "counts total and unhealthy containers",
+			stats: []*container.Stats{
+				{Health: container.DockerHealthHealthy},
+				{Health: container.DockerHealthUnhealthy},
+				{Health: container.DockerHealthNone},
+				{Health: container.DockerHealthUnhealthy},
+			},
+			expected: []uint16{4, 2},
+		},
+		{
+			name: "leaves stopped and paused containers out of the counts",
+			stats: []*container.Stats{
+				{Status: "Up 2 hours", Health: container.DockerHealthUnhealthy},
+				{Status: "Up 3 days"},
+				{Status: "Exited (0) 2 hours ago", Health: container.DockerHealthUnhealthy},
+				{Status: "Up 2 days (Paused)"},
+				{Status: "Created"},
+			},
+			expected: []uint16{2, 1},
+		},
+		{
+			name: "counts crashed stopped containers as issues",
+			stats: []*container.Stats{
+				{Status: "Up 2 hours"},
+				{Status: "Exited (1) 5 minutes ago"},
+				{Status: "Exited (143) 5 minutes ago"},
+				{Status: "Restarting (1) 5 seconds ago"},
+			},
+			expected: []uint16{1, 2},
+		},
+		{
+			name:     "only cleanly stopped containers",
+			stats:    []*container.Stats{{Status: "Exited (0) 5 minutes ago"}},
+			expected: []uint16{0, 0},
+		},
+		{
+			name:     "only crashed containers",
+			stats:    []*container.Stats{{Status: "Exited (137) 5 minutes ago"}},
+			expected: []uint16{0, 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := getContainerCounts(tt.stats)
+			if len(got) != len(tt.expected) {
+				t.Fatalf("expected %v, got %v", tt.expected, got)
+			}
+			for i := range got {
+				if got[i] != tt.expected[i] {
+					t.Fatalf("expected %v, got %v", tt.expected, got)
+				}
+			}
+		})
+	}
+}
+
+func TestIsStoppedContainer(t *testing.T) {
+	tests := []struct {
+		status  string
+		stopped bool
+	}{
+		{"", false}, // older agents send running containers without a status
+		{"Up 2 hours", false},
+		{"Up Less than a second", false},
+		{"Up 2 days (Paused)", true},
+		{"Exited (0) 2 hours ago", true},
+		{"Created", true},
+		{"Restarting (1) 5 seconds ago", true},
+		{"Dead", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			require.Equal(t, tt.stopped, isStoppedContainer(&container.Stats{Status: tt.status}))
+		})
+	}
+}
+
+func TestIsCrashedContainer(t *testing.T) {
+	tests := []struct {
+		status  string
+		crashed bool
+	}{
+		{"", false},
+		{"Up 2 hours", false},
+		{"Up 2 days (Paused)", false},
+		{"Created", false},
+		{"Exited (0) 2 hours ago", false},
+		{"Exited (143) 2 hours ago", false}, // SIGTERM from docker stop
+		{"Exited (137) 2 hours ago", true},  // SIGKILL, usually OOM
+		{"Exited (1) 2 hours ago", true},
+		{"Exited (255) Less than a second ago", true},
+		{"Restarting (1) 5 seconds ago", true},
+		{"Dead", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			require.Equal(t, tt.crashed, isCrashedContainer(&container.Stats{Status: tt.status}))
+		})
+	}
+}
 
 func TestCombinedData_MigrateDeprecatedFields(t *testing.T) {
 	t.Run("Migrate NetworkSent and NetworkRecv to Bandwidth", func(t *testing.T) {
@@ -100,6 +215,39 @@ func TestCombinedData_MigrateDeprecatedFields(t *testing.T) {
 		if newFs := cd.Stats.ExtraFs["new"]; newFs.DiskReadBytes != 100 || newFs.DiskWriteBytes != 200 {
 			t.Errorf("expected existing bytes to be kept, got %d, %d", newFs.DiskReadBytes, newFs.DiskWriteBytes)
 		}
+	})
+
+	t.Run("Migrate memory GB fields to bytes", func(t *testing.T) {
+		const gb = 1024 * 1024 * 1024
+		cd := &system.CombinedData{
+			Stats: system.Stats{Mem: 16, MemUsed: 4.5, MemBuffCache: 2, MemZfsArc: 1, Swap: 4, SwapUsed: 0.5},
+		}
+		migrateDeprecatedFields(cd, true)
+
+		require.Equal(t, [4]uint64{16 * gb, 4.5 * gb, 2 * gb, 1 * gb}, cd.Stats.MemBytes)
+		require.Equal(t, [2]uint64{4 * gb, 0.5 * gb}, cd.Stats.SwapBytes)
+		// GB fields are kept for third-party integrations
+		require.Equal(t, 16.0, cd.Stats.Mem)
+		require.Equal(t, 4.5, cd.Stats.MemUsed)
+		require.Equal(t, 0.5, cd.Stats.SwapUsed)
+	})
+
+	t.Run("Keep memory bytes and GB fields from newer agents", func(t *testing.T) {
+		cd := &system.CombinedData{
+			Stats: system.Stats{
+				Mem: 0.06, MemUsed: 0.01, Swap: 0.03, SwapUsed: 0.01,
+				MemBytes:  [4]uint64{64 << 20, 12 << 20, 3 << 20, 0},
+				SwapBytes: [2]uint64{32 << 20, 1 << 20},
+			},
+		}
+		migrateDeprecatedFields(cd, true)
+
+		require.Equal(t, [4]uint64{64 << 20, 12 << 20, 3 << 20, 0}, cd.Stats.MemBytes)
+		require.Equal(t, [2]uint64{32 << 20, 1 << 20}, cd.Stats.SwapBytes)
+		require.Equal(t, 0.06, cd.Stats.Mem)
+		require.Equal(t, 0.01, cd.Stats.MemUsed)
+		require.Equal(t, 0.03, cd.Stats.Swap)
+		require.Equal(t, 0.01, cd.Stats.SwapUsed)
 	})
 
 	t.Run("Migrate Info fields to Details struct", func(t *testing.T) {

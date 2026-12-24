@@ -3,7 +3,7 @@ import { MoreHorizontalIcon } from "lucide-react"
 import { memo, useRef, useState } from "react"
 import AreaChartDefault, { type DataPoint } from "@/components/charts/area-chart"
 import ChartTimeSelect from "@/components/charts/chart-time-select"
-import { Button } from "@/components/ui/button"
+import { IconButton } from "@/components/ui/icon-button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { DialogTitle } from "@/components/ui/dialog"
 import { compareSemVer, decimalString, parseSemVer, toFixedFloat } from "@/lib/utils"
@@ -17,11 +17,13 @@ export default memo(function CpuCoresSheet({
 	dataEmpty,
 	grid,
 	maxValues,
+	cpuFixed,
 }: {
 	chartData: ChartData
 	dataEmpty: boolean
 	grid: boolean
 	maxValues: boolean
+	cpuFixed?: boolean
 }) {
 	const [cpuCoresOpen, setCpuCoresOpen] = useState(false)
 	const hasOpened = useRef(false)
@@ -99,14 +101,14 @@ export default memo(function CpuCoresSheet({
 			stackId: "a",
 		},
 		{
-			label: t`SoftIRQ`,
+			label: "SoftIRQ",
 			dataKey: ({ stats }: SystemStatsRecord) => stats?.cpub?.[6],
 			color: "hsl(50, 80%, 52%)",
 			opacity: 0.35,
 			stackId: "a",
 		},
 		{
-			label: t`Nice`,
+			label: "Nice",
 			dataKey: ({ stats }: SystemStatsRecord) => stats?.cpub?.[7],
 			color: "hsl(300, 60%, 55%)",
 			opacity: 0.35,
@@ -128,14 +130,14 @@ export default memo(function CpuCoresSheet({
 		<Sheet open={cpuCoresOpen} onOpenChange={setCpuCoresOpen}>
 			<DialogTitle className="sr-only">{t`CPU Usage`}</DialogTitle>
 			<SheetTrigger asChild>
-				<Button
-					title={t`View more`}
+				<IconButton
+					label={t`View more`}
 					variant="outline"
 					size="icon"
 					className="shrink-0 max-sm:absolute max-sm:top-0 max-sm:end-0"
 				>
 					<MoreHorizontalIcon />
-				</Button>
+				</IconButton>
 			</SheetTrigger>
 			{hasOpened.current && (
 				<SheetContent aria-describedby={undefined} className="overflow-auto w-200 !max-w-full p-4 sm:p-6">
@@ -147,13 +149,11 @@ export default memo(function CpuCoresSheet({
 							grid={grid}
 							title={t`CPU Time Breakdown`}
 							description={t`Percentage of time spent in each state`}
-							legend={true}
 							className="min-h-auto"
 						>
 							<AreaChartDefault
 								chartData={chartData}
 								maxToggled={maxValues}
-								legend={true}
 								dataPoints={breakdownDataPoints}
 								tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 								contentFormatter={({ value }) => `${decimalString(value)}%`}
@@ -170,26 +170,22 @@ export default memo(function CpuCoresSheet({
 							empty={dataEmpty}
 							grid={grid}
 							title={t`CPU Cores`}
-							legend={numCores < 10}
 							description={t`Per-core average utilization`}
 							className="min-h-auto"
 						>
 							<AreaChartDefault
-								hideYAxis={true}
 								chartData={chartData}
 								maxToggled={maxValues}
-								legend={numCores < 10}
 								dataPoints={Array.from({ length: numCores }).map((_, i) => ({
 									label: `CPU ${i}`,
-									dataKey: ({ stats }: SystemStatsRecord) => stats?.cpus?.[i] ?? 1 / (stats?.cpus?.length ?? 1),
+									dataKey: ({ stats }: SystemStatsRecord) => stats?.cpus?.[i],
 									color: `hsl(${226 + (((i * 360) / Math.max(1, numCores)) % 360)}, var(--chart-saturation), var(--chart-lightness))`,
-									opacity: 0.35,
-									stackId: "a",
+									opacity: 0.1,
 								}))}
-								tickFormatter={(val) => `${val}%`}
+								domain={cpuFixed ? [0, 100] : [0, highestCpuCorePct]}
+								tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 								contentFormatter={({ value }) => `${value}%`}
-								reverseStackOrder={true}
-								itemSorter={() => 1}
+								itemSorter={(a, b) => b.value - a.value}
 							/>
 						</ChartCard>
 					)}
@@ -201,13 +197,12 @@ export default memo(function CpuCoresSheet({
 							grid={grid}
 							title={`CPU ${i}`}
 							description={t`Per-core average utilization`}
-							legend={false}
 							className="min-h-auto"
 						>
 							<AreaChartDefault
 								chartData={chartData}
 								maxToggled={maxValues}
-								domain={[0, highestCpuCorePct]}
+								domain={cpuFixed ? [0, 100] : [0, highestCpuCorePct]}
 								dataPoints={[
 									{
 										label: t`Usage`,

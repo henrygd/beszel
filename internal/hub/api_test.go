@@ -7,20 +7,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	beszelTests "github.com/henrygd/beszel/internal/tests"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbTests "ganigeorgiev.com/pocketbase/pocketbase/tests"
 	"github.com/henrygd/beszel/internal/migrations"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	pbTests "github.com/pocketbase/pocketbase/tests"
 	"github.com/stretchr/testify/require"
 )
 
@@ -121,6 +123,18 @@ func TestApiRoutesAuthentication(t *testing.T) {
 		"host":  "127.0.0.1",
 	})
 	require.NoError(t, err, "Failed to create test system")
+	otherSystem, err := beszelTests.CreateRecord(hub, "systems", map[string]any{
+		"name":  "other-system",
+		"users": []string{user.Id},
+		"host":  "127.0.0.2",
+	})
+	require.NoError(t, err, "Failed to create other system")
+
+	// Container details are only served for containers the system has reported
+	for id, systemID := range map[string]string{"0123456789ab": system.Id, "cdcdcdcdcdcd": otherSystem.Id} {
+		_, err = beszelTests.CreateRecord(hub, "containers", map[string]any{"id": id, "system": systemID, "name": id, "updated": time.Now().UnixMilli()})
+		require.NoError(t, err, "Failed to create test container")
+	}
 
 	testAppFactory := func(t testing.TB) *pbTests.TestApp {
 		return hub.TestApp
@@ -450,7 +464,7 @@ func TestApiRoutesAuthentication(t *testing.T) {
 		{
 			Name:            "GET /containers/info - SHARE_ALL_SYSTEMS allows non-member user",
 			Method:          http.MethodGet,
-			URL:             fmt.Sprintf("/api/beszel/containers/info?system=%s&container=abababababab", system.Id),
+			URL:             fmt.Sprintf("/api/beszel/containers/info?system=%s&container=0123456789ab", system.Id),
 			ExpectedStatus:  500,
 			ExpectedContent: []string{"Something went wrong while processing your request."},
 			TestAppFactory:  testAppFactory,
@@ -550,6 +564,50 @@ func TestApiRoutesAuthentication(t *testing.T) {
 			},
 			ExpectedStatus:  500,
 			ExpectedContent: []string{"Something went wrong while processing your request."},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "GET /containers/logs - full length ID of a reported container should pass validation",
+			Method: http.MethodGet,
+			URL:    "/api/beszel/containers/logs?system=" + system.Id + "&container=0123456789ab0000000000000000000000000000000000000000000000000000",
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  500,
+			ExpectedContent: []string{"Something went wrong while processing your request."},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "GET /containers/logs - unreported container should fail",
+			Method: http.MethodGet,
+			URL:    "/api/beszel/containers/logs?system=" + system.Id + "&container=abababababab",
+			Headers: map[string]string{
+				"Authorization": readOnlyUserToken,
+			},
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"The requested resource wasn't found."},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "GET /containers/info - unreported container should fail",
+			Method: http.MethodGet,
+			URL:    "/api/beszel/containers/info?system=" + system.Id + "&container=abababababab",
+			Headers: map[string]string{
+				"Authorization": readOnlyUserToken,
+			},
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"The requested resource wasn't found."},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "GET /containers/logs - container of another system should fail",
+			Method: http.MethodGet,
+			URL:    "/api/beszel/containers/logs?system=" + system.Id + "&container=cdcdcdcdcdcd",
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"The requested resource wasn't found."},
 			TestAppFactory:  testAppFactory,
 		},
 		// /package-updates route
@@ -705,6 +763,32 @@ func TestApiRoutesAuthentication(t *testing.T) {
 					"state":  0,
 					"sub":    1,
 				})
+			},
+		},
+		{
+			Name:   "GET /systemd/logs - agent with battery and capability proceeds to fetch logs",
+			Method: http.MethodGet,
+			URL:    fmt.Sprintf("/api/beszel/systemd/logs?system=%s&service=nginx.service", system.Id),
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  500,
+			ExpectedContent: []string{"Something went wrong while processing your request."},
+			TestAppFactory:  testAppFactory,
+			BeforeTestFunc: func(t testing.TB, app *pbTests.TestApp, e *core.ServeEvent) {
+				beszelTests.CreateRecord(app, "systemd_services", map[string]any{
+					"system": system.Id,
+					"name":   "nginx.service",
+					"state":  0,
+					"sub":    1,
+				})
+				sysRecord, err := app.FindRecordById("systems", system.Id)
+				require.NoError(t, err)
+				sysRecord.Set("info", map[string]any{
+					"bat": []int{59, 5},
+					"jl":  true,
+				})
+				require.NoError(t, app.Save(sysRecord))
 			},
 		},
 
@@ -1499,6 +1583,184 @@ func TestTrustedHeaderProxyAllowlist(t *testing.T) {
 	}
 }
 
+func TestTrustedHeaderWithoutProxyWarning(t *testing.T) {
+	var hubs []*beszelTests.TestHub
+
+	defer func() {
+		for _, hub := range hubs {
+			hub.Cleanup()
+		}
+	}()
+
+	testAppFactory := func(t testing.TB) *pbTests.TestApp {
+		hub, _ := beszelTests.NewTestHub(t.TempDir())
+		hubs = append(hubs, hub)
+		hub.StartHub()
+		return hub.TestApp
+	}
+
+	testCases := []struct {
+		name          string
+		env           map[string]string
+		expectWarning []string
+		expectNone    []string
+	}{
+		{
+			name:       "header not set",
+			expectNone: []string{"TRUSTED_AUTH_HEADER"},
+		},
+		{
+			name:          "trusted header without allowlist",
+			env:           map[string]string{"TRUSTED_AUTH_HEADER": "X-Beszel-Trusted"},
+			expectWarning: []string{"TRUSTED_AUTH_HEADER is set without TRUSTED_PROXY_IPS", "header=X-Beszel-Trusted"},
+		},
+		{
+			name:       "trusted header with allowlist",
+			env:        map[string]string{"TRUSTED_AUTH_HEADER": "X-Beszel-Trusted", "TRUSTED_PROXY_IPS": "10.0.0.5"},
+			expectNone: []string{"TRUSTED_AUTH_HEADER"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			for key, value := range tc.env {
+				t.Setenv(key, value)
+			}
+
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			scenario := beszelTests.ApiScenario{
+				Name:            "GET /api/health",
+				Method:          http.MethodGet,
+				URL:             "/api/health",
+				ExpectedStatus:  200,
+				ExpectedContent: []string{"API is healthy"},
+				TestAppFactory:  testAppFactory,
+				AfterTestFunc: func(t testing.TB, app *pbTests.TestApp, res *http.Response) {
+					for _, want := range tc.expectWarning {
+						require.Contains(t, logs.String(), want)
+					}
+					for _, unwanted := range tc.expectNone {
+						require.NotContains(t, logs.String(), unwanted)
+					}
+				},
+			}
+			scenario.Test(t)
+		})
+	}
+}
+
+func TestTrustedHeaderUnknownUserWarning(t *testing.T) {
+	var hubs []*beszelTests.TestHub
+
+	defer func() {
+		for _, hub := range hubs {
+			hub.Cleanup()
+		}
+	}()
+
+	t.Setenv("TRUSTED_AUTH_HEADER", "X-Beszel-Trusted")
+
+	testAppFactory := func(t testing.TB) *pbTests.TestApp {
+		hub, _ := beszelTests.NewTestHub(t.TempDir())
+		hubs = append(hubs, hub)
+		hub.StartHub()
+		return hub.TestApp
+	}
+
+	const warning = "No user matches the automatic login email"
+
+	testCases := []struct {
+		name            string
+		method          string
+		url             string
+		headerEmail     string
+		createUser      bool
+		expectedStatus  int
+		expectedContent []string
+		expectWarning   bool
+	}{
+		{
+			name:            "auth refresh with unknown email",
+			method:          http.MethodPost,
+			url:             "/api/collections/users/auth-refresh",
+			headerEmail:     "unknown@test.com",
+			expectedStatus:  401,
+			expectedContent: []string{"requires valid"},
+			expectWarning:   true,
+		},
+		{
+			name:            "auth refresh with known email",
+			method:          http.MethodPost,
+			url:             "/api/collections/users/auth-refresh",
+			headerEmail:     "user@test.com",
+			createUser:      true,
+			expectedStatus:  200,
+			expectedContent: []string{"\"token\":"},
+		},
+		{
+			name:            "auth refresh without header",
+			method:          http.MethodPost,
+			url:             "/api/collections/users/auth-refresh",
+			expectedStatus:  401,
+			expectedContent: []string{"requires valid"},
+		},
+		{
+			name:            "other request with unknown email",
+			method:          http.MethodGet,
+			url:             "/api/health",
+			headerEmail:     "unknown@test.com",
+			expectedStatus:  200,
+			expectedContent: []string{"API is healthy"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			headers := map[string]string{}
+			if tc.headerEmail != "" {
+				headers["X-Beszel-Trusted"] = tc.headerEmail
+			}
+
+			scenario := beszelTests.ApiScenario{
+				Name:            tc.method + " " + tc.url,
+				Method:          tc.method,
+				URL:             tc.url,
+				Headers:         headers,
+				ExpectedStatus:  tc.expectedStatus,
+				ExpectedContent: tc.expectedContent,
+				TestAppFactory:  testAppFactory,
+				BeforeTestFunc: func(t testing.TB, app *pbTests.TestApp, e *core.ServeEvent) {
+					if tc.createUser {
+						// the users collection only authenticates verified users
+						user, err := beszelTests.CreateUser(app, tc.headerEmail, "password123")
+						require.NoError(t, err)
+						user.SetVerified(true)
+						require.NoError(t, app.Save(user))
+					}
+				},
+				AfterTestFunc: func(t testing.TB, app *pbTests.TestApp, res *http.Response) {
+					if tc.expectWarning {
+						require.Contains(t, logs.String(), warning)
+						require.Contains(t, logs.String(), "email="+tc.headerEmail)
+					} else {
+						require.NotContains(t, logs.String(), warning)
+					}
+				},
+			}
+			scenario.Test(t)
+		})
+	}
+}
+
 func TestUpdateEndpoint(t *testing.T) {
 	t.Setenv("CHECK_UPDATES", "true")
 
@@ -1540,5 +1802,41 @@ func TestUpdateEndpoint(t *testing.T) {
 
 	for _, scenario := range scenarios {
 		scenario.Test(t)
+	}
+}
+
+func TestGetInfoConcurrentWithGetSSHKey(t *testing.T) {
+	hub, handler := firstUserTestMux(t)
+	t.Cleanup(hub.Cleanup)
+
+	user, err := beszelTests.CreateUserWithRole(hub, "user@example.com", "password123", "user")
+	require.NoError(t, err)
+	token, err := user.NewAuthToken()
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	codes := make([]int, 8)
+	errs := make([]error, 8)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			hub.ResetSSHKey()
+			_, errs[i] = hub.GetSSHKey(dir)
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodGet, "/api/beszel/info", nil)
+			req.Header.Set("Authorization", token)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
+			codes[i] = recorder.Code
+		}(i)
+	}
+	wg.Wait()
+	for i := range codes {
+		require.NoError(t, errs[i])
+		require.Equal(t, http.StatusOK, codes[i])
 	}
 }

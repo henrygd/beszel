@@ -1,5 +1,7 @@
 import type { RecordModel } from "pocketbase"
+import type { Theme } from "@/components/theme-provider"
 import type { Unit, Os, BatteryState, HourFormat, ConnectionType, ServiceStatus, ServiceSubState } from "@/lib/enums"
+import type { TagColors } from "@/lib/tags"
 
 // global window properties
 declare global {
@@ -8,6 +10,7 @@ declare global {
 		HUB_VERSION: string
 		HUB_URL: string
 		OAUTH_DISABLE_POPUP: boolean
+		AUTO_LOGIN?: boolean
 	}
 }
 
@@ -31,11 +34,17 @@ export interface SystemRecord extends RecordModel {
 	info: SystemInfo
 	v: string
 	updated: string
+	/** null for systems saved before tags were added */
+	tags?: string[] | null
 }
 
 export interface WiFi {
 	s?: string
 	r?: number
+	/** access point; r is the average RSSI of associated clients */
+	a?: boolean
+	/** connection profile name (Windows), only sent when it differs from the SSID */
+	p?: string
 }
 
 export interface SystemInfo {
@@ -61,21 +70,29 @@ export interface SystemInfo {
 	u: number
 	/** memory percent */
 	mp: number
+	/** swap percent, missing when the system has no swap configured */
+	sp?: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode used percent */
+	ip?: number
 	/** battery percent and state */
 	bat?: [number, BatteryState]
 	/** bandwidth (mb) */
 	b: number
 	/** bandwidth bytes */
 	bb?: number
+	/** bandwidth bytes sent */
+	bs?: number
+	/** bandwidth bytes received */
+	br?: number
 	/** agent version */
 	v: string
 	/** agent can read the system journal */
 	jl?: boolean
 	/** system is using podman */
 	p?: boolean
-	/** highest gpu utilization */
+	/** highest gpu utilization (present, even if 0, when the system has GPU data) */
 	g?: number
 	/** dashboard display temperature */
 	dt?: number
@@ -87,10 +104,18 @@ export interface SystemInfo {
 	efs?: Record<string, number>
 	/** services [totalServices, numFailedServices] */
 	sv?: [number, number]
+	/** unix timestamp of last agent data delivery */
+	ls?: number
 	/** custom root disk name */
 	rdn?: string
 	/** pending package updates [total, security] (security omitted if unknown) */
-	pu?: [number, number?]
+	pu?: [number, number?, number?]
+	/** proxmox guests [total, running], missing if the last poll failed (use pvc to check if configured) */
+	pve?: [number, number]
+	/** proxmox monitoring is configured on the agent */
+	pvc?: boolean
+	/** containers [running, withIssues] (issues: unhealthy running + crashed stopped) */
+	cn?: [number, number]
 }
 
 export interface SystemStats {
@@ -104,28 +129,40 @@ export interface SystemStats {
 	cpus?: number[]
 	/** load average */
 	la?: [number, number, number]
-	/** total memory (gb) */
-	m: number
-	/** memory used (gb) */
-	mu: number
+	/** memory bytes [total, used, buffer + cache, zfs arc] */
+	mem?: [number, number, number, number]
+	/** max used memory (bytes) */
+	memm?: number
+	/** swap bytes [total, used] */
+	swap?: [number, number]
+	/** @deprecated total memory (gb) - records before 0.21.1 */
+	m?: number
+	/** @deprecated memory used (gb) - records before 0.21.1 */
+	mu?: number
 	/** memory percent */
 	mp: number
-	/** memory buffer + cache (gb) */
-	mb: number
-	/** max used memory (gb) */
+	/** @deprecated memory buffer + cache (gb) - records before 0.21.1 */
+	mb?: number
+	/** @deprecated max used memory (gb) - records before 0.21.1 */
 	mm?: number
-	/** zfs arc memory (gb) */
+	/** @deprecated zfs arc memory (gb) - records before 0.21.1 */
 	mz?: number
-	/** swap space (gb) */
-	s: number
-	/** swap used (gb) */
-	su: number
+	/** @deprecated swap space (gb) - records before 0.21.1 */
+	s?: number
+	/** @deprecated swap used (gb) - records before 0.21.1 */
+	su?: number
+	/** swap I/O [in, out] (bytes/sec), missing if the agent doesn't report it */
+	swio?: [number, number]
 	/** disk size (gb) */
 	d: number
 	/** disk used (gb) */
 	du: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode total */
+	it?: number
+	/** root filesystem inode used */
+	iu?: number
 	/** disk I/O bytes [read, write] */
 	dio?: [number, number]
 	/** max disk I/O bytes [read, write] */
@@ -164,8 +201,12 @@ export interface SystemStats {
 	bats?: Record<string, number>
 	/** Wi-Fi RSSI (dBm) by interface */
 	wf?: Record<string, number>
+	/** tcp socket counts [established (incl. close_wait), time_wait, total] (Linux only) */
+	tcp?: [number, number, number]
 	/** network interfaces [upload bytes, download bytes, total upload bytes, total download bytes] */
 	ni?: Record<string, [number, number, number, number]>
+	/** network interface event counts in the record's interval [errors sent, errors recv, discards sent, discards recv] */
+	nie?: Record<string, [number, number, number, number]>
 }
 
 export interface GPUData {
@@ -227,6 +268,8 @@ export interface PackageUpdate {
 	current?: string
 	available: string
 	security?: boolean
+	/** true if the package is held back by a phased update rollout */
+	phased?: boolean
 }
 
 export interface PackageUpdates {
@@ -269,6 +312,10 @@ export interface ExtraFsStats {
 	d: number
 	/** disk used (gb) */
 	du: number
+	/** inode total */
+	it?: number
+	/** inode used */
+	iu?: number
 	/** read per second (bytes) */
 	rb: number
 	/** write per second (bytes) */
@@ -306,6 +353,62 @@ interface ContainerStats {
 	nr?: number
 	/** bandwidth bytes [sent, recv] */
 	b?: [number, number]
+	/** disk io bytes [read, write] (proxmox guests) */
+	d?: [number, number]
+}
+
+/** Proxmox VE guest sample stored in pve_stats */
+export interface PveGuestStats {
+	/** vmid */
+	i: number
+	/** name */
+	n: string
+	/** cpu percent of host */
+	c: number
+	/** memory used (mb) */
+	m: number
+	/** network bytes per second [sent, recv] */
+	b?: [number, number]
+	/** disk bytes per second [read, write] */
+	d?: [number, number]
+}
+
+export interface PveStatsRecord extends RecordModel {
+	system: string
+	stats: PveGuestStats[]
+	created: string | number
+}
+
+/** Latest snapshot of a Proxmox VE guest (pve_guests) */
+export interface PveGuestRecord extends RecordModel {
+	id: string
+	system: string
+	vmid: number
+	name: string
+	type: "qemu" | "lxc"
+	/** running, stopped, paused, suspended, unknown */
+	status: string
+	/** cpu percent of host */
+	cpu: number
+	/** vcpus */
+	maxcpu: number
+	/** memory bytes */
+	mem: number
+	maxmem: number
+	/** disk bytes used (always 0 for qemu) */
+	disk: number
+	maxdisk: number
+	/** bytes per second */
+	netSent: number
+	netRecv: number
+	diskRead: number
+	diskWrite: number
+	/** seconds */
+	uptime: number
+	/** semicolon separated */
+	tags: string
+	hastate: string
+	updated: number
 }
 
 export interface SystemStatsRecord extends RecordModel {
@@ -356,6 +459,7 @@ export interface ContainerRecord extends RecordModel {
 	image: string
 	updatable?: boolean
 	ports: string
+	stack?: string
 	cpu: number
 	memory: number
 	net: number
@@ -392,6 +496,14 @@ export interface UserSettings {
 	colorCrit?: number
 	hourFormat?: HourFormat
 	layoutWidth?: number
+	theme?: Theme
+	cpuFixed?: boolean
+	/** container chart colors: by usage in each chart (default), or the same color in every chart */
+	containerColors?: "usage" | "consistent"
+	/** swap chart: shown when swap was used in the chart range (default), or whenever swap is configured */
+	swapChart?: "used" | "always"
+	/** memory, swap, disk and inode usage charts: absolute values (default) or percent of the total */
+	usageChartUnit?: "bytes" | "percent"
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
@@ -400,9 +512,40 @@ export interface UserSettings {
 	monitorCols?: Record<string, boolean>
 	monitorSortMode?: Array<{ id: string; desc: boolean }>
 	monitorSortModeSystem?: Array<{ id: string; desc: boolean }>
+	containerCols?: Record<string, boolean>
+	containerSortMode?: Array<{ id: string; desc: boolean }>
+	containerSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the containers table is grouped by stack */
+	containerGroupByStack?: boolean
+	/** whether the all-systems network monitors table is grouped by name */
+	monitorGroupByName?: boolean
+	/** whether the systems table is grouped by tag */
+	systemGroupByTag?: boolean
+	/** colors picked for tags, by lowercased tag */
+	tagColors?: TagColors
+	systemdCols?: Record<string, boolean>
+	systemdSortMode?: Array<{ id: string; desc: boolean }>
+	smartCols?: Record<string, boolean>
+	smartSortMode?: Array<{ id: string; desc: boolean }>
+	smartSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the all-systems S.M.A.R.T. table is grouped by system */
+	smartGroupBySystem?: boolean
+	zfsCols?: Record<string, boolean>
+	zfsSortMode?: Array<{ id: string; desc: boolean }>
+	packageUpdateCols?: Record<string, boolean>
+	packageUpdateSortMode?: Array<{ id: string; desc: boolean }>
+	alertsHistoryCols?: Record<string, boolean>
+	alertsHistorySortMode?: Array<{ id: string; desc: boolean }>
+	pveCols?: Record<string, boolean>
+	pveSortMode?: Array<{ id: string; desc: boolean }>
+	pveSortModeSystem?: Array<{ id: string; desc: boolean }>
 	grid?: boolean
 	displayMode?: "default" | "tabs"
+	/** Sync hover position across charts (#611) */
+	chartSync?: ChartSync
 }
+
+export type ChartSync = "off" | "crosshair" | "tooltip"
 
 type ChartDataContainer = {
 	created: number | null
@@ -442,8 +585,10 @@ export interface AlertInfo {
 	noDuration?: boolean
 	/** Hides the threshold control for binary alerts */
 	noThreshold?: boolean
-	/** Description shown instead of numeric threshold and duration values */
-	triggeredDesc?: () => string
+	/** Description shown instead of numeric threshold and duration values. Receives the alert's value. */
+	triggeredDesc?: (value: number) => string
+	/** Choices stored in the alert's value, shown instead of a threshold */
+	valueOptions?: { label: () => string; options: { value: number; label: () => string }[] }
 	/** Additional information that remains visible while the alert is enabled */
 	note?: () => string
 	invert?: boolean
@@ -603,11 +748,19 @@ export interface SystemdServiceDetails {
 	InactiveExitTimestampMonotonic: number
 	InvocationID: string
 	Job: Array<number | string>
+	/** Duration of the last run of the service a timer starts */
+	JobDurationUSec?: number
+	/** Exit status of the last run of the service a timer starts */
+	JobExitStatus?: number
+	/** systemd result of the last run of the service a timer starts, or "running" */
+	JobResult?: string
 	JobRunningTimeoutUSec: number
 	JobTimeoutAction: string
 	JobTimeoutRebootArgument: string
 	JobTimeoutUSec: number
 	JoinsNamespaceOf: any[]
+	/** Last run of a timer in unix microseconds */
+	LastTriggerUSec?: number
 	LoadError: string[]
 	LoadState: string
 	MainPID: number
@@ -618,6 +771,8 @@ export interface SystemdServiceDetails {
 	NRestarts: number
 	Names: string[]
 	NeedDaemonReload: boolean
+	/** Next run of a timer in unix microseconds */
+	NextElapseUSec?: number
 	OnFailure: any[]
 	OnFailureJobMode: string
 	OnFailureOf: any[]
@@ -654,6 +809,8 @@ export interface SystemdServiceDetails {
 	SurviveFinalKillSignal: boolean
 	TasksCurrent: number
 	TasksMax: number
+	/** Triggers of a timer. Not reported for services or by older agents. */
+	TimerSchedule?: string[]
 	Transient: boolean
 	TriggeredBy: string[]
 	Triggers: any[]
@@ -680,12 +837,18 @@ export interface UpdateInfo {
 export interface NetworkMonitorRecord {
 	id: string
 	system: string
+	/** Optional display name; the target is shown when empty. */
+	name: string
 	target: string
 	protocol: "icmp" | "tcp" | "http" | "dns"
 	port: number
 	server: string
 	/** Skip TLS certificate verification for HTTPS targets. */
 	skipTlsVerify: boolean
+	/** Address family the agent probes over: 0 (auto), 4 (IPv4), or 6 (IPv6). */
+	ipVersion: 0 | 4 | 6
+	/** Accepted HTTP status codes and ranges, such as "200-299,401". Empty means any status below 400. */
+	statusCodes: string
 	res: number
 	resMin1h: number
 	resMax1h: number

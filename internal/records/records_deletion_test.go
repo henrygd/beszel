@@ -10,9 +10,9 @@ import (
 	"github.com/henrygd/beszel/internal/records"
 	"github.com/henrygd/beszel/internal/tests"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -426,4 +426,45 @@ func TestDeleteOldSystemdServiceRecords(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, remainingRecords, 1, "Should have exactly 1 record remaining")
 	assert.Equal(t, "apache.service", remainingRecords[0].Get("name"), "The recent record should be kept")
+}
+
+func TestDeleteOldProxmoxRecords(t *testing.T) {
+	hub, err := tests.NewTestHub(t.TempDir())
+	require.NoError(t, err)
+	defer hub.Cleanup()
+
+	user, err := tests.CreateUser(hub, "test@example.com", "testtesttest")
+	require.NoError(t, err)
+	system, err := tests.CreateRecord(hub, "systems", map[string]any{
+		"name": "test-system", "host": "localhost", "port": "45876", "status": "up", "users": []string{user.Id},
+	})
+	require.NoError(t, err)
+	now := time.Now().UTC()
+
+	// pve_guests rows are swept after 10 minutes without updates
+	for vmid, age := range map[int]time.Duration{100: 15 * time.Minute, 101: 5 * time.Minute} {
+		_, err := hub.DB().Insert("pve_guests", dbx.Params{
+			"id": fmt.Sprintf("guest%d", vmid), "system": system.Id, "vmid": vmid, "name": "g",
+			"updated": now.Add(-age).UnixMilli(),
+		}).Execute()
+		require.NoError(t, err)
+	}
+	// pve_stats follow the same retention as container_stats
+	for _, age := range []time.Duration{2 * time.Hour, 30 * time.Minute} {
+		record, err := tests.CreateRecord(hub, "pve_stats", map[string]any{
+			"system": system.Id, "type": "1m", "stats": `[{"i":100,"n":"g","c":1}]`,
+		})
+		require.NoError(t, err)
+		record.SetRaw("created", now.Add(-age).Format(types.DefaultDateLayout))
+		require.NoError(t, hub.SaveNoValidate(record))
+	}
+
+	records.NewRecordManager(hub).DeleteOldRecords()
+
+	var ids []string
+	require.NoError(t, hub.DB().Select("id").From("pve_guests").Column(&ids))
+	assert.Equal(t, []string{"guest101"}, ids)
+	count, err := hub.CountRecords("pve_stats")
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count)
 }

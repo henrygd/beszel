@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 
@@ -57,6 +58,16 @@ func (a *Agent) refreshSystemDetails() {
 		a.systemDetails.Os = system.Windows
 		a.systemDetails.OsName = strings.Replace(platform, "Microsoft ", "", 1)
 		a.systemDetails.Kernel = version
+	} else if platform == "openbsd" {
+		a.systemDetails.Os = system.OpenBSD
+		a.systemDetails.OsName = strings.TrimSpace("OpenBSD " + version)
+		a.systemDetails.Kernel, _ = host.KernelVersion()
+		// the release alone repeats the OS name; uname -v adds the kernel config and
+		// build number, which changes with kernel syspatches (GENERIC.MP#12).
+		// If uname -v fails, Kernel stays the bare release (e.g. 8.0): expected and harmless.
+		if out, err := exec.Command("uname", "-v").Output(); err == nil {
+			a.systemDetails.Kernel = strings.TrimSpace(a.systemDetails.Kernel + " " + string(out))
+		}
 	} else if platform == "freebsd" {
 		a.systemDetails.Os = system.Freebsd
 		a.systemDetails.Kernel, _ = host.KernelVersion()
@@ -97,6 +108,10 @@ func (a *Agent) refreshSystemDetails() {
 	threads := hostInfo.NCPU
 	if threads == 0 {
 		threads, _ = cpu.Counts(true)
+	}
+	// Container cpusets describe assigned logical CPUs; Docker may report a stale count.
+	if count := containerCpuCount(a.forceUseCgroup); count > 0 {
+		threads = count
 	}
 	// in lxc, logical cores reflects container limits, so use that as cores if lower
 	if threads > 0 && threads < cores {
@@ -201,6 +216,9 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	// memory
 	a.updateMemoryStats(&systemStats)
 
+	// swap I/O (Linux only)
+	a.swapTracker.update(cacheTimeMs, a.forceUseCgroup, &systemStats)
+
 	// disk usage
 	a.updateDiskUsage(&systemStats)
 
@@ -214,11 +232,14 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	// network stats (per cache interval)
 	a.updateNetworkStats(cacheTimeMs, &systemStats)
 
+	// tcp connection counts (cheap kernel counters, so read on every call)
+	systemStats.TcpConnections = getTcpConnections()
+
 	// temperatures
 	// TODO: maybe refactor to methods on systemStats
 	a.updateTemperatures(&systemStats)
 
-	// fan speeds (Linux-only; sysfs hwmon)
+	// fan speeds (Linux sysfs hwmon, Windows LHM)
 	a.updateFans(&systemStats)
 
 	// GPU data
@@ -267,6 +288,10 @@ func (a *Agent) getSystemStats(cacheTimeMs uint16) system.Stats {
 	a.systemInfo.LoadAvg = systemStats.LoadAvg
 	a.systemInfo.MemPct = systemStats.MemPct
 	a.systemInfo.DiskPct = systemStats.DiskPct
+	a.systemInfo.InodesPct = 0
+	if systemStats.InodesTotal > 0 {
+		a.systemInfo.InodesPct = utils.TwoDecimals(systemStats.InodesUsed / systemStats.InodesTotal * 100)
+	}
 	a.systemInfo.Battery = systemStats.Battery
 	a.systemInfo.Uptime, _ = getUptime()
 	a.systemInfo.BandwidthBytes = systemStats.Bandwidth[0] + systemStats.Bandwidth[1]

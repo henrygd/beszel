@@ -14,7 +14,10 @@ type PublicAppInfo struct {
 	BASE_PATH           string
 	HUB_VERSION         string
 	HUB_URL             string
-	OAUTH_DISABLE_POPUP bool `json:"OAUTH_DISABLE_POPUP,omitzero"`
+	OAUTH_DISABLE_POPUP bool `json:",omitzero"`
+	// AUTO_LOGIN is true when AUTO_LOGIN or TRUSTED_AUTH_HEADER is configured, so the
+	// login page knows to try an anonymous auth refresh before showing the form.
+	AUTO_LOGIN bool `json:",omitzero"`
 }
 
 // modifyIndexHTML injects the public app information into the index.html content
@@ -42,7 +45,7 @@ func isAppRoute(urlPath, basePath string) bool {
 	}
 	urlPath = strings.TrimSuffix(urlPath, "/")
 	switch urlPath {
-	case "", "/containers", "/smart", "/monitors", "/settings", "/forgot-password", "/request-otp":
+	case "", "/containers", "/smart", "/monitors", "/settings", "/proxmox", "/forgot-password", "/request-otp":
 		return true
 	}
 	// routes with a single required (/system/:id) or optional (/settings/:name?) param
@@ -64,5 +67,8 @@ func getPublicAppInfo(hub *Hub) PublicAppInfo {
 	if val, _ := utils.GetEnv("OAUTH_DISABLE_POPUP"); val == "true" {
 		info.OAUTH_DISABLE_POPUP = true
 	}
+	autoLogin, _ := utils.GetEnv("AUTO_LOGIN")
+	trustedHeader, _ := utils.GetEnv("TRUSTED_AUTH_HEADER")
+	info.AUTO_LOGIN = autoLogin != "" || trustedHeader != ""
 	return info
 }

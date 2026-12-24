@@ -1,5 +1,5 @@
-import { alertInfo } from "@/lib/alerts"
-import { $alerts, $allSystemsById } from "@/lib/stores"
+import { $activeAlerts, alertInfo, formatAlertValue } from "@/lib/alerts"
+import { $alerts, $allSystemsById, $userSettings } from "@/lib/stores"
 import { useBrowserStorage } from "@/lib/utils"
 import type { AlertRecord } from "@/types"
 import { Plural, Trans } from "@lingui/react/macro"
@@ -11,8 +11,10 @@ import { $router } from "./router"
 
 function AlertTriggeredDesc({ alert }: { alert: AlertRecord }) {
 	const info = alertInfo[alert.name as keyof typeof alertInfo]
+	// re-render when the unit changes, because formatAlertValue reads it without subscribing
+	useStore($userSettings, { keys: ["unitTemp"] })
 	if (info.triggeredDesc) {
-		return info.triggeredDesc()
+		return info.triggeredDesc(alert.value)
 	}
 	if (alert.name === "NetworkMonitorLoss") {
 		return <Trans>One or more monitors exceed {alert.value}% loss</Trans>
@@ -27,18 +29,19 @@ function AlertTriggeredDesc({ alert }: { alert: AlertRecord }) {
 	if (alert.name === "Status") {
 		return <Trans>Connection is down</Trans>
 	}
+	const shown = formatAlertValue(alert.name, alert.value)
 	if (info.invert) {
 		return (
 			<Trans>
-				Below {alert.value}
-				{info.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
+				Below {shown.value}
+				{shown.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
 			</Trans>
 		)
 	}
 	return (
 		<Trans>
-			Exceeds {alert.value}
-			{info.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
+			Exceeds {shown.value}
+			{shown.unit} in last <Plural value={alert.min} one="# minute" other="# minutes" />
 		</Trans>
 	)
 }
@@ -55,30 +58,25 @@ function AlertLabel({ alert, systemName }: { alert: AlertRecord; systemName?: st
 /** Banner showing the number of triggered alerts, with a sheet listing them. */
 export const ActiveAlerts = ({ className }: { className?: string }) => {
 	const alerts = useStore($alerts)
+	const activeAlerts = useStore($activeAlerts)
 	const systems = useStore($allSystemsById)
 	const [open, setOpen] = useState(false)
 	// ids of the alerts that were active when the banner was last dismissed.
 	// session storage because a retrigger while the page is closed keeps the same id.
 	const [dismissedIds, setDismissedIds] = useBrowserStorage<string[]>("dismissedAlerts", [], sessionStorage)
 
-	const { activeAlerts, systemCount, alertsKey } = useMemo(() => {
-		const activeAlerts: AlertRecord[] = []
+	const { systemCount, alertsKey } = useMemo(() => {
 		const systemIds = new Set<string>()
 		// key to prevent re-rendering if alerts change but active alerts didn't
 		const alertsKey: string[] = []
 
-		for (const systemId of Object.keys(alerts)) {
-			for (const alert of alerts[systemId].values()) {
-				if (alert.triggered && alert.name in alertInfo) {
-					activeAlerts.push(alert)
-					systemIds.add(alert.system)
-					alertsKey.push(`${alert.id}${alert.value}${alert.min}`)
-				}
-			}
+		for (const alert of activeAlerts) {
+			systemIds.add(alert.system)
+			alertsKey.push(`${alert.id}${alert.value}${alert.min}`)
 		}
 
-		return { activeAlerts, systemCount: systemIds.size, alertsKey: alertsKey.join("") }
-	}, [alerts])
+		return { systemCount: systemIds.size, alertsKey: alertsKey.join("") }
+	}, [activeAlerts])
 
 	// forget dismissed alerts once they resolve so they show again if they retrigger.
 	// skipped while alerts are still loading so a reload doesn't clear the dismissal,

@@ -12,20 +12,25 @@ import { RootDiskCharts, ExtraFsCharts } from "./system/charts/disk-charts"
 import { ZfsCharts } from "./system/charts/storage-pool-charts"
 import { BandwidthChart, ContainerNetworkChart } from "./system/charts/network-charts"
 import { TemperatureChart, FanChart, BatteryChart } from "./system/charts/sensor-charts"
+import { NetworkErrorsChart } from "./system/charts/network-errors-chart"
 import { WiFiChart } from "./system/charts/wifi-chart"
+import { TcpConnectionsChart } from "./system/charts/tcp-connections-chart"
 import { GpuPowerChart, GpuCharts } from "./system/charts/gpu-charts"
+import { ProxmoxCharts } from "./system/charts/proxmox-charts"
 import {
 	LazyContainersTable,
 	LazyNetworkMonitorsTable,
 	LazyPackageUpdatesTable,
+	LazyProxmoxTable,
 	LazySmartTable,
 	LazySystemdTable,
 	LazyZfsTable,
+	ProxmoxTable,
 	SystemdTable,
 } from "./system/lazy-tables"
 import { LoadAverageChart } from "./system/charts/load-average-chart"
 import { ContainerIcon, CpuIcon, HardDriveIcon, NetworkIcon, PackageIcon, TerminalSquareIcon } from "lucide-react"
-import { GpuIcon } from "../ui/icons"
+import { GpuIcon, ProxmoxIcon } from "../ui/icons"
 import ContainersTable from "../containers-table/containers-table"
 
 const SEMVER_0_14_0 = parseSemVer("0.14.0")
@@ -40,11 +45,14 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 		containerData,
 		chartData,
 		containerChartConfigs,
+		pveData,
 		details,
 		grid,
 		setGrid,
 		displayMode,
 		setDisplayMode,
+		chartSync,
+		setChartSync,
 		activeTab,
 		setActiveTab,
 		mountedTabs,
@@ -68,20 +76,28 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 		return null
 	}
 
-	const hasContainers = containerData.length > 0
+	// system info hints let tabs and charts render before stats load, avoiding layout shift
+	// cn[1] also counts crashed containers, which can be the only ones left
+	const hasContainers = !!system.info.cn?.[0] || !!system.info.cn?.[1] || containerData.length > 0
 	const maybeHasSmartData = compareSemVer(chartData.agentVersion, SEMVER_0_15_0) >= 0
 	const hasContainersTable = hasContainers && compareSemVer(chartData.agentVersion, SEMVER_0_14_0) >= 0
 	const hasSystemd = system.info.sv
-	const hasGpu = hasGpuData || hasGpuPowerData
+	const os = details?.os ?? system.info.os
+	const hasGpu = system.info.g !== undefined || hasGpuData || hasGpuPowerData
+	const hasProxmox = pveData.length > 0 || !!system.info?.pvc
 	const hasZfs = Object.keys(systemStats.at(-1)?.stats?.z ?? {}).length > 0
 	const hasNetworkMonitors = supportsNetworkMonitors(system)
-	// counts key the table so it refetches the list only after a new check
-	const packageUpdates = system.status === SystemStatus.Up && system.info.pu?.[0] ? system.info.pu.join(",") : ""
+	// Counts key the table so it refetches the list only after a new check. The last
+	// known counts stay visible while the system is offline. pu[2] counts apt packages
+	// held back by phasing, which are not in the total.
+	const pu = system.info.pu
+	const packageUpdates = pu && (pu[0] || pu[2]) ? pu.join(",") : ""
 
 	// keep tabsRef in sync for keyboard navigation
 	const tabs = ["core", "network", "disk"]
 	if (hasGpu) tabs.push("gpu")
 	if (hasContainers) tabs.push("containers")
+	if (hasProxmox) tabs.push("proxmox")
 	if (hasSystemd) tabs.push("services")
 	if (packageUpdates) tabs.push("updates")
 	tabsRef.current = tabs
@@ -132,7 +148,11 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						/>
 					)}
 
-					<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemStats={systemStats} />
+					<NetworkErrorsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} os={os} />
+
+					<TcpConnectionsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
+
+					<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemData={systemData} />
 
 					<LoadAverageChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
 
@@ -145,6 +165,12 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 					{hasGpuPowerData && <GpuPowerChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />}
 				</div>
+
+				{pveData.length > 0 && (
+					<div className="grid xl:grid-cols-2 gap-4">
+						<ProxmoxCharts systemData={systemData} />
+					</div>
+				)}
 
 				{hasGpuData && lastGpus && (
 					<GpuCharts
@@ -164,11 +190,19 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 				{maybeHasSmartData && <LazySmartTable systemId={system.id} />}
 
+				{hasProxmox && <LazyProxmoxTable systemId={system.id} />}
+
 				{hasContainersTable && <LazyContainersTable systemId={system.id} />}
 
 				{hasSystemd && <LazySystemdTable systemId={system.id} />}
 
-				{packageUpdates && <LazyPackageUpdatesTable systemId={system.id} counts={packageUpdates} />}
+				{packageUpdates && (
+					<LazyPackageUpdatesTable
+						systemId={system.id}
+						counts={packageUpdates}
+						isOnline={system.status === SystemStatus.Up}
+					/>
+				)}
 
 				{hasNetworkMonitors && <LazyNetworkMonitorsTable systemId={system.id} />}
 			</>
@@ -203,6 +237,12 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 							<Trans>Containers</Trans>
 						</TabsTrigger>
 					)}
+					{hasProxmox && (
+						<TabsTrigger value="proxmox" className="w-full flex items-center gap-2">
+							<ProxmoxIcon className="size-3.5" />
+							Proxmox
+						</TabsTrigger>
+					)}
 					{hasSystemd && (
 						<TabsTrigger value="services" className="w-full flex items-center gap-2">
 							<TerminalSquareIcon className="size-3.5" />
@@ -222,7 +262,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						<CpuChart {...coreProps} />
 						<LoadAverageChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
 						<MemoryChart {...coreProps} />
-						<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemStats={systemStats} />
+						<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemData={systemData} />
 						<TemperatureChart {...coreProps} setPageBottomExtraMargin={setPageBottomExtraMargin} />
 						<FanChart {...coreProps} />
 						<BatteryChart system={system} {...coreProps} />
@@ -235,7 +275,9 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						<>
 							<div className="grid xl:grid-cols-2 gap-4">
 								<BandwidthChart {...coreProps} systemStats={systemStats} />
+								<NetworkErrorsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} os={os} />
 								<WiFiChart system={system} {...coreProps} />
+								<TcpConnectionsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
 							</div>
 							{hasNetworkMonitors && <LazyNetworkMonitorsTable systemId={system.id} />}
 						</>
@@ -303,6 +345,21 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 					</TabsContent>
 				)}
 
+				{hasProxmox && (
+					<TabsContent value="proxmox" forceMount className={activeTab === "proxmox" ? "contents" : "hidden"}>
+						{mountedTabs.has("proxmox") && (
+							<>
+								{pveData.length > 0 && (
+									<div className="grid xl:grid-cols-2 gap-4">
+										<ProxmoxCharts systemData={systemData} />
+									</div>
+								)}
+								<ProxmoxTable key={system.id} systemId={system.id} />
+							</>
+						)}
+					</TabsContent>
+				)}
+
 				{hasSystemd && (
 					<TabsContent value="services" forceMount className={activeTab === "services" ? "contents" : "hidden"}>
 						{mountedTabs.has("services") && <SystemdTable systemId={system.id} />}
@@ -311,7 +368,13 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 
 				{packageUpdates && (
 					<TabsContent value="updates" forceMount className={activeTab === "updates" ? "contents" : "hidden"}>
-						{mountedTabs.has("updates") && <LazyPackageUpdatesTable systemId={system.id} counts={packageUpdates} />}
+						{mountedTabs.has("updates") && (
+							<LazyPackageUpdatesTable
+								systemId={system.id}
+								counts={packageUpdates}
+								isOnline={system.status === SystemStatus.Up}
+							/>
+						)}
 					</TabsContent>
 				)}
 			</Tabs>
@@ -328,6 +391,8 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 				setGrid={setGrid}
 				displayMode={displayMode}
 				setDisplayMode={setDisplayMode}
+				chartSync={chartSync}
+				setChartSync={setChartSync}
 				details={details}
 			/>
 

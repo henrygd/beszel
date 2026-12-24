@@ -1,5 +1,5 @@
 import { atom, computed, map, type ReadableAtom } from "nanostores"
-import type { AlertMap, ChartTimes, SystemRecord, UpdateInfo, UserSettings } from "@/types"
+import type { AlertMap, ChartSync, ChartTimes, SystemRecord, UpdateInfo, UserSettings } from "@/types"
 import { pb } from "./api"
 import { Unit } from "./enums"
 
@@ -21,6 +21,10 @@ export const $downSystems = map<Record<string, SystemRecord>>({})
 export const $pausedSystems = map<Record<string, SystemRecord>>({})
 /** List of all system records */
 export const $systems: ReadableAtom<SystemRecord[]> = computed($allSystemsById, Object.values)
+/** Whether any system has Proxmox VE monitoring configured (shows the Proxmox page link) */
+export const $hasProxmox: ReadableAtom<boolean> = computed($systems, (systems) =>
+	systems.some((system) => !!system.info?.pvc)
+)
 /** Whether the initial systems list has been fetched */
 export const $systemsLoaded = atom(false)
 
@@ -45,12 +49,12 @@ export const $maxValues = atom(false)
 const logTimestampsKey = "besz-log-ts"
 
 /** Whether to show timestamps in Docker and systemd logs */
-export const $showLogTimestamps = atom<boolean>(JSON.parse(localStorage.getItem(logTimestampsKey) ?? "true"))
+export const $showLogTimestamps = atom<boolean>(JSON.parse(globalThis.localStorage?.getItem(logTimestampsKey) ?? "true"))
 
 export function toggleLogTimestamps() {
 	const next = !$showLogTimestamps.get()
 	$showLogTimestamps.set(next)
-	localStorage.setItem(logTimestampsKey, JSON.stringify(next))
+	globalThis.localStorage?.setItem(logTimestampsKey, JSON.stringify(next))
 }
 
 // export const UserSettingsSchema = v.object({
@@ -87,8 +91,25 @@ export function hydrateUserSettings(settings: UserSettings) {
 	$maxValues.set(settings.chartValue === "max")
 }
 
+/** Whether hovering one chart shows the same point in time on all other charts */
+const chartSyncModes: ReadonlySet<ChartSync> = new Set(["off", "crosshair", "tooltip"])
+
+// unknown or stale saved values fall back to "off" so sync state always matches a radio option
+export const $chartSync: ReadableAtom<ChartSync> = computed($userSettings, (settings) =>
+	settings.chartSync && chartSyncModes.has(settings.chartSync) ? settings.chartSync : "off"
+)
+
 /** Container chart filter */
 export const $containerFilter = atom("")
+
+/** Proxmox guest chart filter */
+export const $proxmoxFilter = atom("")
+
+/** Container chart stack filter; empty means all stacks */
+export const $containerStackFilter = atom<Set<string>>(new Set())
+
+/** Stack of each container on the current system, keyed by container name */
+export const $containerStacks = atom<Record<string, string>>({})
 
 /** Temperature chart filter */
 export const $temperatureFilter = atom("")
@@ -104,11 +125,3 @@ export const $copyContent = atom("")
 
 /** Direction for localization */
 export const $direction = atom<"ltr" | "rtl">("ltr")
-
-/** Longest system name string. Used to reserve width in virtualized tables. */
-export const $longestSystemName = atom("")
-
-/** Incremented when measured text widths are invalidated (e.g. web font finished loading).
- *  Anything that caches a comparison from isVisuallyLonger should recompute when this changes.
- */
-export const $textMeasureVersion = atom(0)
