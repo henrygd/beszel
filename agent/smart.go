@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -485,6 +486,14 @@ func (sm *SmartManager) runSmartctl(timeout time.Duration, args ...string) ([]by
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	output, err := exec.CommandContext(ctx, sm.smartctlPath, args...).Output()
+	// smartctl can disappear while the agent runs: on Windows it is extracted to the temp
+	// folder, which cleanup tools may empty. Detecting it again also extracts it again.
+	if errors.Is(err, fs.ErrNotExist) {
+		if path, detectErr := detectSmartctl(); detectErr == nil {
+			sm.smartctlPath = path
+			output, err = exec.CommandContext(ctx, path, args...).Output()
+		}
+	}
 	// smartctl reports device problems through its exit status bitmask while
 	// still printing JSON, so a non-zero exit is not an error here.
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && ctx.Err() == nil {
