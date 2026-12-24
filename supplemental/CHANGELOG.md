@@ -2,6 +2,8 @@
 
 - Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)
 
+- Fix the image update indicator staying on for up to an hour after a container is updated
+
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)

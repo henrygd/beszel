@@ -11,6 +11,13 @@ import (
 
 const imageUpdateInterval = time.Hour
 
+// imageUpdateKey includes the image ID so that a container recreated from a newer
+// image under the same tag doesn't reuse the result of the image it replaced.
+type imageUpdateKey struct {
+	reference string
+	imageID   string
+}
+
 type imageUpdateStatus struct {
 	available bool
 	checkedAt time.Time
@@ -40,16 +47,16 @@ func (dm *dockerManager) refreshImageUpdates(containers []*container.ApiInfo, no
 		return
 	}
 	if dm.imageUpdates == nil {
-		dm.imageUpdates = make(map[string]*imageUpdateStatus)
+		dm.imageUpdates = make(map[imageUpdateKey]*imageUpdateStatus)
 	}
-	active := make(map[string]struct{}, len(containers))
-	pending := make(map[string]*imageUpdateStatus)
+	active := make(map[imageUpdateKey]struct{}, len(containers))
+	pending := make(map[imageUpdateKey]*imageUpdateStatus)
 	for _, ctr := range containers {
 		if len(ctr.Names) > 0 && dm.shouldExcludeContainer(ctr.Names[0][1:]) {
 			continue
 		}
-		key := normalizedImageReference(ctr.Image)
-		if key == "" {
+		key := imageUpdateKey{normalizedImageReference(ctr.Image), ctr.ImageID}
+		if key.reference == "" {
 			continue
 		}
 		active[key] = struct{}{}
@@ -81,10 +88,10 @@ func (dm *dockerManager) refreshImageUpdates(containers []*container.ApiInfo, no
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
-				available, err := dm.checkImageUpdate(key)
+				available, err := dm.checkImageUpdate(key.reference)
 				if err != nil {
 					available = false
-					slog.Debug("Image update check failed", "image", key, "err", err)
+					slog.Debug("Image update check failed", "image", key.reference, "err", err)
 				}
 				dm.imageUpdatesMutex.Lock()
 				entry.available = available
@@ -99,8 +106,8 @@ func (dm *dockerManager) refreshImageUpdates(containers []*container.ApiInfo, no
 	}()
 }
 
-func (dm *dockerManager) cachedImageUpdate(image string) bool {
-	key := normalizedImageReference(image)
+func (dm *dockerManager) cachedImageUpdate(ctr *container.ApiInfo) bool {
+	key := imageUpdateKey{normalizedImageReference(ctr.Image), ctr.ImageID}
 	dm.imageUpdatesMutex.RLock()
 	defer dm.imageUpdatesMutex.RUnlock()
 	entry := dm.imageUpdates[key]
