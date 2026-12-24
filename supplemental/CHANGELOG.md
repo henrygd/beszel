@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix NVIDIA GPU memory showing about 2.3% less than nvidia-smi reports
+- Fix NVIDIA GPU memory showing about 2.3% less than nvidia-smi reports (#3116)
 
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
