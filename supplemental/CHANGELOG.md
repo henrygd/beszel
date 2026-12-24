@@ -2,7 +2,7 @@
 
 - Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)
 
-- Fix the image update indicator staying on for up to an hour after a container is updated
+- Fix the image update indicator staying on for up to an hour after a container is updated (#3118)
 
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
