@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPauseSystemPreservesAgentVersionAndLastSeen(t *testing.T) {
+func TestPauseSystemPreservesLastKnownInfo(t *testing.T) {
 	hub, user := tests.GetHubWithUser(t)
 	defer hub.Cleanup()
 
@@ -32,12 +32,13 @@ func TestPauseSystemPreservesAgentVersionAndLastSeen(t *testing.T) {
 	require.NoError(t, err)
 
 	record.Set("info", system.Info{
-		AgentVersion: "0.20.0",
-		Cpu:          42.5,
-		MemPct:       60,
-		Uptime:       3600,
-		Services:     []uint16{3, 1},
-		LastSeen:     1_700_000_000,
+		AgentVersion:   "0.20.0",
+		Cpu:            42.5,
+		MemPct:         60,
+		Uptime:         3600,
+		Services:       []uint16{3, 1},
+		LastSeen:       1_700_000_000,
+		PackageUpdates: []uint16{5, 2},
 	})
 	require.NoError(t, hub.Save(record))
 
@@ -49,7 +50,7 @@ func TestPauseSystemPreservesAgentVersionAndLastSeen(t *testing.T) {
 	assert.Equal(t, "paused", pausedRecord.GetString("status"))
 	var info system.Info
 	require.NoError(t, pausedRecord.UnmarshalJSONField("info", &info))
-	assert.Equal(t, system.Info{AgentVersion: "0.20.0", LastSeen: 1_700_000_000}, info)
+	assert.Equal(t, system.Info{AgentVersion: "0.20.0", LastSeen: 1_700_000_000, PackageUpdates: []uint16{5, 2}}, info)
 }
 
 // PocketBase sends realtime updates from a later hook, so it has to run for systems
