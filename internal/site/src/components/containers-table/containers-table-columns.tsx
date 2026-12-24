@@ -83,6 +83,20 @@ const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
 const rowName = (row: Row<ContainerRecord>) =>
 	row.getIsGrouped() && row.original.stack ? row.original.stack : row.original.name
 
+// A stack sorts by its container with the lowest id. The first one changes when a system refreshes.
+const sortRecord = (row: Row<ContainerRecord>) =>
+	row.subRows.reduce((lowest, { original }) => (original.id < lowest.id ? original : lowest), row.original)
+
+// A stack on multiple systems sorts by the first system name in alphabetical order
+const sortSystemName = (row: Row<ContainerRecord>) => {
+	const allSystems = $allSystemsById.get()
+	const systemName = (record: ContainerRecord) => allSystems[record.system]?.name ?? ""
+	return row.subRows.reduce((first, { original }) => {
+		const name = systemName(original)
+		return name.localeCompare(first) < 0 ? name : first
+	}, systemName(row.original))
+}
+
 // Stack rows have no value in columns without an aggregationFn. `sortUndefined: false` keeps the
 // table default from ordering them before the sortingFn, which uses the record instead.
 export const containerChartCols: ColumnDef<ContainerRecord>[] = [
@@ -114,10 +128,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		accessorFn: (record) => record.system,
 		sortUndefined: false,
 		sortingFn: (a, b) => {
-			const allSystems = $allSystemsById.get()
-			const systemNameA = allSystems[a.original.system]?.name ?? ""
-			const systemNameB = allSystems[b.original.system]?.name ?? ""
-			const primary = systemNameA.localeCompare(systemNameB)
+			const primary = sortSystemName(a).localeCompare(sortSystemName(b))
 			if (primary !== 0) {
 				return primary
 			}
@@ -274,7 +285,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "image",
 		meta: { label: () => t({ message: "Image", context: "Docker image" }), Icon: LayersIcon },
 		sortUndefined: false,
-		sortingFn: (a, b) => a.original.image.localeCompare(b.original.image),
+		sortingFn: (a, b) => sortRecord(a).image.localeCompare(sortRecord(b).image) || rowName(a).localeCompare(rowName(b)),
 		accessorFn: (record) => record.image,
 		header: sortableHeader,
 		cell: ({ getValue, row }) => {
@@ -306,7 +317,9 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		accessorFn: (record) => record.status,
 		invertSorting: true,
 		sortUndefined: false,
-		sortingFn: (a, b) => getStatusValue(a.original.status) - getStatusValue(b.original.status),
+		sortingFn: (a, b) =>
+			getStatusValue(sortRecord(a).status) - getStatusValue(sortRecord(b).status) ||
+			rowName(a).localeCompare(rowName(b)),
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			return <span className="ms-1 w-25 block truncate">{getValue() as string}</span>
