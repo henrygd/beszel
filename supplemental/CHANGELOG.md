@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix NVIDIA GPU memory showing about 2.3% less than nvidia-smi reports
+
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
