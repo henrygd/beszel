@@ -43,9 +43,6 @@ export const defaultChartTime: ChartTimes = "1h"
 /** Chart time period */
 export const $chartTime = atom<ChartTimes>(defaultChartTime)
 
-/** Whether to display average or max chart values */
-export const $maxValues = atom(false)
-
 const logTimestampsKey = "besz-log-ts"
 
 /** Whether to show timestamps in Docker and systemd logs */
@@ -88,8 +85,10 @@ export function getUserChartTime(settings: UserSettings = $userSettings.get()): 
 export function hydrateUserSettings(settings: UserSettings) {
 	$userSettings.set(settings)
 	$chartTime.set(getUserChartTime(settings))
-	$maxValues.set(settings.chartValue === "max")
 }
+
+/** Whether charts longer than 1h show 1 minute max values instead of averages */
+export const $maxValues: ReadableAtom<boolean> = computed($userSettings, (settings) => settings.chartValue === "max")
 
 /** Whether hovering one chart shows the same point in time on all other charts */
 const chartSyncModes: ReadonlySet<ChartSync> = new Set(["off", "crosshair", "tooltip"])

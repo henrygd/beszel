@@ -3,9 +3,11 @@ import { Trans, useLingui } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
 import { ListFilterIcon, XIcon } from "lucide-react"
 import React, { type JSX, memo, useCallback, useEffect, useMemo, useState } from "react"
-import { $containerFilter, $containerStackFilter, $containerStacks, $maxValues } from "@/lib/stores"
+import { queueUserSettings } from "@/lib/api"
+import { $containerFilter, $containerStackFilter, $containerStacks, $userSettings } from "@/lib/stores"
 import { useIntersectionObserver } from "@/lib/use-intersection-observer"
 import { cn } from "@/lib/utils"
+import type { UserSettings } from "@/types"
 import Spinner from "../../spinner"
 import { Button } from "../../ui/button"
 import { Card, CardDescription, CardHeader, CardTitle } from "../../ui/card"
@@ -123,10 +125,16 @@ export function ContainerFilterBar({
 	)
 }
 
+/** Applies to all charts and is remembered for the next visit. */
+function setChartValue(chartValue: UserSettings["chartValue"]) {
+	$userSettings.setKey("chartValue", chartValue)
+	queueUserSettings({ chartValue })
+}
+
 export const SelectAvgMax = memo(({ max }: { max: boolean }) => {
 	const Icon = max ? ChartMax : ChartAverage
 	return (
-		<Select value={max ? "max" : "avg"} onValueChange={(e) => $maxValues.set(e === "max")}>
+		<Select value={max ? "max" : "avg"} onValueChange={(v) => setChartValue(v as UserSettings["chartValue"])}>
 			<SelectTrigger className="relative ps-10 pe-5 w-full sm:w-44">
 				<Icon className="h-4 w-4 absolute start-4 top-1/2 -translate-y-1/2 opacity-85" />
 				<SelectValue />
