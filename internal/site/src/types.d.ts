@@ -353,7 +353,7 @@ interface ContainerStats {
 	nr?: number
 	/** bandwidth bytes [sent, recv] */
 	b?: [number, number]
-	/** disk io bytes [read, write] (proxmox guests) */
+	/** disk bytes per second [read, write] */
 	d?: [number, number]
 }
 
@@ -463,6 +463,9 @@ export interface ContainerRecord extends RecordModel {
 	cpu: number
 	memory: number
 	net: number
+	diskIo?: boolean
+	diskRead?: number
+	diskWrite?: number
 	health: number
 	status: string
 	updated: number

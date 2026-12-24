@@ -519,7 +519,7 @@ func TestMcpListContainers(t *testing.T) {
 	otherSystem := findSystemByName(t, hub, "other-system")
 	createContainer(t, hub, "aaaaaa000001", userSystem.Id, map[string]any{
 		"name": "web", "image": "nginx:1.27", "status": "Up 3 hours", "health": 2,
-		"cpu": 12.5, "memory": 256, "net": 2000, "updatable": true,
+		"cpu": 12.5, "memory": 256, "net": 2000, "updatable": true, "diskIo": true, "diskWrite": 5000,
 	})
 	createContainer(t, hub, "aaaaaa000002", userSystem2.Id, map[string]any{
 		"name": "postgres", "image": "postgres:17", "status": "Up 2 days", "health": 3, "cpu": 3, "memory": 1024,
@@ -549,6 +549,8 @@ func TestMcpListContainers(t *testing.T) {
 	containers = data["containers"].([]any)
 	require.Len(t, containers, 1)
 	require.Equal(t, "cache", containers[0].(map[string]any)["name"])
+	data = callTool(t, session, "list_containers", map[string]any{"sort": "disk_write", "limit": 1})
+	require.Equal(t, "web", data["containers"].([]any)[0].(map[string]any)["name"])
 
 	// filters
 	data = callTool(t, session, "list_containers", map[string]any{"health": "unhealthy"})
@@ -568,6 +570,11 @@ func TestMcpListContainers(t *testing.T) {
 	require.Equal(t, "healthy", web["health"])
 	require.Equal(t, float64(12.5), web["cpu_pct"])
 	require.Equal(t, float64(2000), web["net_bps"])
+	// zero is a reading, and disk I/O is only left out when it isn't reported
+	require.Equal(t, float64(0), web["disk_read_bps"])
+	require.Equal(t, float64(5000), web["disk_write_bps"])
+	require.NotContains(t, top, "disk_read_bps")
+	require.NotContains(t, top, "disk_write_bps")
 	require.Equal(t, true, web["update_available"])
 
 	// invalid params
@@ -895,11 +902,11 @@ func TestMcpContainerStats(t *testing.T) {
 	hub, user, _, server, userSystem := setupHub(t)
 	session := mcpClient(t, server.URL, user.Token)
 	createHistoryRecord(t, hub, "container_stats", userSystem.Id, "1m", []map[string]any{
-		{"n": "web", "c": 10, "m": 100, "b": [2]uint64{100, 200}},
+		{"n": "web", "c": 10, "m": 100, "b": [2]uint64{100, 200}, "d": [2]uint64{0, 1000}},
 		{"n": "db", "c": 5, "m": 500},
 	}, 30)
 	createHistoryRecord(t, hub, "container_stats", userSystem.Id, "1m", []map[string]any{
-		{"n": "web", "c": 90, "m": 120},
+		{"n": "web", "c": 90, "m": 120, "d": [2]uint64{0, 4000}},
 		// deprecated MB/s network fields of older agents
 		{"n": "db", "c": 20, "m": 800, "ns": 1},
 	}, 20)
@@ -924,6 +931,10 @@ func TestMcpContainerStats(t *testing.T) {
 	require.NoError(t, err)
 	require.WithinDuration(t, now.Add(-20*time.Minute), maxCpuTime, time.Minute)
 	require.Equal(t, float64(300), web["max_net_bps"])
+	// averaged over the two records with disk I/O data
+	require.Equal(t, []any{float64(0), float64(2500)}, web["avg_disk_io_bps"])
+	require.Equal(t, []any{float64(0), float64(4000)}, web["max_disk_io_bps"])
+	require.Equal(t, []any{"", web["max_cpu_time"]}, web["max_disk_io_time"])
 	require.NotContains(t, web, "samples")
 	db := containers[1].(map[string]any)
 	require.Equal(t, "db", db["name"])
@@ -931,6 +942,8 @@ func TestMcpContainerStats(t *testing.T) {
 	require.Equal(t, float64(650), db["avg_mem_mb"])
 	require.Equal(t, float64(800), db["max_mem_mb"])
 	require.Equal(t, float64(1048576), db["max_net_bps"])
+	require.NotContains(t, db, "avg_disk_io_bps")
+	require.NotContains(t, db, "max_disk_io_bps")
 
 	// sort by peak memory, limited
 	data = callTool(t, session, "get_container_stats", map[string]any{"system": "user-system-1", "hours": 1, "sort": "memory", "limit": 1})
@@ -939,6 +952,10 @@ func TestMcpContainerStats(t *testing.T) {
 	require.Len(t, containers, 1)
 	require.Equal(t, "db", containers[0].(map[string]any)["name"])
 
+	// containers without disk I/O data come last
+	data = callTool(t, session, "get_container_stats", map[string]any{"system": "user-system-1", "hours": 1, "sort": "disk_read"})
+	require.Equal(t, "web", data["containers"].([]any)[0].(map[string]any)["name"])
+
 	// a container filter (case-insensitive substring) includes its samples
 	data = callTool(t, session, "get_container_stats", map[string]any{"system": "user-system-1", "hours": 1, "container": "WE"})
 	containers = data["containers"].([]any)
@@ -946,6 +963,8 @@ func TestMcpContainerStats(t *testing.T) {
 	samples := containers[0].(map[string]any)["samples"].([]any)
 	require.Len(t, samples, 3)
 	require.Equal(t, float64(90), samples[1].(map[string]any)["cpu_pct"])
+	require.Equal(t, []any{float64(0), float64(4000)}, samples[1].(map[string]any)["disk_io_bps"])
+	require.NotContains(t, samples[2], "disk_io_bps")
 	data = callTool(t, session, "get_container_stats", map[string]any{"system": "user-system-1", "hours": 1, "container": "nope"})
 	require.Equal(t, []any{}, data["containers"])
 	require.Contains(t, data["note"], `no containers matching "nope"`)

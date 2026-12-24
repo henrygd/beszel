@@ -72,6 +72,16 @@ type ApiStats struct {
 	Networks    map[string]NetworkStats
 	CPUStats    CPUStats    `json:"cpu_stats"`
 	MemoryStats MemoryStats `json:"memory_stats"`
+	BlkioStats  *BlkioStats `json:"blkio_stats"`
+}
+
+type BlkioStats struct {
+	IoServiceBytesRecursive []BlkioStatEntry `json:"io_service_bytes_recursive"`
+}
+
+type BlkioStatEntry struct {
+	Op    string `json:"op"`
+	Value uint64 `json:"value"`
 }
 
 // Docker system info from /info API endpoint
@@ -236,12 +246,13 @@ func IsCrashedStatus(status string) bool {
 
 // Docker container stats
 type Stats struct {
-	Name        string    `json:"n" cbor:"0,keyasint"`
-	Cpu         float64   `json:"c" cbor:"1,keyasint"`
-	Mem         float64   `json:"m" cbor:"2,keyasint"`
-	NetworkSent float64   `json:"ns,omitzero" cbor:"3,keyasint,omitzero"` // deprecated 0.18.3 (MB) - keep field for old agents/records
-	NetworkRecv float64   `json:"nr,omitzero" cbor:"4,keyasint,omitzero"` // deprecated 0.18.3 (MB) - keep field for old agents/records
-	Bandwidth   [2]uint64 `json:"b,omitzero" cbor:"9,keyasint,omitzero"`  // [sent bytes, recv bytes]
+	Name        string     `json:"n" cbor:"0,keyasint"`
+	Cpu         float64    `json:"c" cbor:"1,keyasint"`
+	Mem         float64    `json:"m" cbor:"2,keyasint"`
+	NetworkSent float64    `json:"ns,omitzero" cbor:"3,keyasint,omitzero"`   // deprecated 0.18.3 (MB) - keep field for old agents/records
+	NetworkRecv float64    `json:"nr,omitzero" cbor:"4,keyasint,omitzero"`   // deprecated 0.18.3 (MB) - keep field for old agents/records
+	Bandwidth   [2]uint64  `json:"b,omitzero" cbor:"9,keyasint,omitzero"`    // [sent bytes, recv bytes]
+	DiskIO      *[2]uint64 `json:"d,omitempty" cbor:"13,keyasint,omitempty"` // [read bytes/second, write bytes/second]
 
 	Health          DockerHealth `json:"-" cbor:"5,keyasint"`
 	Status          string       `json:"-" cbor:"6,keyasint"`

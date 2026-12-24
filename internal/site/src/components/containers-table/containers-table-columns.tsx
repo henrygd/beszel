@@ -9,6 +9,8 @@ import {
 	ClockIcon,
 	ContainerIcon,
 	CpuIcon,
+	HardDriveDownloadIcon,
+	HardDriveUploadIcon,
 	LayersIcon,
 	MemoryStickIcon,
 	ServerIcon,
@@ -18,7 +20,7 @@ import { EthernetIcon, HourglassIcon, SquareArrowRightEnterIcon } from "../ui/ic
 import { Badge } from "../ui/badge"
 import { GroupNameCell, soloGroupingValue } from "../ui/table-grouping"
 import { plural, t } from "@lingui/core/macro"
-import { $allSystemsById } from "@/lib/stores"
+import { $allSystemsById, $userSettings } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
 
@@ -77,6 +79,18 @@ const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
 		}
 	}
 	return worst
+}
+
+// Undefined instead of zero if no container in the stack reports a value
+const sumReported: AggregationFn<ContainerRecord> = (columnId, leafRows) => {
+	let sum: number | undefined
+	for (const row of leafRows) {
+		const value = row.getValue<number | undefined>(columnId)
+		if (value !== undefined) {
+			sum = (sum ?? 0) + value
+		}
+	}
+	return sum
 }
 
 // Stack rows sort by stack name, containers by their own name
@@ -226,6 +240,48 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		cell: ({ getValue }) => {
 			const val = getValue() as number
 			const formatted = formatBytes(val, true, undefined, false)
+			return (
+				<div className="ms-1 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</div>
+			)
+		},
+	},
+	{
+		id: "diskRead",
+		meta: { label: () => t`Disk Read`, Icon: HardDriveDownloadIcon },
+		accessorFn: (record) => (record.diskIo === true ? (record.diskRead ?? 0) : undefined),
+		aggregationFn: sumReported,
+		invertSorting: true,
+		sortUndefined: "last",
+		header: sortableHeader,
+		minSize: 124,
+		cell: ({ getValue }) => {
+			const val = getValue() as number | undefined
+			const userSettings = useStore($userSettings, { keys: ["unitDisk"] })
+			if (val === undefined) {
+				return <div className="ms-1.5 text-muted-foreground">—</div>
+			}
+			const formatted = formatBytes(val, true, userSettings.unitDisk, false)
+			return (
+				<div className="ms-1 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</div>
+			)
+		},
+	},
+	{
+		id: "diskWrite",
+		meta: { label: () => t`Disk Write`, Icon: HardDriveUploadIcon },
+		accessorFn: (record) => (record.diskIo === true ? (record.diskWrite ?? 0) : undefined),
+		aggregationFn: sumReported,
+		invertSorting: true,
+		sortUndefined: "last",
+		header: sortableHeader,
+		minSize: 128,
+		cell: ({ getValue }) => {
+			const val = getValue() as number | undefined
+			const userSettings = useStore($userSettings, { keys: ["unitDisk"] })
+			if (val === undefined) {
+				return <div className="ms-1.5 text-muted-foreground">—</div>
+			}
+			const formatted = formatBytes(val, true, userSettings.unitDisk, false)
 			return (
 				<div className="ms-1 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</div>
 			)

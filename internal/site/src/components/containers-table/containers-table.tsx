@@ -61,18 +61,20 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 		onSortingChange: resetPageIndex,
 	})
 
-	// Leave out the ports and stack columns if no container has them
+	// Leave out the ports, stack and disk I/O columns if no container has them
 	const hasPorts = !!data?.some((container) => container.ports)
 	const hasStack = !!data?.some((container) => container.stack)
+	const hasDiskIo = !!data?.some((container) => container.diskIo)
 	const columns = useMemo(
 		() =>
 			containerChartCols.filter((col) => {
 				if (systemId && col.id === "system") return false
 				if (!hasPorts && col.id === "ports") return false
 				if (!hasStack && col.id === "stack") return false
+				if (!hasDiskIo && (col.id === "diskRead" || col.id === "diskWrite")) return false
 				return true
 			}),
-		[systemId, hasPorts, hasStack]
+		[systemId, hasPorts, hasStack, hasDiskIo]
 	)
 
 	const { containerGroupByStack } = useStore($userSettings, { keys: ["containerGroupByStack"] })
@@ -89,7 +91,8 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 			return pb
 				.collection<ContainerRecord>("containers")
 				.getList(0, 2000, {
-					fields: "id,name,image,updatable,ports,stack,cpu,memory,net,health,status,system,updated",
+					fields:
+						"id,name,image,updatable,ports,stack,cpu,memory,net,diskIo,diskRead,diskWrite,health,status,system,updated",
 					filter: systemId ? pb.filter("system={:system}", { system: systemId }) : undefined,
 					requestKey: `containers-${systemId ?? "all"}`,
 				})

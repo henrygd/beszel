@@ -1,10 +1,12 @@
 import { memo, useState } from "react"
+import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
 import { compareSemVer, parseSemVer, supportsNetworkMonitors } from "@/lib/utils"
 import { SystemStatus } from "@/lib/enums"
 import type { GPUData } from "@/types"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import InfoBar from "./system/info-bar"
+import { dockerOrPodman } from "./system/chart-data"
 import { useSystemData } from "./system/use-system-data"
 import { CpuChart, ContainerCpuChart } from "./system/charts/cpu-charts"
 import { MemoryChart, ContainerMemoryChart, SwapChart } from "./system/charts/memory-charts"
@@ -79,6 +81,7 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 	// system info hints let tabs and charts render before stats load, avoiding layout shift
 	// cn[1] also counts crashed containers, which can be the only ones left
 	const hasContainers = !!system.info.cn?.[0] || !!system.info.cn?.[1] || containerData.length > 0
+	const hasContainerDiskIo = Object.keys(containerChartConfigs.diskio).length > 0
 	const maybeHasSmartData = compareSemVer(chartData.agentVersion, SEMVER_0_15_0) >= 0
 	const hasContainersTable = hasContainers && compareSemVer(chartData.agentVersion, SEMVER_0_14_0) >= 0
 	const hasSystemd = system.info.sv
@@ -145,6 +148,19 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 							dataEmpty={dataEmpty}
 							isPodman={isPodman}
 							networkConfig={containerChartConfigs.network}
+						/>
+					)}
+
+					{hasContainerDiskIo && (
+						<ContainerNetworkChart
+							chartData={chartData}
+							grid={grid}
+							dataEmpty={dataEmpty}
+							isPodman={isPodman}
+							networkConfig={containerChartConfigs.diskio}
+							io="disk"
+							title={dockerOrPodman(t`Docker Disk I/O`, isPodman)}
+							description={t`Disk throughput of containers`}
 						/>
 					)}
 
@@ -338,6 +354,18 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 										isPodman={isPodman}
 										networkConfig={containerChartConfigs.network}
 									/>
+									{hasContainerDiskIo && (
+										<ContainerNetworkChart
+											chartData={chartData}
+											grid={grid}
+											dataEmpty={dataEmpty}
+											isPodman={isPodman}
+											networkConfig={containerChartConfigs.diskio}
+											io="disk"
+											title={dockerOrPodman(t`Docker Disk I/O`, isPodman)}
+											description={t`Disk throughput of containers`}
+										/>
+									)}
 								</div>
 								{hasContainersTable && <ContainersTable systemId={system.id} />}
 							</>

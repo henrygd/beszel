@@ -75,6 +75,125 @@ func (dm *dockerManager) cycleCpuDeltas(cacheTimeMs uint16) {
 	}
 }
 
+func testBlockIOStats(readBytes, writeBytes uint64) *container.BlkioStats {
+	return &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
+		{Op: "read", Value: readBytes},
+		{Op: "write", Value: writeBytes},
+	}}
+}
+
+func TestCalculateBlockIORates(t *testing.T) {
+	null := &container.BlkioStats{}
+	empty := &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{}}
+	idle := &[2]uint64{}
+
+	type step struct {
+		at    time.Duration // when Docker read the stats
+		stats *container.BlkioStats
+		want  *[2]uint64
+	}
+	tests := []struct {
+		name  string
+		steps []step
+	}{
+		{"rates per second", []step{
+			{0, testBlockIOStats(100, 200), idle},
+			{2500 * time.Millisecond, testBlockIOStats(2600, 5200), &[2]uint64{1000, 2000}},
+		}},
+		{"counter reset", []step{
+			{0, testBlockIOStats(1000, 1000), idle},
+			{time.Second, testBlockIOStats(100, 2000), &[2]uint64{0, 1000}},
+			{2 * time.Second, testBlockIOStats(600, 2700), &[2]uint64{500, 700}},
+		}},
+		{"no time elapsed", []step{
+			{0, testBlockIOStats(100, 200), idle},
+			{0, testBlockIOStats(200, 400), idle},
+		}},
+		{"sums devices and ignores other operations", []step{
+			{0, empty, idle},
+			{time.Second, &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
+				{Op: "Read", Value: 1}, {Op: "Write", Value: 10}, {Op: "Total", Value: 11}, // cgroup v1
+				{Op: "read", Value: 2}, {Op: "write", Value: 20}, {Op: "", Value: 5},
+			}}, &[2]uint64{3, 30}},
+		}},
+		{"not reported", []step{
+			{0, nil, nil},
+			{time.Second, null, nil},
+		}},
+		// the first I/O must not be lost or spread over the idle time before it
+		{"first I/O after null", []step{
+			{0, null, nil},
+			{time.Hour, null, nil},
+			{time.Hour + time.Second, testBlockIOStats(1000, 2000), &[2]uint64{1000, 2000}},
+		}},
+		{"missing counters keep the baseline", []step{
+			{0, testBlockIOStats(1_000_000, 2_000_000), idle},
+			{time.Second, nil, nil},
+			{2 * time.Second, null, idle},
+			{4 * time.Second, testBlockIOStats(1_000_400, 2_000_800), &[2]uint64{100, 200}},
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dm := &dockerManager{lastBlockIO: make(map[uint16]map[string]blockIOSample)}
+			for i, step := range test.steps {
+				got := dm.calculateBlockIORates("container", step.stats, 1000, time.Unix(100, 0).Add(step.at))
+				assert.Equal(t, step.want, got, "step %d", i)
+			}
+		})
+	}
+
+	t.Run("containers and cache times are separate", func(t *testing.T) {
+		dm := &dockerManager{lastBlockIO: make(map[uint16]map[string]blockIOSample)}
+		start := time.Unix(100, 0)
+		later := start.Add(time.Second)
+		dm.calculateBlockIORates("one", testBlockIOStats(100, 200), 1000, start)
+		assert.Equal(t, idle, dm.calculateBlockIORates("two", null, 1000, start), "null is idle once another container reports data")
+		assert.Equal(t, idle, dm.calculateBlockIORates("one", testBlockIOStats(500, 500), 60000, later))
+		assert.Equal(t, &[2]uint64{0, 100}, dm.calculateBlockIORates("one", testBlockIOStats(100, 300), 1000, later))
+		assert.Equal(t, &[2]uint64{7, 8}, dm.calculateBlockIORates("two", testBlockIOStats(7, 8), 1000, later))
+	})
+}
+
+// Reads the stats of one container through getDockerStats while it runs, stops and is removed.
+func TestGetDockerStatsDiskIOLifecycle(t *testing.T) {
+	const running = `[{"Id":"0123456789abcdef","Names":["/job"],"State":"running","Status":"Up 5 minutes","Image":"job"}]`
+	const exited = `[{"Id":"0123456789abcdef","Names":["/job"],"State":"exited","Status":"Exited (0) 3 minutes ago","Image":"job"}]`
+	list := running
+	written := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/stats") {
+			fmt.Fprint(w, list)
+			return
+		}
+		written += 5000
+		read := time.Unix(int64(written/1000), 0).UTC().Format(time.RFC3339Nano) // 5 seconds apart
+		fmt.Fprintf(w, `{"read":%q,"memory_stats":{"usage":1000},"blkio_stats":{"io_service_bytes_recursive":[{"op":"write","value":%d}]}}`, read, written)
+	}))
+	defer server.Close()
+	t.Setenv("DOCKER_HOST", strings.Replace(server.URL, "http://", "tcp://", 1))
+	t.Setenv("DOCKER_STOPPED_CONTAINERS", "true")
+	dm := newDockerManager(&Agent{})
+
+	diskIO := func() *[2]uint64 {
+		stats, err := dm.getDockerStats(1000)
+		require.NoError(t, err)
+		require.Len(t, stats, 1)
+		return stats[0].DiskIO
+	}
+	assert.Equal(t, &[2]uint64{0, 0}, diskIO())
+	assert.Equal(t, &[2]uint64{0, 1000}, diskIO())
+
+	list = exited
+	assert.Nil(t, diskIO(), "a stopped container must not keep its last rate")
+
+	list = `[]`
+	stats, err := dm.getDockerStats(1000)
+	require.NoError(t, err)
+	assert.Empty(t, stats)
+	assert.Empty(t, dm.lastBlockIO[1000], "samples of removed containers are dropped")
+}
+
 func TestCalculateMemoryUsage(t *testing.T) {
 	tests := []struct {
 		name        string

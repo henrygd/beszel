@@ -13,7 +13,7 @@ export interface ContainerChartConfigs {
 	cpu: ChartConfig
 	memory: ChartConfig
 	network: ChartConfig
-	/** only populated for data with disk I/O (proxmox guests) */
+	/** only populated for data with disk I/O */
 	diskio: ChartConfig
 }
 
@@ -21,7 +21,7 @@ export interface ContainerChartConfigs {
  * Generates chart configurations for container metrics visualization.
  * Colors follow each chart's own usage ranking unless the user chose consistent container colors.
  * @param containerData - Array of container statistics data points
- * @returns Chart configurations for CPU, memory, and network metrics
+ * @returns Chart configurations for CPU, memory, network, and disk metrics
  */
 export function useContainerChartConfigs(containerData: ChartData["containerData"]): ContainerChartConfigs {
 	const consistentColors = useStore($userSettings, { keys: ["containerColors"] }).containerColors === "consistent"
@@ -63,7 +63,7 @@ export function useContainerChartConfigs(containerData: ChartData["containerData
 
 				recordCounts.set(containerName, (recordCounts.get(containerName) ?? 0) + 1)
 
-				// Accumulate metrics for CPU, memory, and network
+				// Accumulate metrics for CPU, memory, network, and disk
 				const currentCpu = totalUsage.cpu.get(containerName) ?? 0
 				const currentMemory = totalUsage.memory.get(containerName) ?? 0
 				const currentNetwork = totalUsage.network.get(containerName) ?? 0
