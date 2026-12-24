@@ -72,6 +72,12 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 			val = data.Info.Cpu
 		case "Memory":
 			val = data.Info.MemPct
+		case "Swap":
+			swapPct := data.Stats.SwapUsedPct()
+			if swapPct == nil { // no swap configured
+				continue
+			}
+			val = *swapPct
 		case "Bandwidth":
 			val = float64(data.Info.BandwidthBytes) / (1024 * 1024)
 			unit = " MB/s"
@@ -272,6 +278,13 @@ func (am *AlertManager) HandleSystemAlerts(systemRecord *core.Record, data *syst
 				alert.val += stats.Cpu
 			case "Memory":
 				alert.val += stats.Mem
+			case "Swap":
+				swap := system.Stats{SwapBytes: stats.SwapBytes, Swap: stats.Swap, SwapUsed: stats.SwapUsed}
+				swapPct := swap.SwapUsedPct()
+				if swapPct == nil {
+					continue
+				}
+				alert.val += *swapPct
 			case "Bandwidth":
 				alert.val += float64(stats.Bandwidth[0]+stats.Bandwidth[1]) / (1024 * 1024)
 			case "Disk":

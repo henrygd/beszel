@@ -18,6 +18,8 @@
 
 - Add a Swap usage column to the systems overview (#2140)
 
+- Add alert for swap usage (#3111)
+
 - Add tags for systems (#87)
 
 - Make URLs in container and systemd logs clickable (#2949)
