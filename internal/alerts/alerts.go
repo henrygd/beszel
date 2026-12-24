@@ -54,6 +54,9 @@ type SystemAlertStats struct {
 	Cpu          float64                       `json:"cpu"`
 	CpuBreakdown []float64                     `json:"cpub"`
 	Mem          float64                       `json:"mp"`
+	SwapBytes    [2]uint64                     `json:"swap"`
+	Swap         float64                       `json:"s"`  // deprecated GB fields, see system.Stats
+	SwapUsed     float64                       `json:"su"` // deprecated GB fields, see system.Stats
 	Disk         float64                       `json:"dp"`
 	InodesTotal  float64                       `json:"it"`
 	InodesUsed   float64                       `json:"iu"`

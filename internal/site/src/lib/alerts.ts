@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro"
-import { ContainerIcon, CpuIcon, FilesIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, PackageOpenIcon, RotateCcwIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
+import { ContainerIcon, CpuIcon, FilesIcon, HardDriveIcon, Layers3Icon, MemoryStickIcon, NetworkIcon, PackageOpenIcon, RotateCcwIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
 import { computed } from "nanostores"
 import type { RecordSubscription } from "pocketbase"
 import { EthernetIcon, GpuIcon } from "@/components/ui/icons"
@@ -51,6 +51,12 @@ export const alertInfo: Record<string, AlertInfo> = {
     unit: "%",
     icon: MemoryStickIcon,
     desc: () => t`Triggers when memory usage exceeds a threshold`,
+  },
+  Swap: {
+    name: () => t`Swap Usage`,
+    unit: "%",
+    icon: Layers3Icon,
+    desc: () => t`Triggers when swap usage exceeds a threshold`,
   },
   Disk: {
     name: () => t`Disk Usage`,
