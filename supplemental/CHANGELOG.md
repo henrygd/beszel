@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add a Memory % column to the containers table for containers with a memory limit
+- Add a Memory % column to the containers table for containers with a memory limit (#3112)
 
 ## 0.22.0
 
