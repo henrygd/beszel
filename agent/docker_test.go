@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -430,20 +431,6 @@ func TestCleanupBlockIOContainersRemovesStaleBaselines(t *testing.T) {
 	requireDiskIORates(t, rates, [2]uint64{})
 }
 
-func TestDecodeContainerStatsClearsReusedBlockIOData(t *testing.T) {
-	dm := &dockerManager{}
-	stats := &container.ApiStats{}
-
-	firstResponse := &http.Response{Body: io.NopCloser(strings.NewReader(`{"blkio_stats":{"io_service_bytes_recursive":[]}}`))}
-	require.NoError(t, dm.decodeContainerStats(firstResponse, stats))
-	require.NotNil(t, stats.BlkioStats)
-	assert.NotNil(t, stats.BlkioStats.IoServiceBytesRecursive)
-
-	secondResponse := &http.Response{Body: io.NopCloser(strings.NewReader(`{}`))}
-	require.NoError(t, dm.decodeContainerStats(secondResponse, stats))
-	assert.Nil(t, stats.BlkioStats)
-}
-
 func TestCalculateMemoryUsage(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -672,8 +659,6 @@ func TestUpdateContainerStatsValues(t *testing.T) {
 		Name:         "test-container",
 		Cpu:          0.0,
 		Mem:          0.0,
-		NetworkSent:  0.0,
-		NetworkRecv:  0.0,
 		PrevReadTime: time.Time{},
 	}
 
@@ -689,9 +674,9 @@ func TestUpdateContainerStatsValues(t *testing.T) {
 	// Check bandwidth (raw bytes)
 	assert.Equal(t, [2]uint64{524288, 262144}, stats.Bandwidth)
 
-	// Deprecated fields still populated for backward compatibility with older hubs
-	assert.Equal(t, 0.5, stats.NetworkSent)  // 524288 bytes = 0.5 MB
-	assert.Equal(t, 0.25, stats.NetworkRecv) // 262144 bytes = 0.25 MB
+	// Deprecated fields are no longer populated
+	assert.Zero(t, stats.NetworkSent)
+	assert.Zero(t, stats.NetworkRecv)
 
 	// Check read time
 	assert.Equal(t, testTime, stats.PrevReadTime)
@@ -1099,6 +1084,7 @@ func TestGetDockerStatsChecksDockerVersionAfterContainerList(t *testing.T) {
 
 			stats, err := dm.getDockerStats(defaultCacheTimeMs)
 			require.NoError(t, err)
+			require.NotNil(t, stats, "A successful empty snapshot must remain distinguishable from a collection failure")
 			assert.Empty(t, stats)
 			assert.True(t, dm.dockerVersionChecked)
 			assert.Equal(t, tt.expectedGood, dm.goodDockerVersion)
@@ -1112,6 +1098,7 @@ func TestGetDockerStatsChecksDockerVersionAfterContainerList(t *testing.T) {
 
 			stats, err = dm.getDockerStats(defaultCacheTimeMs)
 			require.NoError(t, err)
+			require.NotNil(t, stats, "A successful empty snapshot must remain distinguishable from a collection failure")
 			assert.Empty(t, stats)
 			assert.Equal(t, tt.expectedGood, dm.goodDockerVersion)
 			assert.Equal(t, tt.expectedPodman, dm.usingPodman)
@@ -1332,8 +1319,6 @@ func TestContainerStatsInitialization(t *testing.T) {
 	assert.Equal(t, "test-container", stats.Name)
 	assert.Equal(t, 0.0, stats.Cpu)
 	assert.Equal(t, 0.0, stats.Mem)
-	assert.Equal(t, 0.0, stats.NetworkSent)
-	assert.Equal(t, 0.0, stats.NetworkRecv)
 	assert.Equal(t, time.Time{}, stats.PrevReadTime)
 
 	// Test updating values
@@ -1343,9 +1328,6 @@ func TestContainerStatsInitialization(t *testing.T) {
 	assert.Equal(t, 45.67, stats.Cpu)
 	assert.Equal(t, 2.0, stats.Mem)
 	assert.Equal(t, [2]uint64{1048576, 524288}, stats.Bandwidth)
-	// Deprecated fields still populated for backward compatibility with older hubs
-	assert.Equal(t, 1.0, stats.NetworkSent) // 1048576 bytes = 1 MB
-	assert.Equal(t, 0.5, stats.NetworkRecv) // 524288 bytes = 0.5 MB
 	assert.Equal(t, testTime, stats.PrevReadTime)
 }
 
@@ -1552,7 +1534,6 @@ func TestUpdateContainerStatsPodmanCpuCalculation(t *testing.T) {
 			}
 		})},
 		containerStatsMap: make(map[string]*container.Stats),
-		apiStats:          &container.ApiStats{},
 		usingPodman:       true,
 		lastCpuContainer: map[uint16]map[string]uint64{
 			defaultCacheTimeMs: {"0123456789ab": prevCpuUsage},
@@ -1575,7 +1556,7 @@ func TestUpdateContainerStatsPodmanCpuCalculation(t *testing.T) {
 		Image:   "myapp:latest",
 	}
 
-	err := dm.updateContainerStats(ctr, defaultCacheTimeMs)
+	err := dm.updateContainerStats(ctr, defaultCacheTimeMs, time.Now())
 	require.NoError(t, err)
 
 	// cpu delta = 5020000000 - 5000000000 = 20000000 ns (20ms)
@@ -1648,6 +1629,64 @@ func TestNetworkStatsCalculationWithRealData(t *testing.T) {
 	assert.Equal(t, uint64(0), recv3)
 }
 
+func TestNetworkStatsCounterDecreaseDoesNotUnderflow(t *testing.T) {
+	tests := []struct {
+		name   string
+		before map[string]container.NetworkStats
+		after  map[string]container.NetworkStats
+	}{
+		{
+			name:   "container restarted",
+			before: map[string]container.NetworkStats{"eth0": {TxBytes: 5_000_000, RxBytes: 8_000_000}},
+			after:  map[string]container.NetworkStats{"eth0": {TxBytes: 2_000, RxBytes: 3_000}},
+		},
+		{
+			name: "interface removed",
+			before: map[string]container.NetworkStats{
+				"eth0": {TxBytes: 1_000_000_000, RxBytes: 2_000_000_000},
+				"eth1": {TxBytes: 500_000_000, RxBytes: 500_000_000},
+			},
+			after: map[string]container.NetworkStats{"eth0": {TxBytes: 1_010_000_000, RxBytes: 2_010_000_000}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dm := &dockerManager{
+				networkSentTrackers: make(map[uint16]*deltatracker.DeltaTracker[string, uint64]),
+				networkRecvTrackers: make(map[uint16]*deltatracker.DeltaTracker[string, uint64]),
+				lastNetworkReadTime: make(map[uint16]map[string]time.Time),
+			}
+			ctr := &container.ApiInfo{IdShort: "test-container"}
+			cacheTimeMs := uint16(60000)
+			nextCycle := func() {
+				dm.cycleNetworkDeltasForCacheTime(cacheTimeMs)
+				dm.lastNetworkReadTime[cacheTimeMs] = map[string]time.Time{
+					"test-container": time.Now().Add(-1000 * time.Millisecond),
+				}
+			}
+
+			_, _ = dm.calculateNetworkStats(ctr, &container.ApiStats{Networks: tt.before}, "test", cacheTimeMs)
+			nextCycle()
+
+			// Summed counters went down: skip this cycle rather than wrap around or report a spike
+			sent, recv := dm.calculateNetworkStats(ctr, &container.ApiStats{Networks: tt.after}, "test", cacheTimeMs)
+			assert.Equal(t, uint64(0), sent)
+			assert.Equal(t, uint64(0), recv)
+
+			// Next cycle measures from the new baseline
+			nextCycle()
+			grown := make(map[string]container.NetworkStats, len(tt.after))
+			for name, v := range tt.after {
+				grown[name] = container.NetworkStats{TxBytes: v.TxBytes + 1_000, RxBytes: v.RxBytes + 2_000}
+			}
+			sent, recv = dm.calculateNetworkStats(ctr, &container.ApiStats{Networks: grown}, "test", cacheTimeMs)
+			assert.InDelta(t, 1_000, sent, 10)
+			assert.InDelta(t, 2_000, recv, 20)
+		})
+	}
+}
+
 func TestContainerStatsEndToEndWithRealData(t *testing.T) {
 	// Load minimal container stats
 	data, err := os.ReadFile("test-data/container.json")
@@ -1702,9 +1741,6 @@ func TestContainerStatsEndToEndWithRealData(t *testing.T) {
 	assert.Equal(t, cpuPct, testStats.Cpu)
 	assert.Equal(t, utils.BytesToMegabytes(float64(usedMemory)), testStats.Mem)
 	assert.Equal(t, [2]uint64{1000000, 500000}, testStats.Bandwidth)
-	// Deprecated fields still populated for backward compatibility with older hubs
-	assert.Equal(t, utils.BytesToMegabytes(1000000), testStats.NetworkSent)
-	assert.Equal(t, utils.BytesToMegabytes(500000), testStats.NetworkRecv)
 	assert.Equal(t, testTime, testStats.PrevReadTime)
 }
 
@@ -2044,7 +2080,6 @@ func TestUpdateContainerStatsUsesPodmanInspectHealthFallback(t *testing.T) {
 			}
 		})},
 		containerStatsMap:   make(map[string]*container.Stats),
-		apiStats:            &container.ApiStats{},
 		usingPodman:         true,
 		lastCpuContainer:    make(map[uint16]map[string]uint64),
 		lastCpuSystem:       make(map[uint16]map[string]uint64),
@@ -2502,4 +2537,67 @@ func TestConvertContainerPortsToString(t *testing.T) {
 			assert.Nil(t, ctr.Ports, "ctr.Ports should be nil after formatContainerPorts")
 		})
 	}
+}
+
+func TestGetDockerStatsStoppedContainersOptIn(t *testing.T) {
+	var mu sync.Mutex
+	var listQuery string
+	var statsPaths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.EscapedPath()
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case path == "/containers/json":
+			listQuery = r.URL.RawQuery
+			if r.URL.Query().Get("all") == "1" {
+				fmt.Fprint(w, `[
+					{"Id":"aaaaaaaaaaaa1111","Names":["/web"],"Image":"web:1","State":"running","Status":"Up 3 days"},
+					{"Id":"bbbbbbbbbbbb2222","Names":["/job"],"Image":"job:1","State":"exited","Status":"Exited (1) 2 hours ago"}
+				]`)
+				return
+			}
+			fmt.Fprint(w, `[{"Id":"aaaaaaaaaaaa1111","Names":["/web"],"Image":"web:1","State":"running","Status":"Up 3 days"}]`)
+		case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/stats"):
+			statsPaths = append(statsPaths, path)
+			fmt.Fprint(w, `{"memory_stats":{"usage":1048576}}`)
+		default:
+			t.Errorf("unexpected path: %s", path)
+		}
+	}))
+	defer server.Close()
+
+	statusByName := func(stats []*container.Stats) map[string]string {
+		out := make(map[string]string, len(stats))
+		for _, s := range stats {
+			out[s.Name] = s.Status
+		}
+		return out
+	}
+
+	t.Run("default lists running containers only", func(t *testing.T) {
+		listQuery, statsPaths = "", nil
+		dm := newDockerManagerForVersionTest(server)
+		dm.dockerVersionChecked = true
+		dm.imageUpdatesDisabled = true
+
+		stats, err := dm.getDockerStats(defaultCacheTimeMs)
+		require.NoError(t, err)
+		assert.Empty(t, listQuery)
+		assert.Equal(t, map[string]string{"web": "Up 3 days"}, statusByName(stats))
+	})
+
+	t.Run("opt-in lists stopped containers without fetching their stats", func(t *testing.T) {
+		listQuery, statsPaths = "", nil
+		dm := newDockerManagerForVersionTest(server)
+		dm.dockerVersionChecked = true
+		dm.imageUpdatesDisabled = true
+		dm.includeStopped = true
+
+		stats, err := dm.getDockerStats(defaultCacheTimeMs)
+		require.NoError(t, err)
+		assert.Equal(t, "all=1", listQuery)
+		assert.Equal(t, map[string]string{"web": "Up 3 days", "job": "Exited (1) 2 hours ago"}, statusByName(stats))
+		assert.Equal(t, []string{"/containers/aaaaaaaaaaaa/stats"}, statsPaths)
+	})
 }

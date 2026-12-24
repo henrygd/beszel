@@ -11,9 +11,11 @@ import {
 	HardDriveIcon,
 	LogsIcon,
 	MailIcon,
+	NetworkIcon,
 	Server,
 	ServerIcon,
 	SettingsIcon,
+	TagIcon,
 	UsersIcon,
 } from "lucide-react"
 import { memo, useEffect, useMemo } from "react"
@@ -28,9 +30,11 @@ import {
 	CommandShortcut,
 } from "@/components/ui/command"
 import { isAdmin } from "@/lib/api"
-import { $systems } from "@/lib/stores"
+import { $hasProxmox, $systems } from "@/lib/stores"
+import { $tags, setTagFilter } from "@/lib/tags"
 import { getHostDisplayValue, listen } from "@/lib/utils"
 import { $router, basePath, navigate, prependBasePath } from "./router"
+import { ProxmoxIcon } from "./ui/icons"
 
 export default memo(function CommandPalette({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
 	useEffect(() => {
@@ -45,6 +49,8 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 
 	return useMemo(() => {
 		const systems = $systems.get()
+		const tags = $tags.get()
+		const hasProxmox = $hasProxmox.get()
 		const SettingsShortcut = (
 			<CommandShortcut>
 				<Trans>Settings</Trans>
@@ -66,6 +72,7 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 								{systems.map((system) => (
 									<CommandItem
 										key={system.id}
+										keywords={system.tags ?? undefined}
 										onSelect={() => {
 											navigate(getPagePath($router, "system", { id: system.id }))
 											setOpen(false)
@@ -74,6 +81,31 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 										<Server className="me-2 size-4" />
 										<span className="max-w-60 truncate">{system.name}</span>
 										<CommandShortcut>{getHostDisplayValue(system)}</CommandShortcut>
+									</CommandItem>
+								))}
+							</CommandGroup>
+							<CommandSeparator className="mb-1.5" />
+						</>
+					)}
+					{tags.length > 0 && (
+						<>
+							<CommandGroup heading={t`Tags`}>
+								{tags.map(({ name, systemIds }) => (
+									<CommandItem
+										key={name}
+										value={`tag:${name}`}
+										keywords={[name, "tag"]}
+										onSelect={() => {
+											setTagFilter([name])
+											navigate(getPagePath($router, "home"))
+											setOpen(false)
+										}}
+									>
+										<TagIcon className="me-2 size-4" />
+										<span className="max-w-60 truncate">
+											<Trans>Show systems tagged {name}</Trans>
+										</span>
+										<CommandShortcut>{systemIds.length}</CommandShortcut>
 									</CommandItem>
 								))}
 							</CommandGroup>
@@ -110,6 +142,22 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 								<Trans>Page</Trans>
 							</CommandShortcut>
 						</CommandItem>
+						{hasProxmox && (
+							<CommandItem
+								onSelect={() => {
+									navigate(getPagePath($router, "proxmox"))
+									setOpen(false)
+								}}
+							>
+								<ProxmoxIcon className="me-2 size-4" />
+								<span>
+									<Trans>Proxmox Guests</Trans>
+								</span>
+								<CommandShortcut>
+									<Trans>Page</Trans>
+								</CommandShortcut>
+							</CommandItem>
+						)}
 						<CommandItem
 							onSelect={() => {
 								navigate(getPagePath($router, "smart"))
@@ -118,6 +166,20 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 						>
 							<HardDriveIcon className="me-2 size-4" />
 							<span>S.M.A.R.T.</span>
+							<CommandShortcut>
+								<Trans>Page</Trans>
+							</CommandShortcut>
+						</CommandItem>
+						<CommandItem
+							onSelect={() => {
+								navigate(getPagePath($router, "monitors"))
+								setOpen(false)
+							}}
+						>
+							<NetworkIcon className="me-2 size-4" />
+							<span>
+								<Trans>Network Monitors</Trans>
+							</span>
 							<CommandShortcut>
 								<Trans>Page</Trans>
 							</CommandShortcut>

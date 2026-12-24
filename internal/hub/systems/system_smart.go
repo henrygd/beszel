@@ -3,12 +3,13 @@ package systems
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/henrygd/beszel/internal/entities/smart"
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
 )
 
 type smartFetchState struct {
@@ -77,7 +78,7 @@ func (sys *System) saveSmartDevices(smartData map[string]smart.SmartData, comple
 
 	currentIDs := make(map[string]struct{}, len(smartData))
 	for deviceKey := range smartData {
-		currentIDs[makeStableHashId(sys.Id, deviceKey)] = struct{}{}
+		currentIDs[MakeStableHashId(sys.Id, deviceKey)] = struct{}{}
 	}
 
 	err = hub.RunInTransaction(func(txApp core.App) error {
@@ -115,7 +116,7 @@ func (sys *System) saveSmartDevices(smartData map[string]smart.SmartData, comple
 }
 
 func (sys *System) upsertSmartDeviceRecord(app core.App, collection *core.Collection, deviceKey string, device smart.SmartData) error {
-	recordID := makeStableHashId(sys.Id, deviceKey)
+	recordID := MakeStableHashId(sys.Id, deviceKey)
 
 	record, err := app.FindRecordById(collection, recordID)
 	if err != nil {
@@ -124,6 +125,9 @@ func (sys *System) upsertSmartDeviceRecord(app core.App, collection *core.Collec
 		}
 		record = core.NewRecord(collection)
 		record.Set("id", recordID)
+	} else if record.GetString("system") != sys.Id {
+		// ID collision with another system's device: never take it over.
+		return nil
 	}
 
 	name := device.DiskName
@@ -131,6 +135,7 @@ func (sys *System) upsertSmartDeviceRecord(app core.App, collection *core.Collec
 		name = deviceKey
 	}
 
+	device.Attributes = slices.DeleteFunc(device.Attributes, func(a *smart.SmartAttribute) bool { return a == nil })
 	powerOnHours, powerCycles := extractPowerMetrics(device.Attributes)
 	record.Set("system", sys.Id)
 	record.Set("name", name)
@@ -151,6 +156,9 @@ func (sys *System) upsertSmartDeviceRecord(app core.App, collection *core.Collec
 // extractPowerMetrics extracts power on hours and power cycles from SMART attributes
 func extractPowerMetrics(attributes []*smart.SmartAttribute) (powerOnHours, powerCycles uint64) {
 	for _, attr := range attributes {
+		if attr == nil {
+			continue
+		}
 		nameLower := strings.ToLower(attr.Name)
 		if powerOnHours == 0 && (strings.Contains(nameLower, "poweronhours") || strings.Contains(nameLower, "power_on_hours")) {
 			powerOnHours = attr.RawValue

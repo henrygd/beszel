@@ -116,14 +116,14 @@ func TestStatsDiskIOCBORKey(t *testing.T) {
 	var decoded map[uint64]cbor.RawMessage
 	require.NoError(t, cbor.Unmarshal(encoded, &decoded))
 
-	expectedKeys := []uint64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+	expectedKeys := []uint64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13}
 	for _, key := range expectedKeys {
 		assert.Contains(t, decoded, key)
 	}
 	assert.Len(t, decoded, len(expectedKeys))
 
 	var decodedDiskIO [2]uint64
-	require.NoError(t, cbor.Unmarshal(decoded[11], &decodedDiskIO))
+	require.NoError(t, cbor.Unmarshal(decoded[13], &decodedDiskIO))
 	assert.Equal(t, diskIO, decodedDiskIO)
 
 	stats.DiskIO = nil
@@ -131,7 +131,7 @@ func TestStatsDiskIOCBORKey(t *testing.T) {
 	require.NoError(t, err)
 	decoded = nil
 	require.NoError(t, cbor.Unmarshal(encoded, &decoded))
-	assert.NotContains(t, decoded, uint64(11))
+	assert.NotContains(t, decoded, uint64(13))
 }
 
 func TestStatsDiskIOCBORCompatibility(t *testing.T) {
@@ -139,7 +139,7 @@ func TestStatsDiskIOCBORCompatibility(t *testing.T) {
 		Name string `cbor:"0,keyasint"`
 	}
 	type newStats struct {
-		DiskIO *[2]uint64 `cbor:"11,keyasint,omitempty"`
+		DiskIO *[2]uint64 `cbor:"13,keyasint,omitempty"`
 	}
 
 	oldPayload, err := cbor.Marshal(oldStats{Name: "old"})
@@ -150,7 +150,7 @@ func TestStatsDiskIOCBORCompatibility(t *testing.T) {
 
 	newPayload, err := cbor.Marshal(struct {
 		Name  string `cbor:"0,keyasint"`
-		Extra uint64 `cbor:"11,keyasint"`
+		Extra uint64 `cbor:"13,keyasint"`
 	}{Name: "new", Extra: 1})
 	require.NoError(t, err)
 	var decodedOld oldStats

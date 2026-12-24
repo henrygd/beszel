@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
 import { Separator } from "@/components/ui/separator"
-import { pinnedAxisDomain, type ChartConfig } from "@/components/ui/chart"
+import type { ChartConfig } from "@/components/ui/chart"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { $userSettings } from "@/lib/stores"
 import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
@@ -127,7 +127,6 @@ export function ContainerDiskIoChart({
 					return `${toFixedFloat(formatted.value, formatted.value >= 10 ? 0 : 1)} ${formatted.unit}`
 				}}
 				contentFormatter={contentFormatter}
-				domain={pinnedAxisDomain()}
 				showTotal={true}
 				reverseStackOrder={true}
 				filter={filter}
