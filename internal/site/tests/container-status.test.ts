@@ -19,7 +19,8 @@ const { containerChartCols, getStatusDotClass } = await import(
 	"../src/components/containers-table/containers-table-columns"
 )
 const sortStatus = containerChartCols.find((column) => column.id === "status")?.sortingFn as SortingFn<ContainerRecord>
-const row = (status: string) => ({ original: { status } }) as Row<ContainerRecord>
+const row = (status: string) =>
+	({ original: { name: "", status }, subRows: [], getIsGrouped: () => false }) as unknown as Row<ContainerRecord>
 
 describe("container status sorting", () => {
 	test.each([
