@@ -13,6 +13,7 @@ export interface ContainerChartConfigs {
 	cpu: ChartConfig
 	memory: ChartConfig
 	network: ChartConfig
+	/** only populated for data with disk I/O */
 	diskio: ChartConfig
 }
 
@@ -147,7 +148,7 @@ const emptyStackFilter: ReadonlySet<string> = new Set()
 export function useContainerDataPoints(
 	chartConfig: ChartConfig,
 	// biome-ignore lint/suspicious/noExplicitAny: container data records have dynamic keys
-	dataFn: (key: string, data: Record<string, any>) => number | null | undefined,
+	dataFn: (key: string, data: Record<string, any>) => number | null,
 	filterStore: ReadableAtom<string> = $containerFilter
 ) {
 	const filter = useStore(filterStore)

@@ -137,6 +137,8 @@ export function ContainerNetworkChart({
 		(key, data) => {
 			const payload = data[key]
 			if (!payload) return null
+			// containers without disk I/O data leave a gap, while Proxmox guests omit it when it's zero
+			if (io === "disk" && !payload.d && customData === chartData.containerData) return null
 			const [a, b] = getIoBytes(payload)
 			return a + b
 		},

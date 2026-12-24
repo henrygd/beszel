@@ -81,6 +81,18 @@ const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
 	return worst
 }
 
+// Undefined instead of zero if no container in the stack reports a value
+const sumReported: AggregationFn<ContainerRecord> = (columnId, leafRows) => {
+	let sum: number | undefined
+	for (const row of leafRows) {
+		const value = row.getValue<number | undefined>(columnId)
+		if (value !== undefined) {
+			sum = (sum ?? 0) + value
+		}
+	}
+	return sum
+}
+
 // Stack rows sort by stack name, containers by their own name
 const rowName = (row: Row<ContainerRecord>) =>
 	row.getIsGrouped() && row.original.stack ? row.original.stack : row.original.name
@@ -237,6 +249,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "diskRead",
 		meta: { label: () => t`Disk Read`, Icon: HardDriveDownloadIcon },
 		accessorFn: (record) => (record.diskIo === true ? (record.diskRead ?? 0) : undefined),
+		aggregationFn: sumReported,
 		invertSorting: true,
 		sortUndefined: "last",
 		header: sortableHeader,
@@ -257,6 +270,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "diskWrite",
 		meta: { label: () => t`Disk Write`, Icon: HardDriveUploadIcon },
 		accessorFn: (record) => (record.diskIo === true ? (record.diskWrite ?? 0) : undefined),
+		aggregationFn: sumReported,
 		invertSorting: true,
 		sortUndefined: "last",
 		header: sortableHeader,
