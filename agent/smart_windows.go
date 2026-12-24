@@ -7,34 +7,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 )
 
 //go:embed smartmontools/smartctl.exe
 var embeddedSmartctl []byte
 
-var (
-	smartctlOnce sync.Once
-	smartctlPath string
-	smartctlErr  error
-)
-
+// ensureEmbeddedSmartctl extracts the embedded smartctl to the temp folder and returns its path.
 func ensureEmbeddedSmartctl() (string, error) {
-	smartctlOnce.Do(func() {
-		destDir := filepath.Join(os.TempDir(), "beszel", "smartmontools")
-		if err := os.MkdirAll(destDir, 0o755); err != nil {
-			smartctlErr = fmt.Errorf("failed to create smartctl directory: %w", err)
-			return
-		}
+	destDir := filepath.Join(os.TempDir(), "beszel", "smartmontools")
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return "", fmt.Errorf("failed to create smartctl directory: %w", err)
+	}
 
-		destPath := filepath.Join(destDir, "smartctl.exe")
-		if err := os.WriteFile(destPath, embeddedSmartctl, 0o755); err != nil {
-			smartctlErr = fmt.Errorf("failed to write embedded smartctl: %w", err)
-			return
-		}
-
-		smartctlPath = destPath
-	})
-
-	return smartctlPath, smartctlErr
+	destPath := filepath.Join(destDir, "smartctl.exe")
+	if err := os.WriteFile(destPath, embeddedSmartctl, 0o755); err != nil {
+		return "", fmt.Errorf("failed to write embedded smartctl: %w", err)
+	}
+	return destPath, nil
 }

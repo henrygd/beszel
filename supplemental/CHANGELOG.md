@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fix missing S.M.A.R.T. data on Windows until an agent restart after a temp cleaner deletes smartctl
+
 ## 0.22.0
 
 - Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)
