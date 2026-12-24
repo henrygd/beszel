@@ -50,6 +50,7 @@ func TestCreateContainerRecordsPersistsDiskIO(t *testing.T) {
 		Health:    container.DockerHealthHealthy,
 		Cpu:       12.5,
 		Mem:       256,
+		MemLimit:  512 << 20,
 		Bandwidth: [2]uint64{1000, 2000},
 		DiskIO:    &diskIO,
 	}
@@ -67,6 +68,7 @@ func TestCreateContainerRecordsPersistsDiskIO(t *testing.T) {
 	assert.Equal(t, float64(stats.Health), record.GetFloat("health"))
 	assert.Equal(t, stats.Cpu, record.GetFloat("cpu"))
 	assert.Equal(t, stats.Mem, record.GetFloat("memory"))
+	assert.Equal(t, float64(512<<20), record.GetFloat("memLimit"))
 	assert.Equal(t, float64(3000), record.GetFloat("net"))
 }
 
@@ -127,6 +129,7 @@ func TestCreateContainerRecordsAcceptsOldAgentPayload(t *testing.T) {
 	record, err := app.FindRecordById("containers", stats.Id)
 	require.NoError(t, err)
 	assert.Equal(t, "old-agent", record.GetString("name"))
+	assert.Zero(t, record.GetFloat("memLimit"))
 	assert.False(t, record.GetBool("diskIo"))
 	assert.Equal(t, float64(0), record.GetFloat("diskRead"))
 	assert.Equal(t, float64(0), record.GetFloat("diskWrite"))
