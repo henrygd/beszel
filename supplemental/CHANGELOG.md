@@ -4,6 +4,8 @@
 
 - Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper (#3089)
 
+- Fix the Windows install script failing, and the upgrade script leaving the old version in place, when the Microsoft Store source of WinGet has an error (#3094)
+
 - Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
 
 - Detect OpenBSD as its own operating system instead of Linux (#2964)
@@ -78,6 +80,8 @@
 
 - Show update counts for offline and paused systems (#2601)
 
+- Fix package update counts disappearing when a system is paused (#3092)
+
 - Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
 
 - Add Proxmox VE guest monitoring, with charts for running VMs and LXC containers and a guests table, enabled with `PROXMOX_TOKEN`
@@ -92,7 +96,7 @@
 
 - Add an IP version setting to network monitors (#2742)
 
-- Add filtering and grouping of containers by Docker stack or Compose project (#2826)
+- Add filtering and grouping of containers by Docker stack or Compose project (#2826, #3097)
 
 - Add the last btrfs scrub to storage pools, with progress while a scrub is running (#2986)
 

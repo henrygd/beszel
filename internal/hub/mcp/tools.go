@@ -306,6 +306,10 @@ func newSystemSummary(record *core.Record) systemSummary {
 		s.AgentVersion = info.AgentVersion
 		s.Temp = info.DashboardTemp
 		s.Uptime = info.Uptime
+		// not the updated field, which also changes when the system is edited or paused
+		if info.LastSeen > 0 {
+			s.LastSeen = time.Unix(info.LastSeen, 0).UTC().Format(time.RFC3339)
+		}
 		if info.BandwidthBytes > 0 {
 			bandwidth := info.BandwidthBytes
 			s.Bandwidth = &bandwidth
@@ -337,9 +341,6 @@ func newSystemSummary(record *core.Record) systemSummary {
 				s.WiFi[iface] = wifiInfo{SSID: wifi.SSID, Signal: wifi.Signal, AP: wifi.AP}
 			}
 		}
-	}
-	if updated := record.GetDateTime("updated"); !updated.IsZero() {
-		s.LastSeen = updated.Time().UTC().Format(time.RFC3339)
 	}
 	return s
 }

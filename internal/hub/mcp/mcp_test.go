@@ -1053,6 +1053,20 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	require.NotContains(t, current, "battery")
 }
 
+func TestMcpLastSeen(t *testing.T) {
+	hub, user, _, server, userSystem := setupHub(t)
+	session := mcpClient(t, server.URL, user.Token)
+	// the agent has never connected
+	data := callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
+	require.NotContains(t, data, "last_seen")
+
+	record := hubFindSystem(t, hub, userSystem.Id)
+	record.Set("info", map[string]any{"ls": 1_700_000_000})
+	require.NoError(t, hub.Save(record))
+	data = callTool(t, session, "get_system", map[string]any{"system": "user-system-1"})
+	require.Equal(t, "2023-11-14T22:13:20Z", data["last_seen"], "not the time of the last edit")
+}
+
 // hubFindSystem reloads a system record for updates (create hooks reset fields).
 // findSystemByName returns the system record with the given (unique) name.
 func findSystemByName(t *testing.T, hub *beszelTests.TestHub, name string) *core.Record {
