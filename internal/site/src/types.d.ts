@@ -515,6 +515,8 @@ export interface UserSettings {
 	monitorCols?: Record<string, boolean>
 	monitorSortMode?: Array<{ id: string; desc: boolean }>
 	monitorSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the all-systems network monitors page shows the table or the charts dashboard */
+	monitorView?: "table" | "charts"
 	containerCols?: Record<string, boolean>
 	containerSortMode?: Array<{ id: string; desc: boolean }>
 	containerSortModeSystem?: Array<{ id: string; desc: boolean }>
