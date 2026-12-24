@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, mock, test } from "bun:test"
 import type { UserSettings } from "../src/types"
 
 // lib/api needs a browser and the lingui macro transform, and stores only uses pb for the auth record
-mock.module("../src/lib/api", () => ({ pb: { authStore: { isValid: false, record: null } } }))
+mock.module("../src/lib/api", () => ({
+	pb: { authStore: { isValid: false, record: null } },
+	queueUserSettings: mock(),
+}))
 
 const { $maxValues, $userSettings, hydrateUserSettings } = await import("../src/lib/stores")
 

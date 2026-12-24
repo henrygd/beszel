@@ -32,9 +32,9 @@ export default function SettingsProfilePage({ userSettings }: { userSettings: Us
 		const formData = new FormData(e.target as HTMLFormElement)
 		const data = Object.fromEntries(formData) as Partial<UserSettings>
 		await saveSettings(data)
-		// apply the saved default time period to the active charts
+		// apply the saved default time period and value to the active charts
 		$chartTime.set(getUserChartTime())
-		$maxValues.set(data.chartValue === "max")
+		$maxValues.set($userSettings.get().chartValue === "max")
 		setIsLoading(false)
 	}
 

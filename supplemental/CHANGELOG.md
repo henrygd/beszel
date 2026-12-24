@@ -20,6 +20,8 @@
 
 - Make URLs in container and systemd logs clickable (#2949)
 
+- Add a setting for the default chart value, average or max 1 min (#2671)
+
 - Keep the connection, pause state and active alerts when editing a system without changing its host or port
 
 - Fix 1 minute charts freezing for everyone when one realtime client stops reading (#3028)
