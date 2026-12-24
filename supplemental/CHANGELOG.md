@@ -2,7 +2,7 @@
 
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
-- Fix SMART device "Updated" timestamp refreshing when the data has not changed
+- Fix SMART device "Updated" timestamp refreshing when the data has not changed (#3106)
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
 
