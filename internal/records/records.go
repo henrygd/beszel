@@ -300,6 +300,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	// inode data is missing from older agents and some filesystems, so count only records that have it
 	inodeCount := 0.0
 	fsInodeCounts := make(map[string]float64)
+	extraFsCounts := make(map[string]uint64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
 	// swap I/O is averaged over the records that have it, and stays nil if none do
@@ -461,6 +462,7 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 					sum.ExtraFs[key] = &system.FsStats{}
 				}
 				fs := sum.ExtraFs[key]
+				extraFsCounts[key]++
 				fs.DiskTotal += value.DiskTotal
 				fs.DiskUsed += value.DiskUsed
 				if value.InodesTotal > 0 {
@@ -630,16 +632,17 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	if sum.ExtraFs != nil {
 		for key := range sum.ExtraFs {
 			fs := sum.ExtraFs[key]
-			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
-			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
+			fsCount := extraFsCounts[key]
+			fs.DiskTotal = twoDecimals(fs.DiskTotal / float64(fsCount))
+			fs.DiskUsed = twoDecimals(fs.DiskUsed / float64(fsCount))
 			if inodeCount := fsInodeCounts[key]; inodeCount > 0 {
 				fs.InodesTotal = twoDecimals(fs.InodesTotal / inodeCount)
 				fs.InodesUsed = twoDecimals(fs.InodesUsed / inodeCount)
 			}
-			fs.DiskReadBytes = fs.DiskReadBytes / uint64(count)
-			fs.DiskWriteBytes = fs.DiskWriteBytes / uint64(count)
+			fs.DiskReadBytes = fs.DiskReadBytes / fsCount
+			fs.DiskWriteBytes = fs.DiskWriteBytes / fsCount
 			for i := range fs.DiskIoStats {
-				fs.DiskIoStats[i] = twoDecimals(fs.DiskIoStats[i] / count)
+				fs.DiskIoStats[i] = twoDecimals(fs.DiskIoStats[i] / float64(fsCount))
 			}
 		}
 	}
