@@ -71,7 +71,7 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 			"Stopped and crashed containers are included (with no usage); use state=crashed to find failed containers. " +
 			"Omit system to search all visible systems at once; results are sorted by memory (highest first) by default, " +
 			"so e.g. sort=memory with limit=5 answers 'which containers use the most memory'. " +
-			"Disk I/O is omitted when not reported.",
+			"mem_limit_mb is omitted for containers without a memory limit. Disk I/O is omitted when not reported.",
 	}, h.listContainers)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "list_alerts",
@@ -831,6 +831,7 @@ type containerSummary struct {
 	Health          string  `json:"health,omitempty"` // starting, healthy or unhealthy (omitted without a health check)
 	Cpu             float64 `json:"cpu_pct,omitzero"`
 	Mem             float64 `json:"mem_mb,omitzero"`
+	MemLimit        float64 `json:"mem_limit_mb,omitzero"`   // omitted without a limit
 	Net             uint64  `json:"net_bps,omitzero"`        // sent + received bytes/sec
 	DiskRead        *uint64 `json:"disk_read_bps,omitempty"` // omitted when not reported
 	DiskWrite       *uint64 `json:"disk_write_bps,omitempty"`
@@ -948,6 +949,7 @@ func (h *mcphub) listContainers(ctx context.Context, req *mcpsdk.CallToolRequest
 			Health:          containerHealthNames[uint8(record.GetInt("health"))],
 			Cpu:             record.GetFloat("cpu"),
 			Mem:             record.GetFloat("memory"),
+			MemLimit:        math.Round(record.GetFloat("memLimit")/(1024*1024)*100) / 100,
 			Net:             uint64(record.GetFloat("net")),
 			Ports:           record.GetString("ports"),
 			UpdateAvailable: record.GetBool("updatable"),

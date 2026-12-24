@@ -2,6 +2,8 @@
 
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
+- Add a Memory % column to the containers table for containers with a memory limit
+
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
 
 - Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper (#3089)

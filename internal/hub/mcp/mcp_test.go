@@ -519,7 +519,7 @@ func TestMcpListContainers(t *testing.T) {
 	otherSystem := findSystemByName(t, hub, "other-system")
 	createContainer(t, hub, "aaaaaa000001", userSystem.Id, map[string]any{
 		"name": "web", "image": "nginx:1.27", "status": "Up 3 hours", "health": 2,
-		"cpu": 12.5, "memory": 256, "net": 2000, "updatable": true, "diskIo": true, "diskWrite": 5000,
+		"cpu": 12.5, "memory": 256, "memLimit": 512 << 20, "net": 2000, "updatable": true, "diskIo": true, "diskWrite": 5000,
 	})
 	createContainer(t, hub, "aaaaaa000002", userSystem2.Id, map[string]any{
 		"name": "postgres", "image": "postgres:17", "status": "Up 2 days", "health": 3, "cpu": 3, "memory": 1024,
@@ -569,6 +569,8 @@ func TestMcpListContainers(t *testing.T) {
 	require.Equal(t, "Up 3 hours", web["status"])
 	require.Equal(t, "healthy", web["health"])
 	require.Equal(t, float64(12.5), web["cpu_pct"])
+	require.Equal(t, float64(512), web["mem_limit_mb"])
+	require.NotContains(t, top, "mem_limit_mb")
 	require.Equal(t, float64(2000), web["net_bps"])
 	// zero is a reading, and disk I/O is only left out when it isn't reported
 	require.Equal(t, float64(0), web["disk_read_bps"])

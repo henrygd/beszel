@@ -1269,6 +1269,47 @@ func TestCalculateCpuPercentPodman(t *testing.T) {
 	}
 }
 
+func TestContainerMemoryLimit(t *testing.T) {
+	const engineMemory = 8 << 30
+	for _, tt := range []struct {
+		name  string
+		info  string
+		limit uint64
+		want  uint64
+	}{
+		{"limited", `{"MemTotal":8589934592}`, 512 << 20, 512 << 20},
+		{"no limit is reported as the host's memory", `{"MemTotal":8589934592}`, engineMemory, 0},
+		{"missing", `{"MemTotal":8589934592}`, 0, 0},
+		{"unknown host memory", `{}`, 512 << 20, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			infoRequests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/info":
+					infoRequests++
+					fmt.Fprint(w, tt.info)
+				case strings.HasSuffix(r.URL.Path, "/stats"):
+					fmt.Fprintf(w, `{"memory_stats":{"usage":1000,"limit":%d}}`, tt.limit)
+				default:
+					fmt.Fprint(w, `[{"Id":"0123456789abcdef","Names":["/web"],"State":"running","Status":"Up 5 minutes","Image":"web"}]`)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("DOCKER_HOST", strings.Replace(server.URL, "http://", "tcp://", 1))
+			dm := newDockerManager(&Agent{})
+
+			for range 2 {
+				stats, err := dm.getDockerStats(1000)
+				require.NoError(t, err)
+				require.Len(t, stats, 1)
+				assert.Equal(t, tt.want, stats[0].MemLimit)
+			}
+			assert.LessOrEqual(t, infoRequests, 1, "the host's memory is only looked up once")
+		})
+	}
+}
+
 func TestUpdateContainerStatsPodmanCpuCalculation(t *testing.T) {
 	// Verify that Podman containers use the time-based CPU calculation
 	// when online_cpus is provided in the stats response.

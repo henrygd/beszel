@@ -230,6 +230,22 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		},
 	},
 	{
+		id: "memoryPct",
+		meta: { label: () => t`Memory %`, Icon: MemoryStickIcon },
+		// memory is in MiB, the limit in bytes
+		accessorFn: (record) => (record.memLimit ? ((record.memory * 1024 * 1024) / record.memLimit) * 100 : undefined),
+		invertSorting: true,
+		sortUndefined: "last",
+		header: sortableHeader,
+		cell: ({ getValue }) => {
+			const val = getValue() as number | undefined
+			if (val === undefined) {
+				return <div className="ms-1.5 text-muted-foreground">—</div>
+			}
+			return <span className="ms-1 tabular-nums">{`${decimalString(val, val >= 10 ? 1 : 2)}%`}</span>
+		},
+	},
+	{
 		id: "net",
 		meta: { label: () => t`Net`, Icon: EthernetIcon },
 		accessorFn: (record) => record.net,

@@ -91,6 +91,9 @@ type dockerManager struct {
 
 	lastBlockIO map[uint16]map[string]blockIOSample // cacheTimeMs -> containerId -> last block I/O counters
 	hasBlockIO  bool                                // Whether any container has reported block I/O counters
+
+	engineMemory     uint64    // Total memory of the engine's host, 0 if unknown
+	engineMemoryOnce sync.Once // Guards the single lookup of engineMemory
 }
 
 // blockIOSample holds the cumulative block I/O bytes of a container at the time Docker read them
@@ -231,6 +234,7 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 			stats.UpdateAvailable = updateAvailable
 			stats.Cpu = 0
 			stats.Mem = 0
+			stats.MemLimit = 0
 			stats.Bandwidth = [2]uint64{0, 0}
 			stats.DiskIO = nil
 			stats.NetworkSent = 0
@@ -340,6 +344,22 @@ func calculateMemoryUsage(apiStats *container.ApiStats, isWindows bool) (uint64,
 	}
 
 	return usedDelta, nil
+}
+
+// containerMemoryLimit returns a container's memory limit in bytes, or 0 if it has none.
+// Docker and Podman report the total memory of their host for containers without a limit.
+func (dm *dockerManager) containerMemoryLimit(limit uint64) uint64 {
+	if limit == 0 {
+		return 0
+	}
+	dm.engineMemoryOnce.Do(func() {
+		info, _ := dm.GetHostInfo()
+		dm.engineMemory = info.MemTotal
+	})
+	if limit >= dm.engineMemory {
+		return 0
+	}
+	return limit
 }
 
 // calculateBlockIORates returns the [read, write] bytes per second of a container since its last
@@ -644,6 +664,7 @@ func (dm *dockerManager) updateContainerStats(ctr *container.ApiInfo, cacheTimeM
 		return err
 	}
 	updateAvailable := dm.cachedImageUpdate(ctr.Image)
+	memLimit := dm.containerMemoryLimit(res.MemoryStats.Limit)
 
 	dm.containerStatsMutex.Lock()
 	defer dm.containerStatsMutex.Unlock()
@@ -671,6 +692,7 @@ func (dm *dockerManager) updateContainerStats(ctr *container.ApiInfo, cacheTimeM
 	// reset current stats
 	stats.Cpu = 0
 	stats.Mem = 0
+	stats.MemLimit = memLimit
 	stats.Bandwidth = [2]uint64{0, 0}
 	stats.DiskIO = nil
 
