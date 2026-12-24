@@ -1,13 +1,22 @@
 import { t } from "@lingui/core/macro"
-import { ContainerIcon, CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
+import { ContainerIcon, CpuIcon, FilesIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon, PackageOpenIcon, RotateCcwIcon, ServerCrashIcon, ServerIcon, ShieldCheckIcon } from "lucide-react"
 import { computed } from "nanostores"
 import type { RecordSubscription } from "pocketbase"
 import { EthernetIcon, GpuIcon } from "@/components/ui/icons"
 import { $alerts } from "@/lib/stores"
 import type { AlertInfo, AlertRecord } from "@/types"
 import { pb } from "./api"
-import { updateFavicon } from "./utils"
+import { formatTemperature, toFixedFloat, updateFavicon } from "./utils"
 import { ThermometerIcon, BatteryMediumIcon, HourglassIcon } from "@/components/ui/icons"
+
+/** Threshold value and unit as shown to the user. Temperature thresholds are stored in Celsius and follow the temperature unit setting. */
+export function formatAlertValue(name: string, value: number): { value: number; unit: string } {
+  if (name === "Temperature") {
+    const temp = formatTemperature(value)
+    return { value: toFixedFloat(temp.value, 1), unit: temp.unit }
+  }
+  return { value, unit: alertInfo[name]?.unit ?? "" }
+}
 
 /** Alert info for each alert type */
 export const alertInfo: Record<string, AlertInfo> = {
@@ -48,6 +57,12 @@ export const alertInfo: Record<string, AlertInfo> = {
     unit: "%",
     icon: HardDriveIcon,
     desc: () => t`Triggers when usage of any disk exceeds a threshold`,
+  },
+  Inodes: {
+    name: () => t`Inode Usage`,
+    unit: "%",
+    icon: FilesIcon,
+    desc: () => t`Triggers when inode usage of any filesystem exceeds a threshold`,
   },
   Bandwidth: {
     name: () => t`Bandwidth`,
@@ -99,7 +114,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     name: () => t`Load Average 1m`,
     unit: "",
     icon: HourglassIcon,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     min: 0.1,
     start: 10,
     step: 0.1,
@@ -109,7 +124,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     name: () => t`Load Average 5m`,
     unit: "",
     icon: HourglassIcon,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     min: 0.1,
     start: 10,
     step: 0.1,
@@ -120,7 +135,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     unit: "",
     icon: HourglassIcon,
     min: 0.1,
-    max: 100,
+    max: 1000, // high enough for servers with hundreds of threads (#2726)
     start: 10,
     step: 0.1,
     desc: () => t`Triggers when 15 minute load average exceeds a threshold`,
@@ -144,6 +159,31 @@ export const alertInfo: Record<string, AlertInfo> = {
     singleDesc: () => `${t`Container`} ${t`Unhealthy`}`,
 
   },
+  PackageUpdates: {
+    name: () => t`Package Updates`,
+    unit: "",
+    icon: PackageOpenIcon,
+    desc: () => t`Triggers when package updates are available`,
+    // value: 0 normal and security, 1 security only, 2 normal only
+    triggeredDesc: (value) =>
+      value === 1
+        ? t`Security updates are available`
+        : value === 2
+          ? t`Normal updates are available`
+          : t`Package updates are available`,
+    /** Fires when the agent reports updates - it only checks for them periodically */
+    noDuration: true,
+    noThreshold: true,
+    valueOptions: {
+      label: () => t`Update type`,
+      options: [
+        { value: 0, label: () => t`Normal and security` },
+        { value: 1, label: () => t`Security only` },
+        { value: 2, label: () => t`Normal only` },
+      ],
+    },
+    note: () => t`Only apt, dnf and zypper report security updates`,
+  },
   SystemdFailed: {
     name: () => t`Failed Services`,
     unit: "",
@@ -151,6 +191,14 @@ export const alertInfo: Record<string, AlertInfo> = {
     desc: () => t`Triggers when any systemd service enters the failed state`,
     triggeredDesc: () => t`One or more services are in a failed state`,
     /** Fires on first observation - the agent only polls systemd every 10 minutes */
+    noDuration: true,
+    noThreshold: true,
+  },
+  Reboot: {
+    name: () => t`Reboot`,
+    unit: "",
+    icon: RotateCcwIcon,
+    desc: () => t`Triggers when the system restarts`,
     noDuration: true,
     noThreshold: true,
   },

@@ -18,20 +18,13 @@ export function LoadAverageChart({
 		return null
 	}
 	return (
-		<ChartCard
-			empty={dataEmpty}
-			grid={grid}
-			title={t`Load Average`}
-			description={t`System load averages over time`}
-			legend={true}
-		>
+		<ChartCard empty={dataEmpty} grid={grid} title={t`Load Average`} description={t`System load averages over time`}>
 			<LineChartDefault
 				chartData={chartData}
 				contentFormatter={(item) => decimalString(item.value)}
 				tickFormatter={(value) => {
 					return String(toFixedFloat(value, 2))
 				}}
-				legend={true}
 				dataPoints={[
 					{
 						label: t({ message: `1 min`, comment: "Load average" }),

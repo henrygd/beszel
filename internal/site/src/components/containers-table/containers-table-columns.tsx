@@ -1,9 +1,10 @@
-import type { Column, ColumnDef } from "@tanstack/react-table"
-import { Button } from "@/components/ui/button"
+import type { AggregationFn, ColumnDef, Row } from "@tanstack/react-table"
+import { sortableHeader } from "@/components/ui/data-table-settings"
 import { cn, decimalString, formatBytes, hourWithSeconds } from "@/lib/utils"
 import type { ContainerRecord } from "@/types"
 import { ContainerHealth, ContainerHealthLabels } from "@/lib/enums"
 import {
+	BoxesIcon,
 	CircleArrowUpIcon,
 	ClockIcon,
 	ContainerIcon,
@@ -15,7 +16,8 @@ import {
 } from "lucide-react"
 import { EthernetIcon, HourglassIcon, SquareArrowRightEnterIcon } from "../ui/icons"
 import { Badge } from "../ui/badge"
-import { t } from "@lingui/core/macro"
+import { GroupNameCell, soloGroupingValue } from "../ui/table-grouping"
+import { plural, t } from "@lingui/core/macro"
 import { $allSystemsById } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
@@ -44,33 +46,137 @@ function getStatusValue(status: string): number {
 	return 0
 }
 
+/**
+ * Dot color for a container's state. Matches the hub's crash rule: exit codes 0
+ * (clean exit) and 143 (SIGTERM from docker stop) are a normal stop, anything else
+ * (including 137, usually an OOM kill) or "Dead" is a crash.
+ */
+export function getStatusDotClass(status: string): string {
+	// Docker reports a paused container as "Up 2 days (Paused)", so check paused before "Up"
+	if (status.startsWith("Restarting")) return "bg-yellow-500"
+	if (status.includes("(Paused)") || status.startsWith("Created")) return "bg-primary/40"
+	if (status.startsWith("Up")) return "bg-green-500"
+	const exitCode = /^Exited \((\d+)\)/.exec(status)?.[1]
+	if (exitCode === "0" || exitCode === "143") return "bg-primary/40"
+	return "bg-red-500"
+}
+
+// Health ordered from least to most severe, so a stack shows its worst container
+const healthSeverity = [
+	ContainerHealth.None,
+	ContainerHealth.Healthy,
+	ContainerHealth.Starting,
+	ContainerHealth.Unhealthy,
+]
+
+const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
+	let worst = ContainerHealth.None
+	for (const row of leafRows) {
+		if (healthSeverity.indexOf(row.original.health) > healthSeverity.indexOf(worst)) {
+			worst = row.original.health
+		}
+	}
+	return worst
+}
+
+// Stack rows sort by stack name, containers by their own name
+const rowName = (row: Row<ContainerRecord>) =>
+	row.getIsGrouped() && row.original.stack ? row.original.stack : row.original.name
+
+// A stack sorts by its container with the lowest id. The first one changes when a system refreshes.
+const sortRecord = (row: Row<ContainerRecord>) =>
+	row.subRows.reduce((lowest, { original }) => (original.id < lowest.id ? original : lowest), row.original)
+
+// A stack on multiple systems sorts by the first system name in alphabetical order
+const sortSystemName = (row: Row<ContainerRecord>) => {
+	const allSystems = $allSystemsById.get()
+	const systemName = (record: ContainerRecord) => allSystems[record.system]?.name ?? ""
+	return row.subRows.reduce((first, { original }) => {
+		const name = systemName(original)
+		return name.localeCompare(first) < 0 ? name : first
+	}, systemName(row.original))
+}
+
+// Stack rows have no value in columns without an aggregationFn. `sortUndefined: false` keeps the
+// table default from ordering them before the sortingFn, which uses the record instead.
 export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
 		id: "name",
-		sortingFn: (a, b) => a.original.name.localeCompare(b.original.name),
+		meta: { label: () => t`Name`, Icon: ContainerIcon },
+		enableHiding: false,
+		sortUndefined: false,
+		sortingFn: (a, b) => rowName(a).localeCompare(rowName(b)),
 		accessorFn: (record) => record.name,
-		header: ({ column }) => <HeaderButton column={column} name={t`Name`} Icon={ContainerIcon} />,
-		cell: ({ getValue }) => {
-			return <span className="ms-1.5 xl:w-48 block truncate">{getValue() as string}</span>
+		header: sortableHeader,
+		cell: ({ getValue, row }) => {
+			const val = getValue() as string
+			const dotClass = getStatusDotClass(row.original.status)
+			return (
+				<span className="ms-1 flex gap-2 items-center">
+					<span className={cn("shrink-0 size-2 rounded-full", dotClass)} />
+					<span className="block w-48 min-w-0 truncate" title={val}>
+						{val}
+					</span>
+				</span>
+			)
 		},
+		aggregatedCell: ({ row }) => <GroupNameCell row={row} label={row.original.stack} className="ms-1 w-52" />,
 	},
 	{
 		id: "system",
+		meta: { label: () => t`System`, Icon: ServerIcon },
 		accessorFn: (record) => record.system,
+		sortUndefined: false,
 		sortingFn: (a, b) => {
-			const allSystems = $allSystemsById.get()
-			const systemNameA = allSystems[a.original.system]?.name ?? ""
-			const systemNameB = allSystems[b.original.system]?.name ?? ""
-			const primary = systemNameA.localeCompare(systemNameB)
+			const primary = sortSystemName(a).localeCompare(sortSystemName(b))
+			if (primary !== 0) {
+				return primary
+			}
+			return rowName(a).localeCompare(rowName(b))
+		},
+		header: sortableHeader,
+		cell: ({ getValue }) => {
+			const allSystems = useStore($allSystemsById)
+			return <div className="ms-1 max-w-40 truncate">{allSystems[getValue() as string]?.name ?? ""}</div>
+		},
+		aggregatedCell: ({ row }) => {
+			const allSystems = useStore($allSystemsById)
+			const systemIds = new Set(row.getLeafRows().map((leaf) => leaf.original.system))
+			if (systemIds.size === 1) {
+				const [systemId] = systemIds
+				return <div className="ms-1 max-w-40 truncate">{allSystems[systemId]?.name ?? ""}</div>
+			}
+			return (
+				<div className="ms-1 text-muted-foreground">
+					{plural(systemIds.size, { one: "# system", other: "# systems" })}
+				</div>
+			)
+		},
+	},
+	{
+		id: "stack",
+		meta: { label: () => t({ message: "Stack", context: "Docker stack" }), Icon: BoxesIcon },
+		accessorFn: (record) => record.stack || undefined,
+		// Containers without a stack get a group of their own, which the table draws as a plain row
+		getGroupingValue: (record) => soloGroupingValue(record.stack, record.id),
+		sortingFn: (a, b) => {
+			const primary = (a.original.stack ?? "").localeCompare(b.original.stack ?? "")
 			if (primary !== 0) {
 				return primary
 			}
 			return a.original.name.localeCompare(b.original.name)
 		},
-		header: ({ column }) => <HeaderButton column={column} name={t`System`} Icon={ServerIcon} />,
+		header: sortableHeader,
 		cell: ({ getValue }) => {
-			const allSystems = useStore($allSystemsById)
-			return <div className="ms-1 max-w-40 truncate">{allSystems[getValue() as string]?.name ?? ""}</div>
+			const val = getValue() as string | undefined
+			if (!val) {
+				return <div className="ms-1.5 text-muted-foreground">-</div>
+			}
+			return (
+				<span className="ms-1.5 max-w-40 block truncate" title={val}>
+					{val}
+				</span>
+			)
 		},
 	},
 	// {
@@ -84,9 +190,11 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	// },
 	{
 		id: "cpu",
+		meta: { label: () => t`CPU`, Icon: CpuIcon },
 		accessorFn: (record) => record.cpu,
+		aggregationFn: "sum",
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`CPU`} Icon={CpuIcon} />,
+		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const val = getValue() as number
 			return <span className="ms-1 tabular-nums">{`${decimalString(val, val >= 10 ? 1 : 2)}%`}</span>
@@ -94,9 +202,11 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	},
 	{
 		id: "memory",
+		meta: { label: () => t`Memory`, Icon: MemoryStickIcon },
 		accessorFn: (record) => record.memory,
+		aggregationFn: "sum",
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`Memory`} Icon={MemoryStickIcon} />,
+		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const val = getValue() as number
 			const formatted = formatBytes(val, false, undefined, true)
@@ -107,9 +217,11 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	},
 	{
 		id: "net",
+		meta: { label: () => t`Net`, Icon: EthernetIcon },
 		accessorFn: (record) => record.net,
+		aggregationFn: "sum",
 		invertSorting: true,
-		header: ({ column }) => <HeaderButton column={column} name={t`Net`} Icon={EthernetIcon} />,
+		header: sortableHeader,
 		minSize: 112,
 		cell: ({ getValue }) => {
 			const val = getValue() as number
@@ -121,9 +233,11 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	},
 	{
 		id: "health",
+		meta: { label: () => t`Health`, Icon: ShieldCheckIcon },
 		invertSorting: true,
 		accessorFn: (record) => record.health,
-		header: ({ column }) => <HeaderButton column={column} name={t`Health`} Icon={ShieldCheckIcon} />,
+		aggregationFn: worstHealth,
+		header: sortableHeader,
 		minSize: 121,
 		cell: ({ getValue }) => {
 			const healthValue = getValue() as number
@@ -145,14 +259,9 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	},
 	{
 		id: "ports",
+		meta: { label: () => t({ message: "Ports", context: "Container ports" }), Icon: SquareArrowRightEnterIcon },
 		accessorFn: (record) => record.ports || undefined,
-		header: ({ column }) => (
-			<HeaderButton
-				column={column}
-				name={t({ message: "Ports", context: "Container ports" })}
-				Icon={SquareArrowRightEnterIcon}
-			/>
-		),
+		header: sortableHeader,
 		sortingFn: (a, b) => getPortValue(a.original.ports) - getPortValue(b.original.ports),
 		minSize: 147,
 		cell: ({ getValue }) => {
@@ -174,18 +283,15 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	},
 	{
 		id: "image",
-		sortingFn: (a, b) => a.original.image.localeCompare(b.original.image),
+		meta: { label: () => t({ message: "Image", context: "Docker image" }), Icon: LayersIcon },
+		sortUndefined: false,
+		sortingFn: (a, b) => sortRecord(a).image.localeCompare(sortRecord(b).image) || rowName(a).localeCompare(rowName(b)),
 		accessorFn: (record) => record.image,
-		header: ({ column }) => (
-			<HeaderButton column={column} name={t({ message: "Image", context: "Docker image" })} Icon={LayersIcon} />
-		),
+		header: sortableHeader,
 		cell: ({ getValue, row }) => {
 			const val = getValue() as string
 			return (
-				<div className="ms-1 xl:w-40 flex items-center gap-2">
-					<span className="truncate" title={val}>
-						{val}
-					</span>
+				<div className="ms-1 flex w-40 min-w-0 items-center gap-2">
 					{row.original.updatable && (
 						<Tooltip>
 							<TooltipTrigger
@@ -198,57 +304,40 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 							<TooltipContent>{t({ message: "Image update available", context: "Docker image" })}</TooltipContent>
 						</Tooltip>
 					)}
+					<span className="min-w-0 flex-1 truncate" title={val}>
+						{val}
+					</span>
 				</div>
 			)
 		},
 	},
 	{
 		id: "status",
+		meta: { label: () => t`Status`, Icon: HourglassIcon },
 		accessorFn: (record) => record.status,
 		invertSorting: true,
-		sortingFn: (a, b) => getStatusValue(a.original.status) - getStatusValue(b.original.status),
-		header: ({ column }) => <HeaderButton column={column} name={t`Status`} Icon={HourglassIcon} />,
+		sortUndefined: false,
+		sortingFn: (a, b) =>
+			getStatusValue(sortRecord(a).status) - getStatusValue(sortRecord(b).status) ||
+			rowName(a).localeCompare(rowName(b)),
+		header: sortableHeader,
 		cell: ({ getValue }) => {
 			return <span className="ms-1 w-25 block truncate">{getValue() as string}</span>
 		},
 	},
 	{
 		id: "updated",
+		meta: { label: () => t`Updated`, Icon: ClockIcon },
 		invertSorting: true,
 		accessorFn: (record) => record.updated,
-		header: ({ column }) => <HeaderButton column={column} name={t`Updated`} Icon={ClockIcon} />,
+		aggregationFn: "max",
+		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const timestamp = getValue() as number
 			return <span className="ms-1 tabular-nums">{hourWithSeconds(new Date(timestamp).toISOString())}</span>
 		},
 	},
 ]
-
-function HeaderButton({
-	column,
-	name,
-	Icon,
-}: {
-	column: Column<ContainerRecord>
-	name: string
-	Icon: React.ElementType
-}) {
-	const isSorted = column.getIsSorted()
-	return (
-		<Button
-			className={cn(
-				"h-9 px-3 flex items-center gap-2 duration-50",
-				isSorted && "bg-accent/70 light:bg-accent text-accent-foreground/90"
-			)}
-			variant="ghost"
-			onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-		>
-			{Icon && <Icon className="size-4" />}
-			{name}
-			{/* <ArrowUpDownIcon className="size-4" /> */}
-		</Button>
-	)
-}
 
 /**
  * Convert port string to a number for sorting.

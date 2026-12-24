@@ -690,6 +690,8 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 		}
 		var total, used uint64
 		var usedPct float64
+		// stays zero for ZFS, which allocates inodes on demand and has no fixed total
+		stats.InodesTotal, stats.InodesUsed = 0, 0
 		if u, ok := zfsUsage[stats.Mountpoint]; ok {
 			total = u.used + u.avail
 			used = u.used
@@ -700,6 +702,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 			total = d.Total
 			used = d.Used
 			usedPct = d.UsedPercent
+			stats.InodesTotal, stats.InodesUsed = float64(d.InodesTotal), float64(d.InodesUsed)
 		} else {
 			// reset stats if error (likely unmounted)
 			slog.Error("Error getting disk stats", "name", stats.Mountpoint, "err", err)
@@ -715,6 +718,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 			systemStats.DiskTotal = stats.DiskTotal
 			systemStats.DiskUsed = stats.DiskUsed
 			systemStats.DiskPct = utils.TwoDecimals(usedPct)
+			systemStats.InodesTotal, systemStats.InodesUsed = stats.InodesTotal, stats.InodesUsed
 		}
 	}
 
@@ -796,7 +800,7 @@ func (a *Agent) updateDiskIo(cacheTimeMs uint16, systemStats *system.Stats) {
 
 			// Weighted I/O: queue-depth weighted I/O time, normalized to interval (can exceed 100%).
 			// Linux kernel field 11: incremented by iops_in_progress × ms_since_last_update.
-			// Used to display queue depth. Multipled by 100 to increase accuracy of digit truncation (divided by 100 in UI).
+			// Used to display queue depth. Multiplied by 100 to increase accuracy of digit truncation (divided by 100 in UI).
 			diskWeightedIO := utils.TwoDecimals(float64(ioTimeDelta(d.WeightedIO, prev.weightedIO)) / float64(msElapsed) * 100)
 
 			// r_await / w_await: average time per read/write operation in milliseconds.

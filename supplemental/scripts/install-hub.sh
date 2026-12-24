@@ -131,7 +131,7 @@ detect_architecture() {
     x86_64)
       arch="amd64"
       ;;
-    armv7l)
+    armv6l | armv7l | armv8l)
       arch="arm"
       ;;
     aarch64)
@@ -153,6 +153,13 @@ build_sudo_args() {
   done
   echo "$QUOTED_ARGS"
 }
+
+# OpenBSD has hub binaries but no service setup in this script
+if [ "$(uname -s)" = "OpenBSD" ]; then
+  echo "This script does not support OpenBSD. Please install the Beszel Hub manually:"
+  echo "https://beszel.dev/guide/hub-installation#_2-manual-download-and-start-linux-freebsd-others"
+  exit 1
+fi
 
 # Check if running as root and re-execute with sudo if needed
 if [ "$(id -u)" != "0" ]; then
@@ -335,6 +342,14 @@ echo "Downloading and installing the Beszel Hub..."
 
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(detect_architecture)
+case "$ARCH" in
+  amd64 | arm64 | arm) ;;
+  *)
+    echo "No Beszel Hub binary is published for $OS/$ARCH (uname -m: $(uname -m))."
+    echo "Supported architectures: x86_64 (amd64), aarch64 (arm64) and armv6l/armv7l/armv8l (arm)."
+    exit 1
+    ;;
+esac
 FILE_NAME="beszel_${OS}_${ARCH}.tar.gz"
 
 TEMP_DIR=$(mktemp -d)
