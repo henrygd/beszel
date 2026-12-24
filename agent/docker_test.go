@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -76,359 +75,123 @@ func (dm *dockerManager) cycleCpuDeltas(cacheTimeMs uint16) {
 	}
 }
 
-func TestCalculateBlockIOTotals(t *testing.T) {
-	tests := []struct {
-		name          string
-		blkioStats    *container.BlkioStats
-		expectedRead  uint64
-		expectedWrite uint64
-		available     bool
-	}{
-		{name: "nil stats"},
-		{name: "nil entries", blkioStats: &container.BlkioStats{}},
-		{
-			name:       "empty entries",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{}},
-			available:  true,
-		},
-		{
-			name: "one read entry",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Major: 8, Minor: 0, Op: "Read", Value: 100},
-			}},
-			expectedRead: 100,
-			available:    true,
-		},
-		{
-			name: "one write entry",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Major: 8, Minor: 0, Op: "Write", Value: 200},
-			}},
-			expectedWrite: 200,
-			available:     true,
-		},
-		{
-			name: "multiple devices",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Major: 8, Minor: 0, Op: "Read", Value: 100},
-				{Major: 8, Minor: 16, Op: "Read", Value: 200},
-			}},
-			expectedRead: 300,
-			available:    true,
-		},
-		{
-			name: "multiple reads and writes",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Op: "Read", Value: 100},
-				{Op: "Write", Value: 200},
-				{Op: "Read", Value: 300},
-				{Op: "Write", Value: 400},
-			}},
-			expectedRead:  400,
-			expectedWrite: 600,
-			available:     true,
-		},
-		{
-			name: "operation casing",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Op: "read", Value: 10},
-				{Op: "READ", Value: 20},
-				{Op: "Write", Value: 30},
-				{Op: "wRiTe", Value: 40},
-			}},
-			expectedRead:  30,
-			expectedWrite: 70,
-			available:     true,
-		},
-		{
-			name: "total ignored",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Op: "Read", Value: 10},
-				{Op: "Total", Value: 999},
-			}},
-			expectedRead: 10,
-			available:    true,
-		},
-		{
-			name: "other operations ignored",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Op: "Sync", Value: 1},
-				{Op: "Async", Value: 2},
-				{Op: "Discard", Value: 3},
-				{Op: "", Value: 4},
-				{Op: "unknown", Value: 5},
-			}},
-			available: true,
-		},
-		{
-			name: "read overflow",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Op: "Write", Value: 7},
-				{Op: "Read", Value: math.MaxUint64},
-				{Op: "Read", Value: 1},
-			}},
-		},
-		{
-			name: "write overflow",
-			blkioStats: &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-				{Op: "Read", Value: 7},
-				{Op: "Write", Value: math.MaxUint64},
-				{Op: "Write", Value: 1},
-			}},
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			readBytes, writeBytes, available := calculateBlockIOTotals(test.blkioStats)
-			assert.Equal(t, test.expectedRead, readBytes)
-			assert.Equal(t, test.expectedWrite, writeBytes)
-			assert.Equal(t, test.available, available)
-		})
-	}
-}
-
 func testBlockIOStats(readBytes, writeBytes uint64) *container.BlkioStats {
 	return &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
-		{Op: "Read", Value: readBytes},
-		{Op: "Write", Value: writeBytes},
+		{Op: "read", Value: readBytes},
+		{Op: "write", Value: writeBytes},
 	}}
 }
 
-func requireDiskIORates(t *testing.T, rates *[2]uint64, expected [2]uint64) {
-	t.Helper()
-	require.NotNil(t, rates)
-	assert.Equal(t, expected, *rates)
-}
+func TestCalculateBlockIORates(t *testing.T) {
+	null := &container.BlkioStats{}
+	empty := &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{}}
+	idle := &[2]uint64{}
 
-func TestCalculateBlockIORatesAvailability(t *testing.T) {
-	collectionTime := time.Unix(100, 0)
+	type step struct {
+		at    time.Duration // when Docker read the stats
+		stats *container.BlkioStats
+		want  *[2]uint64
+	}
+	tests := []struct {
+		name  string
+		steps []step
+	}{
+		{"rates per second", []step{
+			{0, testBlockIOStats(100, 200), idle},
+			{2500 * time.Millisecond, testBlockIOStats(2600, 5200), &[2]uint64{1000, 2000}},
+		}},
+		{"counter reset", []step{
+			{0, testBlockIOStats(1000, 1000), idle},
+			{time.Second, testBlockIOStats(100, 2000), &[2]uint64{0, 1000}},
+			{2 * time.Second, testBlockIOStats(600, 2700), &[2]uint64{500, 700}},
+		}},
+		{"no time elapsed", []step{
+			{0, testBlockIOStats(100, 200), idle},
+			{0, testBlockIOStats(200, 400), idle},
+		}},
+		{"sums devices and ignores other operations", []step{
+			{0, empty, idle},
+			{time.Second, &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{
+				{Op: "Read", Value: 1}, {Op: "Write", Value: 10}, {Op: "Total", Value: 11}, // cgroup v1
+				{Op: "read", Value: 2}, {Op: "write", Value: 20}, {Op: "", Value: 5},
+			}}, &[2]uint64{3, 30}},
+		}},
+		{"not reported", []step{
+			{0, nil, nil},
+			{time.Second, null, nil},
+		}},
+		// the first I/O must not be lost or spread over the idle time before it
+		{"first I/O after null", []step{
+			{0, null, nil},
+			{time.Hour, null, nil},
+			{time.Hour + time.Second, testBlockIOStats(1000, 2000), &[2]uint64{1000, 2000}},
+		}},
+		{"missing counters keep the baseline", []step{
+			{0, testBlockIOStats(1_000_000, 2_000_000), idle},
+			{time.Second, nil, nil},
+			{2 * time.Second, null, idle},
+			{4 * time.Second, testBlockIOStats(1_000_400, 2_000_800), &[2]uint64{100, 200}},
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dm := &dockerManager{lastBlockIO: make(map[uint16]map[string]blockIOSample)}
+			for i, step := range test.steps {
+				got := dm.calculateBlockIORates("container", step.stats, 1000, time.Unix(100, 0).Add(step.at))
+				assert.Equal(t, step.want, got, "step %d", i)
+			}
+		})
+	}
 
-	t.Run("unavailable is nil", func(t *testing.T) {
-		dm := &dockerManager{}
-		assert.Nil(t, dm.calculateBlockIORates("container", nil, 1000, collectionTime))
+	t.Run("containers and cache times are separate", func(t *testing.T) {
+		dm := &dockerManager{lastBlockIO: make(map[uint16]map[string]blockIOSample)}
+		start := time.Unix(100, 0)
+		later := start.Add(time.Second)
+		dm.calculateBlockIORates("one", testBlockIOStats(100, 200), 1000, start)
+		assert.Equal(t, idle, dm.calculateBlockIORates("two", null, 1000, start), "null is idle once another container reports data")
+		assert.Equal(t, idle, dm.calculateBlockIORates("one", testBlockIOStats(500, 500), 60000, later))
+		assert.Equal(t, &[2]uint64{0, 100}, dm.calculateBlockIORates("one", testBlockIOStats(100, 300), 1000, later))
+		assert.Equal(t, &[2]uint64{7, 8}, dm.calculateBlockIORates("two", testBlockIOStats(7, 8), 1000, later))
 	})
-
-	t.Run("explicit empty is supported", func(t *testing.T) {
-		dm := &dockerManager{}
-		empty := &container.BlkioStats{IoServiceBytesRecursive: []container.BlkioStatEntry{}}
-		requireDiskIORates(t, dm.calculateBlockIORates("container", empty, 1000, collectionTime), [2]uint64{})
-	})
-
-	t.Run("first valid sample is supported idle", func(t *testing.T) {
-		dm := &dockerManager{}
-		requireDiskIORates(t, dm.calculateBlockIORates("container", testBlockIOStats(100, 200), 1000, collectionTime), [2]uint64{})
-	})
 }
 
-func TestCalculateBlockIORatesDeltas(t *testing.T) {
-	tests := []struct {
-		name     string
-		elapsed  time.Duration
-		initial  [2]uint64
-		current  [2]uint64
-		expected [2]uint64
-	}{
-		{
-			name:     "one second",
-			elapsed:  time.Second,
-			initial:  [2]uint64{100, 200},
-			current:  [2]uint64{1100, 2200},
-			expected: [2]uint64{1000, 2000},
-		},
-		{
-			name:     "non one second interval",
-			elapsed:  2500 * time.Millisecond,
-			initial:  [2]uint64{100, 200},
-			current:  [2]uint64{2600, 5200},
-			expected: [2]uint64{1000, 2000},
-		},
-		{
-			name:     "directions tracked independently",
-			elapsed:  time.Second,
-			initial:  [2]uint64{1000, 2000},
-			current:  [2]uint64{1123, 2456},
-			expected: [2]uint64{123, 456},
-		},
+// Reads the stats of one container through getDockerStats while it runs, stops and is removed.
+func TestGetDockerStatsDiskIOLifecycle(t *testing.T) {
+	const running = `[{"Id":"0123456789abcdef","Names":["/job"],"State":"running","Status":"Up 5 minutes","Image":"job"}]`
+	const exited = `[{"Id":"0123456789abcdef","Names":["/job"],"State":"exited","Status":"Exited (0) 3 minutes ago","Image":"job"}]`
+	list := running
+	written := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/stats") {
+			fmt.Fprint(w, list)
+			return
+		}
+		written += 5000
+		read := time.Unix(int64(written/1000), 0).UTC().Format(time.RFC3339Nano) // 5 seconds apart
+		fmt.Fprintf(w, `{"read":%q,"memory_stats":{"usage":1000},"blkio_stats":{"io_service_bytes_recursive":[{"op":"write","value":%d}]}}`, read, written)
+	}))
+	defer server.Close()
+	t.Setenv("DOCKER_HOST", strings.Replace(server.URL, "http://", "tcp://", 1))
+	t.Setenv("DOCKER_STOPPED_CONTAINERS", "true")
+	dm := newDockerManager(&Agent{})
+
+	diskIO := func() *[2]uint64 {
+		stats, err := dm.getDockerStats(1000)
+		require.NoError(t, err)
+		require.Len(t, stats, 1)
+		return stats[0].DiskIO
 	}
+	assert.Equal(t, &[2]uint64{0, 0}, diskIO())
+	assert.Equal(t, &[2]uint64{0, 1000}, diskIO())
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			dm := &dockerManager{}
-			firstCollection := time.Unix(100, 0)
-			dm.calculateBlockIORates("container", testBlockIOStats(test.initial[0], test.initial[1]), 1000, firstCollection)
-			dm.finishBlockIOCollection(1000, firstCollection)
+	list = exited
+	assert.Nil(t, diskIO(), "a stopped container must not keep its last rate")
 
-			rates := dm.calculateBlockIORates("container", testBlockIOStats(test.current[0], test.current[1]), 1000, firstCollection.Add(test.elapsed))
-			requireDiskIORates(t, rates, test.expected)
-		})
-	}
-}
-
-func TestCalculateBlockIORatesCounterResets(t *testing.T) {
-	tests := []struct {
-		name     string
-		current  [2]uint64
-		expected [2]uint64
-	}{
-		{name: "read reset", current: [2]uint64{100, 2000}, expected: [2]uint64{0, 1000}},
-		{name: "write reset", current: [2]uint64{2000, 100}, expected: [2]uint64{1000, 0}},
-		{name: "both reset", current: [2]uint64{100, 200}, expected: [2]uint64{0, 0}},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			dm := &dockerManager{}
-			firstCollection := time.Unix(100, 0)
-			dm.calculateBlockIORates("container", testBlockIOStats(1000, 1000), 1000, firstCollection)
-			dm.finishBlockIOCollection(1000, firstCollection)
-
-			resetCollection := firstCollection.Add(time.Second)
-			rates := dm.calculateBlockIORates("container", testBlockIOStats(test.current[0], test.current[1]), 1000, resetCollection)
-			requireDiskIORates(t, rates, test.expected)
-			dm.finishBlockIOCollection(1000, resetCollection)
-
-			recoveryCollection := resetCollection.Add(time.Second)
-			rates = dm.calculateBlockIORates("container", testBlockIOStats(test.current[0]+500, test.current[1]+700), 1000, recoveryCollection)
-			requireDiskIORates(t, rates, [2]uint64{500, 700})
-		})
-	}
-}
-
-func TestCalculateBlockIORatesUnavailableClearsBaseline(t *testing.T) {
-	dm := &dockerManager{}
-	cacheTimeMs := uint16(1000)
-	firstCollection := time.Unix(100, 0)
-	dm.calculateBlockIORates("container", testBlockIOStats(100, 200), cacheTimeMs, firstCollection)
-	dm.finishBlockIOCollection(cacheTimeMs, firstCollection)
-
-	unavailableCollection := firstCollection.Add(time.Second)
-	assert.Nil(t, dm.calculateBlockIORates("container", nil, cacheTimeMs, unavailableCollection))
-	dm.finishBlockIOCollection(cacheTimeMs, unavailableCollection)
-
-	reappearedCollection := unavailableCollection.Add(time.Second)
-	rates := dm.calculateBlockIORates("container", testBlockIOStats(1100, 2200), cacheTimeMs, reappearedCollection)
-	requireDiskIORates(t, rates, [2]uint64{})
-}
-
-func TestCalculateBlockIORatesInvalidElapsedTime(t *testing.T) {
-	tests := []struct {
-		name    string
-		elapsed time.Duration
-	}{
-		{name: "zero", elapsed: 0},
-		{name: "negative", elapsed: -time.Second},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			dm := &dockerManager{}
-			cacheTimeMs := uint16(1000)
-			firstCollection := time.Unix(100, 0)
-			dm.calculateBlockIORates("container", testBlockIOStats(100, 200), cacheTimeMs, firstCollection)
-			dm.finishBlockIOCollection(cacheTimeMs, firstCollection)
-
-			invalidCollection := firstCollection.Add(test.elapsed)
-			rates := dm.calculateBlockIORates("container", testBlockIOStats(200, 400), cacheTimeMs, invalidCollection)
-			requireDiskIORates(t, rates, [2]uint64{})
-			dm.finishBlockIOCollection(cacheTimeMs, invalidCollection)
-
-			recoveryCollection := invalidCollection.Add(time.Second)
-			rates = dm.calculateBlockIORates("container", testBlockIOStats(300, 600), cacheTimeMs, recoveryCollection)
-			requireDiskIORates(t, rates, [2]uint64{100, 200})
-		})
-	}
-}
-
-func TestCalculateBlockIORatesRejectsAbsurdRatesIndependently(t *testing.T) {
-	tests := []struct {
-		name     string
-		current  [2]uint64
-		expected [2]uint64
-	}{
-		{
-			name:     "read above ceiling",
-			current:  [2]uint64{maxBlockIORateBps + 1, 123},
-			expected: [2]uint64{0, 123},
-		},
-		{
-			name:     "write above ceiling",
-			current:  [2]uint64{123, maxBlockIORateBps + 1},
-			expected: [2]uint64{123, 0},
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			dm := &dockerManager{}
-			firstCollection := time.Unix(100, 0)
-			dm.calculateBlockIORates("container", testBlockIOStats(0, 0), 1000, firstCollection)
-			dm.finishBlockIOCollection(1000, firstCollection)
-
-			absurdCollection := firstCollection.Add(time.Second)
-			rates := dm.calculateBlockIORates("container", testBlockIOStats(test.current[0], test.current[1]), 1000, absurdCollection)
-			requireDiskIORates(t, rates, test.expected)
-			dm.finishBlockIOCollection(1000, absurdCollection)
-
-			recoveryCollection := absurdCollection.Add(time.Second)
-			rates = dm.calculateBlockIORates("container", testBlockIOStats(test.current[0]+10, test.current[1]+20), 1000, recoveryCollection)
-			requireDiskIORates(t, rates, [2]uint64{10, 20})
-		})
-	}
-}
-
-func TestBlockIOStateIsolationBetweenCacheTimes(t *testing.T) {
-	dm := &dockerManager{}
-	firstCollection := time.Unix(100, 0)
-	dm.calculateBlockIORates("container", testBlockIOStats(100, 200), 1000, firstCollection)
-	dm.finishBlockIOCollection(1000, firstCollection)
-
-	requireDiskIORates(t, dm.calculateBlockIORates("container", testBlockIOStats(1000, 2000), 60000, firstCollection.Add(time.Second)), [2]uint64{})
-	requireDiskIORates(t, dm.calculateBlockIORates("container", testBlockIOStats(1100, 2200), 1000, firstCollection.Add(time.Second)), [2]uint64{1000, 2000})
-}
-
-func TestBlockIOUnavailableClearsOnlyItsCacheTime(t *testing.T) {
-	dm := &dockerManager{}
-	firstCollection := time.Unix(100, 0)
-	dm.calculateBlockIORates("container", testBlockIOStats(100, 200), 1000, firstCollection)
-	dm.finishBlockIOCollection(1000, firstCollection)
-	dm.calculateBlockIORates("container", testBlockIOStats(1000, 2000), 60000, firstCollection)
-	dm.finishBlockIOCollection(60000, firstCollection)
-
-	assert.Nil(t, dm.calculateBlockIORates("container", nil, 1000, firstCollection.Add(time.Second)))
-	dm.finishBlockIOCollection(1000, firstCollection.Add(time.Second))
-
-	rates := dm.calculateBlockIORates("container", testBlockIOStats(1100, 2200), 60000, firstCollection.Add(time.Second))
-	requireDiskIORates(t, rates, [2]uint64{100, 200})
-}
-
-func TestBlockIOCollectionTimestampSharedAcrossContainers(t *testing.T) {
-	dm := &dockerManager{}
-	firstCollection := time.Unix(100, 0)
-	requireDiskIORates(t, dm.calculateBlockIORates("one", testBlockIOStats(100, 200), 1000, firstCollection), [2]uint64{})
-	requireDiskIORates(t, dm.calculateBlockIORates("two", testBlockIOStats(300, 400), 1000, firstCollection), [2]uint64{})
-	dm.finishBlockIOCollection(1000, firstCollection)
-
-	secondCollection := firstCollection.Add(2 * time.Second)
-	requireDiskIORates(t, dm.calculateBlockIORates("one", testBlockIOStats(300, 600), 1000, secondCollection), [2]uint64{100, 200})
-	requireDiskIORates(t, dm.calculateBlockIORates("two", testBlockIOStats(900, 1200), 1000, secondCollection), [2]uint64{300, 400})
-}
-
-func TestCleanupBlockIOContainersRemovesStaleBaselines(t *testing.T) {
-	dm := &dockerManager{}
-	firstCollection := time.Unix(100, 0)
-	dm.calculateBlockIORates("stale", testBlockIOStats(100, 200), 1000, firstCollection)
-	dm.finishBlockIOCollection(1000, firstCollection)
-	dm.calculateBlockIORates("stale", testBlockIOStats(300, 400), 60000, firstCollection)
-	dm.finishBlockIOCollection(60000, firstCollection)
-
-	dm.cleanupBlockIOContainers(map[string]struct{}{})
-	for _, state := range dm.blockIOStates {
-		assert.NotContains(t, state.baselines, "stale")
-	}
-
-	rates := dm.calculateBlockIORates("stale", testBlockIOStats(1000, 2000), 1000, firstCollection.Add(time.Second))
-	requireDiskIORates(t, rates, [2]uint64{})
+	list = `[]`
+	stats, err := dm.getDockerStats(1000)
+	require.NoError(t, err)
+	assert.Empty(t, stats)
+	assert.Empty(t, dm.lastBlockIO[1000], "samples of removed containers are dropped")
 }
 
 func TestCalculateMemoryUsage(t *testing.T) {
@@ -1556,7 +1319,7 @@ func TestUpdateContainerStatsPodmanCpuCalculation(t *testing.T) {
 		Image:   "myapp:latest",
 	}
 
-	err := dm.updateContainerStats(ctr, defaultCacheTimeMs, time.Now())
+	err := dm.updateContainerStats(ctr, defaultCacheTimeMs)
 	require.NoError(t, err)
 
 	// cpu delta = 5020000000 - 5000000000 = 20000000 ns (20ms)
@@ -2096,7 +1859,7 @@ func TestUpdateContainerStatsUsesPodmanInspectHealthFallback(t *testing.T) {
 		Image:   "beszel:latest",
 	}
 
-	err := dm.updateContainerStats(ctr, defaultCacheTimeMs, time.Now())
+	err := dm.updateContainerStats(ctr, defaultCacheTimeMs)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/containers/0123456789ab/stats", "/containers/0123456789ab/json"}, requestedPaths)
 	assert.Equal(t, container.DockerHealthHealthy, dm.containerStatsMap[ctr.IdShort].Health)

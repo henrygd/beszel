@@ -61,7 +61,7 @@ func TestApiStatsBlkioJSONValues(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(input), &stats))
 	require.NotNil(t, stats.BlkioStats)
 	require.Len(t, stats.BlkioStats.IoServiceBytesRecursive, 1)
-	assert.Equal(t, BlkioStatEntry{Major: 8, Minor: 16, Op: "Read", Value: 12345}, stats.BlkioStats.IoServiceBytesRecursive[0])
+	assert.Equal(t, BlkioStatEntry{Op: "Read", Value: 12345}, stats.BlkioStats.IoServiceBytesRecursive[0])
 }
 
 func TestStatsDiskIOJSON(t *testing.T) {

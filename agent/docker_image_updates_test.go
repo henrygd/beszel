@@ -165,7 +165,7 @@ func TestImageDiscoveryDoesNotBlockStats(t *testing.T) {
 		t.Fatal("check did not start")
 	}
 	done := make(chan error, 1)
-	go func() { done <- dm.updateContainerStats(ctr, defaultCacheTimeMs, time.Now()) }()
+	go func() { done <- dm.updateContainerStats(ctr, defaultCacheTimeMs) }()
 	select {
 	case err := <-done:
 		require.NoError(t, err)
@@ -199,7 +199,7 @@ func TestStatsResponseBodyDoesNotHoldStatsLock(t *testing.T) {
 	dm := newDockerManagerForVersionTest(server)
 	done := make(chan error, 1)
 	go func() {
-		done <- dm.updateContainerStats(&container.ApiInfo{IdShort: "aaaaaaaaaaaa", Names: []string{"/one"}, Image: "nginx"}, defaultCacheTimeMs, time.Now())
+		done <- dm.updateContainerStats(&container.ApiInfo{IdShort: "aaaaaaaaaaaa", Names: []string{"/one"}, Image: "nginx"}, defaultCacheTimeMs)
 	}()
 	<-started
 	locked := make(chan struct{})

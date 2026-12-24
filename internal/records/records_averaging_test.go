@@ -4,7 +4,6 @@ package records_test
 
 import (
 	"encoding/json"
-	"math"
 	"sort"
 	"testing"
 
@@ -927,19 +926,19 @@ func TestAverageContainerStatsSlice_DiskIOCountsArePerContainer(t *testing.T) {
 	require.NotNil(t, result[0].DiskIO)
 	require.NotNil(t, result[1].DiskIO)
 	assert.Equal(t, [2]uint64{200, 2000}, *result[0].DiskIO)
-	assert.Equal(t, [2]uint64{900, 90}, *result[1].DiskIO)
+	assert.Equal(t, [2]uint64{450, 45}, *result[1].DiskIO)
 }
 
-func TestAverageContainerStatsSlice_DiskIOLargeValuesDoNotOverflow(t *testing.T) {
-	input := [][]container.Stats{
-		{{Name: "nginx", DiskIO: containerDiskIO(math.MaxUint64, math.MaxUint64)}},
-		{{Name: "nginx", DiskIO: containerDiskIO(math.MaxUint64, 0)}},
-	}
-
-	result := records.AverageContainerStatsSlice(input)
+func TestAverageContainerStatsSlice_DiskIOAbsentContainerCountsAsZero(t *testing.T) {
+	result := records.AverageContainerStatsSlice([][]container.Stats{
+		{{Name: "job", Cpu: 100, Bandwidth: [2]uint64{400, 800}, DiskIO: containerDiskIO(400, 800)}},
+		{}, {}, {},
+	})
 	require.Len(t, result, 1)
+	assert.Equal(t, 25.0, result[0].Cpu)
+	assert.Equal(t, [2]uint64{100, 200}, result[0].Bandwidth)
 	require.NotNil(t, result[0].DiskIO)
-	assert.Equal(t, [2]uint64{math.MaxUint64, math.MaxUint64 / 2}, *result[0].DiskIO)
+	assert.Equal(t, [2]uint64{100, 200}, *result[0].DiskIO)
 }
 
 func TestAverageContainerStatsSlice_DiskIOSurvivesRepeatedRollup(t *testing.T) {
@@ -952,42 +951,6 @@ func TestAverageContainerStatsSlice_DiskIOSurvivesRepeatedRollup(t *testing.T) {
 	require.Len(t, secondRollup, 1)
 	require.NotNil(t, secondRollup[0].DiskIO)
 	assert.Equal(t, [2]uint64{200, 300}, *secondRollup[0].DiskIO)
-}
-
-func TestAverageContainerStatsSlice_DiskIOExactRepeatedRollups(t *testing.T) {
-	rollup := records.AverageContainerStatsSlice([][]container.Stats{
-		{{Name: "nginx", DiskIO: containerDiskIO(100, 10)}},
-		{{Name: "nginx", DiskIO: containerDiskIO(300, 30)}, {Name: "nginx", DiskIO: containerDiskIO(500, 50)}},
-	})
-	second := records.AverageContainerStatsSlice([][]container.Stats{rollup, {{Name: "nginx", DiskIO: containerDiskIO(300, 30)}}})
-	require.NotNil(t, second[0].DiskIO)
-	assert.Equal(t, [2]uint64{300, 30}, *second[0].DiskIO)
-
-	truncated := records.AverageContainerStatsSlice([][]container.Stats{
-		{{Name: "nginx", DiskIO: containerDiskIO(0, 10)}, {Name: "nginx", DiskIO: containerDiskIO(1, 11)}},
-		{{Name: "nginx", DiskIO: containerDiskIO(2, 12)}},
-	})
-	repeated := records.AverageContainerStatsSlice([][]container.Stats{truncated, {{Name: "nginx", DiskIO: containerDiskIO(2, 12)}}})
-	assert.Equal(t, [2]uint64{1, 11}, *repeated[0].DiskIO)
-}
-
-func TestAverageContainerStatsSlice_DiskIOAggregationMetadataAndOldRecords(t *testing.T) {
-	metadata := &[5]uint64{2, 0, 4, 0, 2}
-	result := records.AverageContainerStatsSlice([][]container.Stats{{
-		{Name: "nginx", DiskIO: containerDiskIO(9, 9), DiskIOAggregation: metadata},
-		{Name: "redis", DiskIO: containerDiskIO(7, 8)},
-		{Name: "missing"},
-	}})
-	for _, stat := range result {
-		switch stat.Name {
-		case "nginx":
-			assert.Equal(t, [2]uint64{1, 2}, *stat.DiskIO)
-		case "redis":
-			assert.Equal(t, [2]uint64{7, 8}, *stat.DiskIO)
-		case "missing":
-			assert.Nil(t, stat.DiskIO)
-		}
-	}
 }
 
 func TestAverageContainerStatsSlice_BasicAveraging(t *testing.T) {
