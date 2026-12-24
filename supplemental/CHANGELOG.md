@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix missing S.M.A.R.T. data on Windows until an agent restart after a temp cleaner deletes smartctl
+- Fix missing S.M.A.R.T. data on Windows until an agent restart after a temp cleaner deletes smartctl (#3110)
 
 ## 0.22.0
 
