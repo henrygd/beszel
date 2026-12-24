@@ -222,8 +222,8 @@ func (c *nvmlCollector) collect() {
 				}
 			}
 			if totalMem > 0 {
-				gpu.MemoryUsed = float64(usedMem) / 1024 / 1024 / mebibytesInAMegabyte
-				gpu.MemoryTotal = float64(totalMem) / 1024 / 1024 / mebibytesInAMegabyte
+				gpu.MemoryUsed = float64(usedMem) / 1024 / 1024
+				gpu.MemoryTotal = float64(totalMem) / 1024 / 1024
 			}
 		} else {
 			slog.Debug("NVML: Skipping memory info (utilization=0)", "bdf", bdf)
