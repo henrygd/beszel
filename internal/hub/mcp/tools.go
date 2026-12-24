@@ -58,18 +58,20 @@ func registerTools(app core.App, server *mcpsdk.Server) {
 	}, h.getSystemStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "get_container_stats",
-		Description: "Get historical CPU, memory and network usage of one system's containers over a time range: average and peak values per container, " +
+		Description: "Get historical CPU, memory, network and disk I/O usage of one system's containers over a time range: average and peak values per container, " +
 			"with the time of each peak, sorted by peak CPU by default. To find which containers caused a past spike seen in get_system_stats, " +
 			"set until and hours to a window around it. Pass container to also get that container's time series samples. " +
 			"Resolutions and retention are the same as get_system_stats. Peaks within an interval are not stored for containers, so at resolutions coarser than 1m " +
-			"their max values are the highest interval averages and short spikes appear diluted.",
+			"their max values are the highest interval averages and short spikes appear diluted. " +
+			"Disk I/O is omitted when not reported.",
 	}, h.getContainerStats)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name: "list_containers",
-		Description: "List docker/podman containers with current state, status, health, CPU, memory and network usage. " +
+		Description: "List docker/podman containers with current state, status, health, CPU, memory, network and disk I/O usage. " +
 			"Stopped and crashed containers are included (with no usage); use state=crashed to find failed containers. " +
 			"Omit system to search all visible systems at once; results are sorted by memory (highest first) by default, " +
-			"so e.g. sort=memory with limit=5 answers 'which containers use the most memory'.",
+			"so e.g. sort=memory with limit=5 answers 'which containers use the most memory'. " +
+			"Disk I/O is omitted when not reported.",
 	}, h.listContainers)
 	mcpsdk.AddTool(server, &mcpsdk.Tool{
 		Name:        "list_alerts",
@@ -829,7 +831,9 @@ type containerSummary struct {
 	Health          string  `json:"health,omitempty"` // starting, healthy or unhealthy (omitted without a health check)
 	Cpu             float64 `json:"cpu_pct,omitzero"`
 	Mem             float64 `json:"mem_mb,omitzero"`
-	Net             uint64  `json:"net_bps,omitzero"` // sent + received bytes/sec
+	Net             uint64  `json:"net_bps,omitzero"`        // sent + received bytes/sec
+	DiskRead        *uint64 `json:"disk_read_bps,omitempty"` // omitted when not reported
+	DiskWrite       *uint64 `json:"disk_write_bps,omitempty"`
 	Ports           string  `json:"ports,omitempty"`
 	UpdateAvailable bool    `json:"update_available,omitzero"`
 }
@@ -843,7 +847,7 @@ type containerList struct {
 
 type listContainersParams struct {
 	scopeParams
-	Sort   string `json:"sort,omitzero" jsonschema:"one of memory, cpu, net or name (default memory, highest first)"`
+	Sort   string `json:"sort,omitzero" jsonschema:"one of memory, cpu, net, disk_read, disk_write or name (default memory, highest first)"`
 	Name   string `json:"name,omitzero" jsonschema:"only containers whose name contains this text"`
 	Health string `json:"health,omitzero" jsonschema:"only containers with this health check state: none, starting, healthy or unhealthy"`
 	State  string `json:"state,omitzero" jsonschema:"only containers in this state: running, stopped (cleanly stopped, paused or created) or crashed (exited with an error code, restarting or dead)"`
@@ -853,6 +857,8 @@ var containerSorts = sortOptions{
 	{"memory", "-memory,name"},
 	{"cpu", "-cpu,name"},
 	{"net", "-net,name"},
+	{"disk_read", "-diskRead,name"},
+	{"disk_write", "-diskWrite,name"},
 	{"name", "name"},
 }
 
@@ -933,7 +939,7 @@ func (h *mcphub) listContainers(ctx context.Context, req *mcpsdk.CallToolRequest
 		Containers: make([]containerSummary, 0, len(records))}
 	for _, record := range records {
 		status := record.GetString("status")
-		result.Containers = append(result.Containers, containerSummary{
+		summary := containerSummary{
 			Name:            record.GetString("name"),
 			System:          names[record.GetString("system")],
 			Image:           record.GetString("image"),
@@ -945,7 +951,12 @@ func (h *mcphub) listContainers(ctx context.Context, req *mcpsdk.CallToolRequest
 			Net:             uint64(record.GetFloat("net")),
 			Ports:           record.GetString("ports"),
 			UpdateAvailable: record.GetBool("updatable"),
-		})
+		}
+		if record.GetBool("diskIo") {
+			read, write := uint64(record.GetFloat("diskRead")), uint64(record.GetFloat("diskWrite"))
+			summary.DiskRead, summary.DiskWrite = &read, &write
+		}
+		result.Containers = append(result.Containers, summary)
 	}
 	return nil, result, nil
 }
@@ -1558,7 +1569,7 @@ type networkMonitorList struct {
 type getContainerStatsParams struct {
 	System    string `json:"system" jsonschema:"system name or id"`
 	Container string `json:"container,omitzero" jsonschema:"only containers whose name contains this text; their time series samples are included too"`
-	Sort      string `json:"sort,omitzero" jsonschema:"one of cpu, memory or net (by peak value, highest first; default cpu)"`
+	Sort      string `json:"sort,omitzero" jsonschema:"one of cpu, memory, net, disk_read or disk_write (by peak value, highest first; default cpu)"`
 	Limit     int    `json:"limit,omitzero" jsonschema:"maximum number of containers (1-200, default 200)"`
 	historyParams
 }
@@ -1567,6 +1578,8 @@ var containerHistorySorts = sortOptions{
 	{"cpu", "cpu"},
 	{"memory", "memory"},
 	{"net", "net"},
+	{"disk_read", "disk_read"},
+	{"disk_write", "disk_write"},
 }
 
 type containerStatsResult struct {
@@ -1582,25 +1595,30 @@ type containerStatsResult struct {
 
 // containerHistory summarizes one container's usage over the range.
 type containerHistory struct {
-	Name        string            `json:"name"`
-	SampleCount int               `json:"sample_count"` // records the container appears in
-	AvgCpu      float64           `json:"avg_cpu_pct"`
-	MaxCpu      float64           `json:"max_cpu_pct"`
-	MaxCpuTime  string            `json:"max_cpu_time"` // RFC3339
-	AvgMem      float64           `json:"avg_mem_mb"`
-	MaxMem      float64           `json:"max_mem_mb"`
-	MaxMemTime  string            `json:"max_mem_time"`         // RFC3339
-	AvgNet      float64           `json:"avg_net_bps,omitzero"` // sent + received
-	MaxNet      uint64            `json:"max_net_bps,omitzero"`
-	MaxNetTime  string            `json:"max_net_time,omitempty"` // RFC3339
-	Samples     []containerSample `json:"samples,omitempty"`      // only when filtered by container
+	Name          string            `json:"name"`
+	SampleCount   int               `json:"sample_count"` // records the container appears in
+	AvgCpu        float64           `json:"avg_cpu_pct"`
+	MaxCpu        float64           `json:"max_cpu_pct"`
+	MaxCpuTime    string            `json:"max_cpu_time"` // RFC3339
+	AvgMem        float64           `json:"avg_mem_mb"`
+	MaxMem        float64           `json:"max_mem_mb"`
+	MaxMemTime    string            `json:"max_mem_time"`         // RFC3339
+	AvgNet        float64           `json:"avg_net_bps,omitzero"` // sent + received
+	MaxNet        uint64            `json:"max_net_bps,omitzero"`
+	MaxNetTime    string            `json:"max_net_time,omitempty"`    // RFC3339
+	AvgDiskIO     *[2]float64       `json:"avg_disk_io_bps,omitempty"` // [read, write] over records with disk I/O data
+	MaxDiskIO     *[2]uint64        `json:"max_disk_io_bps,omitempty"` // [read, write]
+	MaxDiskIOTime [2]string         `json:"max_disk_io_time,omitzero"` // [read, write] RFC3339, empty if zero
+	Samples       []containerSample `json:"samples,omitempty"`         // only when filtered by container
+	diskIOCount   int               // records with disk I/O data
 }
 
 type containerSample struct {
-	Time string  `json:"time"` // RFC3339
-	Cpu  float64 `json:"cpu_pct"`
-	Mem  float64 `json:"mem_mb"`
-	Net  uint64  `json:"net_bps,omitzero"` // sent + received
+	Time   string     `json:"time"` // RFC3339
+	Cpu    float64    `json:"cpu_pct"`
+	Mem    float64    `json:"mem_mb"`
+	Net    uint64     `json:"net_bps,omitzero"`      // sent + received
+	DiskIO *[2]uint64 `json:"disk_io_bps,omitempty"` // [read, write], omitted when not reported
 }
 
 // containerNetBytes returns a container's sent + received bytes/sec,
@@ -1627,6 +1645,18 @@ func (c *containerHistory) add(sample containerSample, keepSamples bool) {
 	if sample.Net > c.MaxNet {
 		c.MaxNet, c.MaxNetTime = sample.Net, sample.Time
 	}
+	if sample.DiskIO != nil {
+		if c.diskIOCount == 0 {
+			c.AvgDiskIO, c.MaxDiskIO = &[2]float64{}, &[2]uint64{}
+		}
+		c.diskIOCount++
+		for i, value := range sample.DiskIO {
+			c.AvgDiskIO[i] += float64(value)
+			if value > c.MaxDiskIO[i] {
+				c.MaxDiskIO[i], c.MaxDiskIOTime[i] = value, sample.Time
+			}
+		}
+	}
 	if keepSamples {
 		c.Samples = append(c.Samples, sample)
 	}
@@ -1639,6 +1669,10 @@ func (c *containerHistory) finish() {
 	c.AvgCpu /= count
 	c.AvgMem /= count
 	c.AvgNet /= count
+	if c.AvgDiskIO != nil {
+		c.AvgDiskIO[0] /= float64(c.diskIOCount)
+		c.AvgDiskIO[1] /= float64(c.diskIOCount)
+	}
 	if len(c.Samples) > maxSamples {
 		stride := (len(c.Samples) + maxSamples - 1) / maxSamples
 		samples := make([]containerSample, 0, maxSamples)
@@ -1705,7 +1739,7 @@ func (h *mcphub) getContainerStats(ctx context.Context, req *mcpsdk.CallToolRequ
 				history = &containerHistory{Name: c.Name}
 				histories[c.Name] = history
 			}
-			history.add(containerSample{Time: recordTime, Cpu: c.Cpu, Mem: c.Mem, Net: containerNetBytes(c)}, filter != "")
+			history.add(containerSample{Time: recordTime, Cpu: c.Cpu, Mem: c.Mem, Net: containerNetBytes(c), DiskIO: c.DiskIO}, filter != "")
 		}
 	}
 	if skipped > 0 {
@@ -1725,6 +1759,14 @@ func (h *mcphub) getContainerStats(ctx context.Context, req *mcpsdk.CallToolRequ
 			return c.MaxMem
 		case "net":
 			return float64(c.MaxNet)
+		case "disk_read", "disk_write":
+			if c.MaxDiskIO == nil {
+				return -1 // after idle containers
+			}
+			if sortBy == "disk_read" {
+				return float64(c.MaxDiskIO[0])
+			}
+			return float64(c.MaxDiskIO[1])
 		}
 		return c.MaxCpu
 	}
