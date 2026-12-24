@@ -18,7 +18,7 @@
 
 - Add a Swap usage column to the systems overview (#2140)
 
-- Add alert for swap usage
+- Add alert for swap usage (#3111)
 
 - Add tags for systems (#87)
 
