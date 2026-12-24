@@ -1,12 +1,17 @@
 import { t } from "@lingui/core/macro"
 import {
+	type AggregationFn,
 	type ColumnDef,
 	type ColumnFiltersState,
+	type ExpandedState,
 	type Row,
+	type SortingFn,
 	type Table as TableType,
 	flexRender,
 	getCoreRowModel,
+	getExpandedRowModel,
 	getFilteredRowModel,
+	getGroupedRowModel,
 	getPaginationRowModel,
 	getSortedRowModel,
 	useReactTable,
@@ -15,6 +20,7 @@ import {
 	Activity,
 	Box,
 	Clock,
+	GroupIcon,
 	HardDrive,
 	BinaryIcon,
 	RotateCwIcon,
@@ -34,12 +40,14 @@ import {
 	sortableHeader,
 	TableFilterInput,
 	TableSettingsMenu,
+	TableSettingsSection,
 	useTableSettings,
 } from "@/components/ui/data-table-settings"
+import { GroupNameCell, GroupRow, isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { isReadOnlyUser, pb } from "@/lib/api"
+import { isReadOnlyUser, pb, queueUserSettings } from "@/lib/api"
 import type { SmartDeviceRecord, SmartAttribute } from "@/types"
 import {
 	formatBytes,
@@ -54,12 +62,13 @@ import {
 } from "@/lib/utils"
 import { Trans } from "@lingui/react/macro"
 import { useStore } from "@nanostores/react"
-import { $allSystemsById } from "@/lib/stores"
+import { $allSystemsById, $userSettings } from "@/lib/stores"
 import { ThermometerIcon } from "@/components/ui/icons"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Separator } from "@/components/ui/separator"
 import {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
@@ -120,17 +129,28 @@ function formatDataUnits(units: number): string {
 
 const SMART_DEVICE_FIELDS = "id,system,name,model,state,capacity,temp,type,hours,cycles,updated"
 
+const stateSeverity = (state: string) => (state === "FAILED" ? 2 : state === "PASSED" ? 0 : 1)
+
+// A system row shows the state of its worst disk
+const worstState: AggregationFn<SmartDeviceRecord> = (_columnId, leafRows) =>
+	leafRows.reduce((worst, { original }) => {
+		return stateSeverity(original.state) > stateSeverity(worst) ? original.state : worst
+	}, leafRows[0].original.state)
+
+const getSystemName = (row: Row<SmartDeviceRecord>) => $allSystemsById.get()[row.original.system]?.name ?? ""
+
+// Disks sort by their own text, system rows by system name
+const sortByText =
+	(key: "name" | "model" | "type"): SortingFn<SmartDeviceRecord> =>
+	(a, b) =>
+		a.getIsGrouped() ? getSystemName(a).localeCompare(getSystemName(b)) : a.original[key].localeCompare(b.original[key])
+
 export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 	{
 		id: "system",
 		meta: { label: () => t`System`, Icon: ServerIcon },
 		accessorFn: (record) => record.system,
-		sortingFn: (a, b) => {
-			const allSystems = $allSystemsById.get()
-			const systemNameA = allSystems[a.original.system]?.name ?? ""
-			const systemNameB = allSystems[b.original.system]?.name ?? ""
-			return systemNameA.localeCompare(systemNameB)
-		},
+		sortingFn: (a, b) => getSystemName(a).localeCompare(getSystemName(b)),
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const allSystems = useStore($allSystemsById)
@@ -141,18 +161,22 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 		accessorKey: "name",
 		meta: { label: () => t`Device`, Icon: HardDrive },
 		enableHiding: false,
-		sortingFn: (a, b) => a.original.name.localeCompare(b.original.name),
+		sortingFn: sortByText("name"),
 		header: sortableHeader,
 		cell: ({ getValue }) => (
 			<div className="font-medium ms-1 max-w-44 truncate" title={getValue() as string}>
 				{getValue() as string}
 			</div>
 		),
+		aggregatedCell: ({ row }) => {
+			const allSystems = useStore($allSystemsById)
+			return <GroupNameCell row={row} label={allSystems[row.original.system]?.name ?? ""} className="ms-1 max-w-52" />
+		},
 	},
 	{
 		accessorKey: "model",
 		meta: { label: () => t({ message: "Model", comment: "Device model" }), Icon: Box },
-		sortingFn: (a, b) => a.original.model.localeCompare(b.original.model),
+		sortingFn: sortByText("model"),
 		header: sortableHeader,
 		cell: ({ getValue }) => (
 			<div className="ms-1 max-w-44 truncate" title={getValue() as string}>
@@ -163,6 +187,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 	{
 		accessorKey: "capacity",
 		meta: { label: () => t`Capacity`, Icon: BinaryIcon },
+		aggregationFn: "sum",
 		invertSorting: true,
 		header: sortableHeader,
 		cell: ({ getValue }) => <span className="ms-1">{formatCapacity(getValue() as number)}</span>,
@@ -170,6 +195,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 	{
 		accessorKey: "state",
 		meta: { label: () => t`Status`, Icon: Activity },
+		aggregationFn: worstState,
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const status = getValue() as string
@@ -183,7 +209,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 	{
 		accessorKey: "type",
 		meta: { label: () => t`Type`, Icon: ArrowLeftRightIcon },
-		sortingFn: (a, b) => a.original.type.localeCompare(b.original.type),
+		sortingFn: sortByText("type"),
 		header: sortableHeader,
 		cell: ({ getValue }) => (
 			<Badge variant="outline" className="ms-1 uppercase">
@@ -194,6 +220,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 	{
 		accessorKey: "hours",
 		meta: { label: () => t({ message: "Power On", comment: "Power On Time" }), Icon: Clock },
+		aggregationFn: "max",
 		invertSorting: true,
 		header: sortableHeader,
 		cell: ({ getValue }) => {
@@ -214,6 +241,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 	{
 		accessorKey: "cycles",
 		meta: { label: () => t({ message: "Cycles", comment: "Power Cycles" }), Icon: RotateCwIcon },
+		aggregationFn: "max",
 		invertSorting: true,
 		header: sortableHeader,
 		cell: ({ getValue }) => {
@@ -227,6 +255,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 	{
 		accessorKey: "temp",
 		meta: { label: () => t`Temp`, Icon: ThermometerIcon },
+		aggregationFn: "max",
 		invertSorting: true,
 		header: sortableHeader,
 		cell: ({ getValue }) => {
@@ -255,6 +284,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 		meta: { label: () => t`Updated`, Icon: Clock },
 		invertSorting: true,
 		accessorFn: (record) => record.updated,
+		aggregationFn: "max",
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const timestamp = getValue() as string
@@ -282,6 +312,15 @@ export default function DisksTable({ systemId }: { systemId?: string }) {
 		defaultSort: [{ id: systemId ? "name" : "system", desc: false }],
 		onSortingChange: resetPageIndex,
 	})
+
+	const { smartGroupBySystem } = useStore($userSettings, { keys: ["smartGroupBySystem"] })
+	const groupBySystem = !systemId && !!smartGroupBySystem
+	const [expanded, setExpanded] = useState<ExpandedState>({})
+	const setGroupBySystem = (value: boolean) => {
+		$userSettings.setKey("smartGroupBySystem", value)
+		queueUserSettings({ smartGroupBySystem: value })
+		resetPageIndex()
+	}
 
 	// duplicate the devices to test with more rows
 	// if (
@@ -477,15 +516,29 @@ export default function DisksTable({ systemId }: { systemId?: string }) {
 		getSortedRowModel: getSortedRowModel(),
 		getFilteredRowModel: getFilteredRowModel(),
 		getPaginationRowModel: getPaginationRowModel(),
+		getGroupedRowModel: getGroupedRowModel(),
+		getExpandedRowModel: getExpandedRowModel(),
+		// keep systems open across data refreshes
+		autoResetExpanded: false,
+		// the system is shown on the group row instead
+		groupedColumnMode: "remove",
+		onExpandedChange: setExpanded,
 		autoResetPageIndex: false,
 		onPaginationChange,
 		onRowSelectionChange: setRowSelection,
+		defaultColumn: {
+			// no default aggregation (shown as raw text), so group rows only fill columns that define one
+			aggregatedCell: undefined,
+			aggregationFn: undefined,
+		},
 		state: {
 			sorting: tableSettings.sorting,
 			columnVisibility: tableSettings.columnVisibility,
 			columnFilters,
 			rowSelection,
 			globalFilter,
+			grouping: groupBySystem ? ["system"] : [],
+			expanded,
 			pagination,
 		},
 		onGlobalFilterChange: (value) => {
@@ -525,7 +578,19 @@ export default function DisksTable({ systemId }: { systemId?: string }) {
 						</div>
 						<div className="flex gap-2 ms-auto w-full md:w-auto">
 							<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
-							<TableSettingsMenu table={table} />
+							<TableSettingsMenu table={table}>
+								{!systemId ? (
+									<TableSettingsSection Icon={GroupIcon} title={<Trans>Group By</Trans>}>
+										<DropdownMenuCheckboxItem
+											onSelect={(e) => e.preventDefault()}
+											checked={groupBySystem}
+											onCheckedChange={(value) => setGroupBySystem(!!value)}
+										>
+											<Trans>System</Trans>
+										</DropdownMenuCheckboxItem>
+									</TableSettingsSection>
+								) : null}
+							</TableSettingsMenu>
 						</div>
 					</div>
 				</CardHeader>
@@ -565,14 +630,18 @@ const SmartDevicesTable = memo(function SmartDevicesTable({
 				<SmartTableHead table={table} />
 				<TableBody>
 					{rows.length ? (
-						rows.map((row) => (
-							<SmartDeviceTableRow
-								key={row.id}
-								row={row}
-								openSheet={openSheet}
-								visibleColumnsKey={visibleColumnsKey}
-							/>
-						))
+						mapGroupedRows(
+							rows,
+							(row) => (
+								<SmartDeviceTableRow
+									key={row.id}
+									row={row}
+									openSheet={openSheet}
+									visibleColumnsKey={visibleColumnsKey}
+								/>
+							),
+							(row) => <GroupRow key={row.id} row={row} cellClassName="md:ps-5 py-0" height={65} />
+						)
 					) : (
 						<TableRow>
 							<TableCell colSpan={colLength} className="h-37 text-center pointer-events-none">
@@ -623,10 +692,10 @@ const SmartDeviceTableRow = memo(function SmartDeviceTableRow({
 			className="cursor-pointer"
 			onClick={() => openSheet(row.original)}
 		>
-			{row.getVisibleCells().map((cell) => (
+			{row.getVisibleCells().map((cell, i) => (
 				<TableCell
 					key={cell.id}
-					className="md:ps-5 py-0"
+					className={cn("md:ps-5 py-0", i === 0 && isInGroup(row) && "ps-10 md:ps-10")}
 					style={{
 						height: 65,
 					}}
