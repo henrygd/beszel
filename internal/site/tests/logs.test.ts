@@ -53,9 +53,7 @@ describe("log link decorations", () => {
 describe("highlighted log links", () => {
 	test("renders links that open in a new tab", () => {
 		const html = render("2026-11-28T10:00:00Z Web vault at http://localhost:8000/ ready")
-		expect(html).toContain(
-			'<a href="http://localhost:8000/" target="_blank" rel="noopener noreferrer" class="log-link">'
-		)
+		expect(html).toContain('<a href="http://localhost:8000/" target="_blank" rel="noopener noreferrer" ')
 		expect(html).toContain('class="log-timestamp"')
 		expect(linkTexts(html)).toEqual(["http://localhost:8000/"])
 	})

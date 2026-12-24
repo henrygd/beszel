@@ -44,7 +44,13 @@ export function getLogLinkDecorations(logs: string): DecorationItem[] {
 			start: match.index,
 			end: match.index + url.length,
 			tagName: "a",
-			properties: { href: url, target: "_blank", rel: "noopener noreferrer", class: "log-link" },
+			properties: {
+				href: url,
+				target: "_blank",
+				rel: "noopener noreferrer",
+				// Underline each highlighted token in its own color.
+				class: "[&_span]:underline [&_span]:underline-offset-2",
+			},
 			alwaysWrap: true,
 		})
 	}
