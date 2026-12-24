@@ -31,6 +31,11 @@ describe("log link decorations", () => {
 		expect(linkedUrls("<https://example.com/c>")).toEqual(["https://example.com/c"])
 	})
 
+	test("stops at backslashes in escaped JSON", () => {
+		expect(linkedUrls(String.raw`{"msg":"{\"url\":\"https://example.com/x\"}"}`)).toEqual(["https://example.com/x"])
+		expect(linkedUrls(String.raw`open https://example.com/x\nthen retry`)).toEqual(["https://example.com/x"])
+	})
+
 	test("keeps brackets that are part of the URL", () => {
 		expect(linkedUrls("see (https://en.wikipedia.org/wiki/Go_(game)).")).toEqual([
 			"https://en.wikipedia.org/wiki/Go_(game)",

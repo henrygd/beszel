@@ -12,8 +12,8 @@ export function getLogTimestampDecorations(logs: string): DecorationItem[] {
 	}))
 }
 
-// Quotes, angle brackets and whitespace usually delimit a URL in log output.
-const urlPattern = /\bhttps?:\/\/[^\s"'`<>]+/gi
+// Quotes, angle brackets, backslashes (escaped JSON) and whitespace usually delimit a URL in log output.
+const urlPattern = /\bhttps?:\/\/[^\s"'`<>\\]+/gi
 const openingBrackets: Record<string, string> = { ")": "(", "]": "[", "}": "{" }
 
 // Drop trailing punctuation and closing brackets that belong to the surrounding text,

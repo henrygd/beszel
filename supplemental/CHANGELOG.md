@@ -18,6 +18,8 @@
 
 - Add tags for systems (#87)
 
+- Make URLs in container and systemd logs clickable (#2949)
+
 - Keep the connection, pause state and active alerts when editing a system without changing its host or port
 
 - Fix 1 minute charts freezing for everyone when one realtime client stops reading (#3028)
