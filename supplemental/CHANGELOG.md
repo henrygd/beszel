@@ -2,8 +2,6 @@
 
 - Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)
 
-- Fix container logs failing to load when a log line contains invalid UTF-8
-
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
@@ -11,6 +9,8 @@
 - Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper (#3089)
 
 - Fix the Windows install script failing, and the upgrade script leaving the old version in place, when the Microsoft Store source of WinGet has an error (#3094)
+
+- Fix container logs failing to load when a log line contains invalid UTF-8 (#3120)
 
 - Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
 
