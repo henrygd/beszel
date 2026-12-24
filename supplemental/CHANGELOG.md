@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add alert for swap usage
+- Add alert for swap usage (#3111)
 
 ## 0.22.0
 
