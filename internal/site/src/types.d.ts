@@ -526,6 +526,8 @@ export interface UserSettings {
 	smartCols?: Record<string, boolean>
 	smartSortMode?: Array<{ id: string; desc: boolean }>
 	smartSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the all-systems S.M.A.R.T. table is grouped by system */
+	smartGroupBySystem?: boolean
 	zfsCols?: Record<string, boolean>
 	zfsSortMode?: Array<{ id: string; desc: boolean }>
 	packageUpdateCols?: Record<string, boolean>
