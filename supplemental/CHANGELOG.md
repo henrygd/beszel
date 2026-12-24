@@ -78,6 +78,8 @@
 
 - Show update counts for offline and paused systems (#2601)
 
+- Fix package update counts disappearing when a system is paused (#3092)
+
 - Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
 
 - Add Proxmox VE guest monitoring, with charts for running VMs and LXC containers and a guests table, enabled with `PROXMOX_TOKEN`
