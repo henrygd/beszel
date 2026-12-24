@@ -1107,7 +1107,8 @@ func (dm *dockerManager) getLogs(ctx context.Context, containerID string) (strin
 	if strings.Contains(logs, "\x1b") {
 		logs = ansiEscapePattern.ReplaceAllString(logs, "")
 	}
-	return logs, nil
+	// The hub rejects the whole response if it contains invalid UTF-8
+	return strings.ToValidUTF8(logs, "\uFFFD"), nil
 }
 
 func detectDockerMultiplexedStream(reader *bufio.Reader) bool {
