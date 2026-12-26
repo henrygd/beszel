@@ -17,15 +17,13 @@ import (
 )
 
 type subscriptionInfo struct {
-	subscription     string
-	connectedClients int
-	fetching         bool
+	clients  map[string]struct{} // IDs of clients subscribed to the system
+	fetching bool
 }
 
 type realtimeFetch struct {
-	systemID     string
-	subscription string
-	info         *subscriptionInfo
+	systemID string
+	info     *subscriptionInfo
 }
 
 // realtimeSend identifies a message being delivered to one client.
@@ -35,14 +33,10 @@ type realtimeSend struct {
 }
 
 // onRealtimeConnectRequest handles client connection events for realtime subscriptions.
-// It cleans up existing subscriptions when a client connects.
+// After e.Next() returns the client has disconnected, so drop its subscriptions.
 func (sm *SystemManager) onRealtimeConnectRequest(e *core.RealtimeConnectRequestEvent) error {
-	// after e.Next() is the client disconnection
 	e.Next()
-	subscriptions := e.Client.Subscriptions()
-	for k := range subscriptions {
-		sm.removeRealtimeSubscription(k, subscriptions[k])
-	}
+	sm.removeClientRealtimeSubscriptions(e.Client.Id())
 	return nil
 }
 
@@ -57,54 +51,96 @@ func (sm *SystemManager) onRealtimeSubscribeRequest(e *core.RealtimeSubscribeReq
 		if !strings.HasPrefix(topic, "rt_metrics") {
 			continue
 		}
+		if !strings.HasPrefix(topic+"?", "rt_metrics?") {
+			return e.NotFoundError("", nil)
+		}
 		system, err := sm.GetSystem(options.Query["system"])
 		if err != nil || !system.HasUser(e.App, e.Auth) {
 			return e.NotFoundError("", nil)
 		}
 	}
-	oldSubs := e.Client.Subscriptions()
 	// after e.Next() is the result of the subscribe request
 	err := e.Next()
-	newSubs := e.Client.Subscriptions()
-
-	// handle new subscriptions
-	for k, options := range newSubs {
-		if _, ok := oldSubs[k]; !ok {
-			if strings.HasPrefix(k, "rt_metrics") {
-				sm.addRealtimeSubscription(options.Query["system"], k)
-			}
-		}
-	}
-	// handle unsubscriptions
-	for k := range oldSubs {
-		if _, ok := newSubs[k]; !ok {
-			sm.removeRealtimeSubscription(k, oldSubs[k])
-		}
-	}
-
+	// Reconcile against the client's committed state whether or not the
+	// request succeeded, so rejected and discarded clients don't leak entries.
+	sm.syncClientRealtimeSubscriptions(e.Client)
 	return err
 }
 
-// addRealtimeSubscription tracks a subscriber and starts a worker if necessary.
-func (sm *SystemManager) addRealtimeSubscription(systemID, subscription string) {
+// syncClientRealtimeSubscriptions reconciles sm.activeSubscriptions with the
+// realtime topics the client is currently subscribed to. Each client is counted
+// once per system, regardless of how many topics it holds for that system.
+func (sm *SystemManager) syncClientRealtimeSubscriptions(client subscriptions.Client) {
 	sm.realtimeMutex.Lock()
 	defer sm.realtimeMutex.Unlock()
+
+	clientID := client.Id()
+	if client.IsDiscarded() {
+		sm.removeClientRealtimeSubscriptionsLocked(clientID)
+		return
+	}
+
+	desired := make(map[string]struct{})
+	for _, options := range client.Subscriptions("rt_metrics?") {
+		if systemID := options.Query["system"]; systemID != "" {
+			desired[systemID] = struct{}{}
+		}
+	}
 
 	if sm.activeSubscriptions == nil {
 		sm.activeSubscriptions = make(map[string]*subscriptionInfo)
 	}
-	info, ok := sm.activeSubscriptions[systemID]
-	if !ok {
-		info = &subscriptionInfo{subscription: subscription}
-		sm.activeSubscriptions[systemID] = info
-	}
-	info.connectedClients++
 
-	if !sm.realtimeWorkerRun {
-		sm.realtimeWorkerRun = true
-		stop := make(chan struct{})
-		sm.realtimeWorkerStop = stop
-		go sm.startRealtimeWorker(stop)
+	for systemID, info := range sm.activeSubscriptions {
+		if _, keep := desired[systemID]; keep {
+			continue
+		}
+		delete(info.clients, clientID)
+		if len(info.clients) == 0 {
+			delete(sm.activeSubscriptions, systemID)
+		}
+	}
+	for systemID := range desired {
+		info, ok := sm.activeSubscriptions[systemID]
+		if !ok {
+			info = &subscriptionInfo{clients: make(map[string]struct{})}
+			sm.activeSubscriptions[systemID] = info
+		}
+		if info.clients == nil {
+			info.clients = make(map[string]struct{})
+		}
+		info.clients[clientID] = struct{}{}
+	}
+
+	if len(sm.activeSubscriptions) > 0 {
+		if !sm.realtimeWorkerRun {
+			sm.realtimeWorkerRun = true
+			stop := make(chan struct{})
+			sm.realtimeWorkerStop = stop
+			go sm.startRealtimeWorker(stop)
+		}
+	} else if sm.realtimeWorkerRun {
+		sm.stopRealtimeWorkerLocked()
+	}
+}
+
+// removeClientRealtimeSubscriptions removes a disconnected client from every
+// active realtime subscription and stops the worker if none remain.
+func (sm *SystemManager) removeClientRealtimeSubscriptions(clientID string) {
+	sm.realtimeMutex.Lock()
+	defer sm.realtimeMutex.Unlock()
+	sm.removeClientRealtimeSubscriptionsLocked(clientID)
+}
+
+func (sm *SystemManager) removeClientRealtimeSubscriptionsLocked(clientID string) {
+	for systemID, info := range sm.activeSubscriptions {
+		delete(info.clients, clientID)
+		if len(info.clients) == 0 {
+			delete(sm.activeSubscriptions, systemID)
+		}
+	}
+	if len(sm.activeSubscriptions) == 0 {
+		sm.stopRealtimeWorkerLocked()
 	}
 }
 
@@ -122,25 +158,6 @@ func (sm *SystemManager) stopRealtimeWorkerLocked() {
 	close(sm.realtimeWorkerStop)
 	sm.realtimeWorkerStop = nil
 	sm.realtimeWorkerRun = false
-}
-
-// removeRealtimeSubscription removes a realtime subscription and checks if the worker should be stopped.
-// It only processes subscriptions with the "rt_metrics" prefix and triggers cleanup when subscriptions are removed.
-func (sm *SystemManager) removeRealtimeSubscription(subscription string, options subscriptions.SubscriptionOptions) {
-	if strings.HasPrefix(subscription, "rt_metrics") {
-		systemID := options.Query["system"]
-		sm.realtimeMutex.Lock()
-		if info, ok := sm.activeSubscriptions[systemID]; ok {
-			info.connectedClients--
-			if info.connectedClients <= 0 {
-				delete(sm.activeSubscriptions, systemID)
-			}
-		}
-		if len(sm.activeSubscriptions) == 0 {
-			sm.stopRealtimeWorkerLocked()
-		}
-		sm.realtimeMutex.Unlock()
-	}
 }
 
 // startRealtimeWorker runs the main loop for fetching realtime data from agents.
@@ -176,7 +193,7 @@ func (sm *SystemManager) fetchRealtimeDataAndNotify() {
 			}
 			bytes, err := marshalRealtimeData(data)
 			if err == nil {
-				sm.notify(sm.hub, system, fetch.subscription, bytes)
+				_ = sm.notify(sm.hub, system, bytes)
 			}
 		}(fetch)
 	}
@@ -195,9 +212,8 @@ func (sm *SystemManager) claimRealtimeFetches() []realtimeFetch {
 		}
 		info.fetching = true
 		fetches = append(fetches, realtimeFetch{
-			systemID:     systemID,
-			subscription: info.subscription,
-			info:         info,
+			systemID: systemID,
+			info:     info,
 		})
 	}
 	return fetches
@@ -234,10 +250,12 @@ func marshalRealtimeData(data *system.CombinedData) ([]byte, error) {
 	}{data, monitorStats, pveStats})
 }
 
-// notify broadcasts realtime data to all clients subscribed to a specific subscription.
-// Custom topics bypass collection rules, so check current access for every
-// recipient, including clients whose authentication or membership was revoked.
-func (sm *SystemManager) notify(app core.App, system *System, subscription string, data []byte) error {
+// notify broadcasts realtime data for the system to every client subscribed to
+// it, on each of that client's matching topics (clients may hold several with
+// different options). Custom topics bypass collection rules, so check current
+// access for every recipient, including clients whose authentication or
+// membership was revoked.
+func (sm *SystemManager) notify(app core.App, system *System, data []byte) error {
 	shareAll, _ := utils.GetEnv("SHARE_ALL_SYSTEMS")
 	members := make(map[string]struct{})
 	if shareAll != "true" {
@@ -256,12 +274,14 @@ func (sm *SystemManager) notify(app core.App, system *System, subscription strin
 			members[id] = struct{}{}
 		}
 	}
-	message := subscriptions.Message{
-		Name: subscription,
-		Data: data,
-	}
 	for _, client := range app.SubscriptionsBroker().Clients() {
-		if !client.HasSubscription(subscription) {
+		var topics []string
+		for topic, options := range client.Subscriptions("rt_metrics?") {
+			if options.Query["system"] == system.Id {
+				topics = append(topics, topic)
+			}
+		}
+		if len(topics) == 0 {
 			continue
 		}
 		auth, _ := client.Get(apis.RealtimeClientAuthKey).(*core.Record)
@@ -271,7 +291,9 @@ func (sm *SystemManager) notify(app core.App, system *System, subscription strin
 		if _, member := members[auth.Id]; shareAll != "true" && !member {
 			continue
 		}
-		sm.sendRealtimeMessage(client, message)
+		for _, topic := range topics {
+			sm.sendRealtimeMessage(client, subscriptions.Message{Name: topic, Data: data})
+		}
 	}
 	return nil
 }

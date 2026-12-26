@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix 1 minute realtime charts missing updates when multiple clients subscribe to the same system with different options
+
 - Move the load average and temperature charts above the root disk usage chart in the default system view
 
 - Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)
