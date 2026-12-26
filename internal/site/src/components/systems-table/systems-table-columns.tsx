@@ -759,10 +759,13 @@ const meanOfUpSystems: AggregationFn<SystemRecord> = (columnId, leafRows) => {
 	return count ? sum / count : null
 }
 
-/** Meter for a tag group's average, empty if no system in the group reports the value */
+/**
+ * Meter for a tag group's average, empty if no system in the group reports the value. Only shown
+ * while the group is collapsed, so an expanded group's row reads as a header for its systems.
+ */
 function AggregatedMeterCell(info: CellContext<SystemRecord, unknown>) {
 	// rendered as an element so its hooks don't depend on whether the value is set
-	return info.getValue() == null ? null : <TableCellWithMeter {...info} />
+	return info.row.getIsExpanded() || info.getValue() == null ? null : <TableCellWithMeter {...info} />
 }
 
 function TableCellWithMeter(info: CellContext<SystemRecord, unknown>) {
