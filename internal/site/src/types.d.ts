@@ -445,6 +445,7 @@ export interface QuietHoursRecord extends RecordModel {
 	type: "one-time" | "daily"
 	start: string
 	end: string
+	timezone?: string
 	expand?: {
 		system?: {
 			name: string

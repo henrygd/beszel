@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"sync"
 	"time"
+	_ "time/tzdata"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/mailer"
 	"github.com/henrygd/beszel/internal/email"
@@ -110,6 +112,28 @@ var supportsTitle = map[string]struct{}{
 	"zulip":      {},
 }
 
+// quietHoursLocations caches loaded time zones for daily quiet hours windows
+var quietHoursLocations sync.Map
+
+// loadQuietHoursLocation returns the time zone for a quiet hours record, defaulting to UTC
+func loadQuietHoursLocation(tz string) (*time.Location, error) {
+	if tz == "" {
+		return time.UTC, nil
+	}
+	if tz == "Local" {
+		return nil, fmt.Errorf("invalid timezone %q", tz)
+	}
+	if cached, ok := quietHoursLocations.Load(tz); ok {
+		return cached.(*time.Location), nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, err
+	}
+	quietHoursLocations.Store(tz, loc)
+	return loc, nil
+}
+
 // NewAlertManager creates a new AlertManager instance.
 func NewAlertManager(app hubLike) *AlertManager {
 	am := &AlertManager{
@@ -130,6 +154,16 @@ func (am *AlertManager) bindEvents() {
 	am.hub.OnRecordAfterCreateSuccess("zfs_pools").BindFunc(am.handleZfsPoolCreateAlert)
 	am.hub.OnRecordAfterUpdateSuccess("zfs_pools").BindFunc(am.handleZfsPoolAlert)
 	am.hub.OnRecordAfterDeleteSuccess("zfs_pools").BindFunc(resolveZfsPoolHistoryOnDelete)
+	am.hub.OnRecordValidate("quiet_hours").BindFunc(func(e *core.RecordEvent) error {
+		tz := e.Record.GetString("timezone")
+		if tz == "" {
+			return e.Next()
+		}
+		if _, err := loadQuietHoursLocation(tz); err != nil {
+			return validation.Errors{"timezone": validation.NewError("validation_invalid_timezone", "Invalid timezone.")}
+		}
+		return e.Next()
+	})
 
 	am.hub.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		// Populate all alerts into cache on startup
@@ -146,6 +180,25 @@ func (am *AlertManager) bindEvents() {
 		}
 		return e.Next()
 	})
+}
+
+// isDailyQuietHoursActive reports whether now falls within the daily window, evaluated in loc
+func isDailyQuietHoursActive(start, end, now time.Time, loc *time.Location) bool {
+	startHour, startMin, _ := start.In(loc).Clock()
+	endHour, endMin, _ := end.In(loc).Clock()
+	nowHour, nowMin, _ := now.In(loc).Clock()
+
+	// Convert to minutes since midnight for easier comparison
+	startMinutes := startHour*60 + startMin
+	endMinutes := endHour*60 + endMin
+	nowMinutes := nowHour*60 + nowMin
+
+	if endMinutes < startMinutes {
+		// Window crosses midnight (e.g., 23:00 - 01:00)
+		return nowMinutes >= startMinutes || nowMinutes < endMinutes
+	}
+	// Normal case (e.g., 09:00 - 17:00)
+	return nowMinutes >= startMinutes && nowMinutes < endMinutes
 }
 
 // IsNotificationSilenced checks if a notification should be silenced based on configured quiet hours
@@ -181,28 +234,14 @@ func (am *AlertManager) IsNotificationSilenced(userID, systemID string) bool {
 		end := window.GetDateTime("end").Time()
 
 		if windowType == "daily" {
-			// For daily recurring windows, extract just the time portion and compare
-			// The start/end are stored as full datetime but we only care about HH:MM
-			startHour, startMin, _ := start.Clock()
-			endHour, endMin, _ := end.Clock()
-			nowHour, nowMin, _ := now.Clock()
-
-			// Convert to minutes since midnight for easier comparison
-			startMinutes := startHour*60 + startMin
-			endMinutes := endHour*60 + endMin
-			nowMinutes := nowHour*60 + nowMin
-
-			// Handle case where window crosses midnight
-			if endMinutes < startMinutes {
-				// Window crosses midnight (e.g., 23:00 - 01:00)
-				if nowMinutes >= startMinutes || nowMinutes < endMinutes {
-					return true
-				}
-			} else {
-				// Normal case (e.g., 09:00 - 17:00)
-				if nowMinutes >= startMinutes && nowMinutes < endMinutes {
-					return true
-				}
+			// Daily windows store a timezone so they stay correct across DST changes
+			loc, err := loadQuietHoursLocation(window.GetString("timezone"))
+			if err != nil {
+				am.hub.Logger().Warn("Invalid quiet hours timezone, falling back to UTC", "timezone", window.GetString("timezone"), "err", err)
+				loc = time.UTC
+			}
+			if isDailyQuietHoursActive(start, end, now, loc) {
+				return true
 			}
 		} else {
 			// One-time window: check if current time is within the date range

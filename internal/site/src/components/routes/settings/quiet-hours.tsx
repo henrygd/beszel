@@ -37,6 +37,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useToast } from "@/components/ui/use-toast"
 import { pb } from "@/lib/api"
+import {
+	dailyTimeToIso,
+	formatDailyQuietHours,
+	formatDailyTimeInput,
+	getBrowserTimeZone,
+	getQuietHoursWindowState,
+	resolveDailyTimeZone,
+} from "@/lib/quiet-hours"
 import { $systems } from "@/lib/stores"
 import { formatShortDate } from "@/lib/utils"
 import type { QuietHoursRecord, SystemRecord } from "@/types"
@@ -54,7 +62,7 @@ export function QuietHours() {
 		let unsubscribe: (() => void) | undefined
 		const pbOptions = {
 			expand: "system",
-			fields: "id,user,system,type,start,end,expand.system.name",
+			fields: "id,user,system,type,start,end,timezone,expand.system.name",
 		}
 		// Initial load
 		pb.collection<QuietHoursRecord>("quiet_hours")
@@ -115,54 +123,12 @@ export function QuietHours() {
 
 	const formatDateTime = (record: QuietHoursRecord) => {
 		if (record.type === "daily") {
-			// For daily windows, show only time
-			const startTime = new Date(record.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-			const endTime = new Date(record.end).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-			return `${startTime} - ${endTime}`
+			return formatDailyQuietHours(record)
 		}
 		// For one-time windows, show full date and time
 		const start = formatShortDate(record.start)
 		const end = formatShortDate(record.end)
 		return `${start} - ${end}`
-	}
-
-	const getWindowState = (record: QuietHoursRecord): "active" | "past" | "inactive" => {
-		const now = new Date()
-
-		if (record.type === "daily") {
-			// For daily windows, check if current time is within the window
-			const startDate = new Date(record.start)
-			const endDate = new Date(record.end)
-
-			// Get current time in local timezone
-			const currentMinutes = now.getHours() * 60 + now.getMinutes()
-			const startMinutes = startDate.getUTCHours() * 60 + startDate.getUTCMinutes()
-			const endMinutes = endDate.getUTCHours() * 60 + endDate.getUTCMinutes()
-
-			// Convert UTC to local time using the stored date's offset, not the current date's offset
-			// This avoids DST mismatch when records were saved in a different DST period
-			const localStartMinutes = (startMinutes - startDate.getTimezoneOffset() + 1440) % 1440
-			const localEndMinutes = (endMinutes - endDate.getTimezoneOffset() + 1440) % 1440
-
-			// Handle cases where window spans midnight
-			if (localStartMinutes <= localEndMinutes) {
-				return currentMinutes >= localStartMinutes && currentMinutes < localEndMinutes ? "active" : "inactive"
-			} else {
-				return currentMinutes >= localStartMinutes || currentMinutes < localEndMinutes ? "active" : "inactive"
-			}
-		} else {
-			// For one-time windows
-			const startDate = new Date(record.start)
-			const endDate = new Date(record.end)
-
-			if (now >= startDate && now < endDate) {
-				return "active"
-			} else if (now >= endDate) {
-				return "past"
-			} else {
-				return "inactive"
-			}
-		}
 	}
 
 	return (
@@ -234,7 +200,7 @@ export function QuietHours() {
 									<TableCell className="px-4 py-3">{formatDateTime(record)}</TableCell>
 									<TableCell className="px-4 py-3">
 										{(() => {
-											const state = getWindowState(record)
+											const state = getQuietHoursWindowState(record)
 											const stateConfig = {
 												active: { label: <Trans>Active</Trans>, variant: "success" as const },
 												past: { label: <Trans>Past</Trans>, variant: "danger" as const },
@@ -314,11 +280,10 @@ function QuietHoursDialog({
 			setIsGlobal(!editingRecord.system)
 			setWindowType(editingRecord.type)
 			if (editingRecord.type === "daily") {
-				// Extract time from datetime
 				const start = new Date(editingRecord.start)
 				const end = editingRecord.end ? new Date(editingRecord.end) : null
-				setStartTime(start.toTimeString().slice(0, 5))
-				setEndTime(end ? end.toTimeString().slice(0, 5) : "")
+				setStartTime(formatDailyTimeInput(start, editingRecord.timezone))
+				setEndTime(end ? formatDailyTimeInput(end, editingRecord.timezone) : "")
 			} else {
 				// For one-time, format as datetime-local (local time, not UTC)
 				const startDate = new Date(editingRecord.start)
@@ -350,28 +315,48 @@ function QuietHoursDialog({
 	const originalStart = editingRecord?.type === "one-time" ? new Date(editingRecord.start) : null
 	const minStartDateTime = formatDateTimeLocal(originalStart && originalStart < todayStart ? originalStart : todayStart)
 
+	const browserTimeZone = getBrowserTimeZone()
+	const dailyTimeZone =
+		editingRecord?.type === "daily"
+			? resolveDailyTimeZone(editingRecord.timezone)
+			: resolveDailyTimeZone(browserTimeZone)
+	const showDailyTimeZone = dailyTimeZone !== browserTimeZone
+
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault()
 
 		try {
 			let startValue: string
 			let endValue: string | undefined
+			let timezoneValue: string
 
 			if (windowType === "daily") {
-				// For daily windows, convert local time to UTC
-				// Use today's date so the current DST offset is applied (not a fixed historical date)
-				const today = new Date().toISOString().split("T")[0]
-				const startDate = new Date(`${today}T${startTime}:00`)
-				startValue = startDate.toISOString()
-
-				if (endTime) {
-					const endDate = new Date(`${today}T${endTime}:00`)
-					endValue = endDate.toISOString()
+				if (editingRecord?.type === "daily") {
+					const targetTimeZone = resolveDailyTimeZone(editingRecord.timezone)
+					const origStart = editingRecord.start
+						? formatDailyTimeInput(new Date(editingRecord.start), targetTimeZone)
+						: ""
+					const origEnd = editingRecord.end ? formatDailyTimeInput(new Date(editingRecord.end), targetTimeZone) : ""
+					const unchanged = startTime === origStart && (endTime || "") === origEnd
+					startValue =
+						startTime === origStart ? editingRecord.start : dailyTimeToIso(startTime, new Date(), targetTimeZone)
+					if (endTime) {
+						endValue = endTime === origEnd ? editingRecord.end : dailyTimeToIso(endTime, new Date(), targetTimeZone)
+					}
+					// Preserve a non-empty stored timezone on unchanged edits even if the browser cannot resolve it
+					timezoneValue = unchanged && editingRecord.timezone ? editingRecord.timezone : targetTimeZone
+				} else {
+					timezoneValue = resolveDailyTimeZone(browserTimeZone)
+					startValue = dailyTimeToIso(startTime, new Date(), timezoneValue)
+					if (endTime) {
+						endValue = dailyTimeToIso(endTime, new Date(), timezoneValue)
+					}
 				}
 			} else {
 				// For one-time windows, use the datetime values
 				startValue = new Date(startDateTime).toISOString()
 				endValue = endDateTime ? new Date(endDateTime).toISOString() : undefined
+				timezoneValue = ""
 			}
 
 			const data = {
@@ -380,6 +365,7 @@ function QuietHoursDialog({
 				type: windowType,
 				start: startValue,
 				end: endValue,
+				timezone: timezoneValue,
 			}
 
 			if (editingRecord) {
@@ -505,33 +491,36 @@ function QuietHoursDialog({
 						</div>
 					</>
 				) : (
-					<div className="grid gap-2 grid-cols-2">
-						<div>
-							<Label htmlFor="start-time">
-								<Trans>Start Time</Trans>
-							</Label>
-							<Input
-								className="tabular-nums tracking-tighter"
-								id="start-time"
-								type="time"
-								value={startTime}
-								onChange={(e) => setStartTime(e.target.value)}
-								required
-							/>
+					<div className="grid gap-2">
+						<div className="grid gap-2 grid-cols-2">
+							<div>
+								<Label htmlFor="start-time">
+									<Trans>Start Time</Trans>
+								</Label>
+								<Input
+									className="tabular-nums tracking-tighter"
+									id="start-time"
+									type="time"
+									value={startTime}
+									onChange={(e) => setStartTime(e.target.value)}
+									required
+								/>
+							</div>
+							<div>
+								<Label htmlFor="end-time">
+									<Trans>End Time</Trans>
+								</Label>
+								<Input
+									className="tabular-nums tracking-tighter"
+									id="end-time"
+									type="time"
+									value={endTime}
+									onChange={(e) => setEndTime(e.target.value)}
+									required
+								/>
+							</div>
 						</div>
-						<div>
-							<Label htmlFor="end-time">
-								<Trans>End Time</Trans>
-							</Label>
-							<Input
-								className="tabular-nums tracking-tighter"
-								id="end-time"
-								type="time"
-								value={endTime}
-								onChange={(e) => setEndTime(e.target.value)}
-								required
-							/>
-						</div>
+						{showDailyTimeZone && <p className="text-xs text-muted-foreground">{dailyTimeZone}</p>}
 					</div>
 				)}
 
