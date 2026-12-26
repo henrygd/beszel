@@ -10,6 +10,8 @@
 
 - Fix the Windows install script failing, and the upgrade script leaving the old version in place, when the Microsoft Store source of WinGet has an error (#3094)
 
+- Fix container logs failing to load when a log line contains invalid UTF-8 (#3120)
+
 - Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
 
 - Detect OpenBSD as its own operating system instead of Linux (#2964)
