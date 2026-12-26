@@ -107,7 +107,7 @@ func TestImageUpdateCacheAndStats(t *testing.T) {
 
 	expire := func() {
 		dm.imageUpdatesMutex.Lock()
-		dm.imageUpdates["docker.io/library/nginx:latest"].checkedAt = time.Now().Add(-imageUpdateInterval)
+		dm.imageUpdates[imageUpdateKey{reference: "docker.io/library/nginx:latest"}].checkedAt = time.Now().Add(-imageUpdateInterval)
 		dm.imageUpdatesMutex.Unlock()
 	}
 	upToDate.Store(true)
@@ -116,12 +116,12 @@ func TestImageUpdateCacheAndStats(t *testing.T) {
 	require.NoError(t, err)
 	waitForImageUpdates(t, dm)
 	require.EqualValues(t, 2, lookups.Load())
-	require.False(t, dm.cachedImageUpdate("nginx:latest"))
+	require.False(t, dm.cachedImageUpdate(&container.ApiInfo{Image: "nginx:latest"}))
 
 	// An expired positive result is cleared on failure, and the failure itself
 	// is cached so realtime stats do not retry a broken registry every second.
 	dm.imageUpdatesMutex.Lock()
-	dm.imageUpdates["docker.io/library/nginx:latest"].available = true
+	dm.imageUpdates[imageUpdateKey{reference: "docker.io/library/nginx:latest"}].available = true
 	dm.imageUpdatesMutex.Unlock()
 	fail.Store(true)
 	expire()
@@ -137,6 +137,56 @@ func TestImageUpdateCacheAndStats(t *testing.T) {
 		require.False(t, stat.UpdateAvailable)
 		require.Equal(t, 1.0, stat.Mem)
 	}
+}
+
+// Pulling a newer image and recreating the container keeps the same tag, so the
+// result for the old image must not be shown for the new one.
+func TestImageUpdateClearedAfterContainerIsRecreated(t *testing.T) {
+	oldDigest := "sha256:" + strings.Repeat("a", 64)
+	newDigest := "sha256:" + strings.Repeat("b", 64)
+	var lookups atomic.Int32
+	var updated atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, digest := "aaaaaaaaaaaa", oldDigest
+		if updated.Load() {
+			id, digest = "bbbbbbbbbbbb", newDigest
+		}
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/images/"):
+			fmt.Fprintf(w, `{"RepoDigests":["nginx@%s"]}`, digest)
+		case r.URL.Path == "/containers/json":
+			fmt.Fprintf(w, `[{"Id":"%s","Names":["/web"],"Image":"nginx","ImageID":"%s","State":"running","Status":"Up 2 hours"}]`, id, digest)
+		default:
+			fmt.Fprint(w, `{"memory_stats":{"usage":1048576},"cpu_stats":{},"networks":{}}`)
+		}
+	}))
+	defer server.Close()
+	dm := newDockerManagerForVersionTest(server)
+	dm.dockerVersionChecked = true
+	dm.registryClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		response := &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"token":"test"}`))}
+		if r.Method == http.MethodHead {
+			lookups.Add(1)
+			response.Header.Set("Docker-Content-Digest", newDigest)
+		}
+		return response, nil
+	})}
+	poll := func() *container.Stats {
+		stats, err := dm.getDockerStats(defaultCacheTimeMs)
+		require.NoError(t, err)
+		require.Len(t, stats, 1)
+		waitForImageUpdates(t, dm)
+		return stats[0]
+	}
+
+	poll()
+	require.True(t, poll().UpdateAvailable)
+
+	updated.Store(true)
+	require.False(t, poll().UpdateAvailable)
+	require.False(t, poll().UpdateAvailable)
+	require.EqualValues(t, 2, lookups.Load())
+	require.Len(t, dm.imageUpdates, 1)
 }
 
 func TestImageDiscoveryDoesNotBlockStats(t *testing.T) {
@@ -234,15 +284,15 @@ func TestImageUpdateStatsEncoding(t *testing.T) {
 
 func TestImageUpdateCacheExpiryBoundaryAndPruning(t *testing.T) {
 	now := time.Now()
-	key := normalizedImageReference("nginx")
-	dm := &dockerManager{imageUpdates: map[string]*imageUpdateStatus{
-		key:                           {available: true, checkedAt: now},
-		"unused.example/image:latest": {checkedAt: now},
+	key := imageUpdateKey{reference: normalizedImageReference("nginx")}
+	dm := &dockerManager{imageUpdates: map[imageUpdateKey]*imageUpdateStatus{
+		key: {available: true, checkedAt: now},
+		{reference: "unused.example/image:latest"}: {checkedAt: now},
 	}}
 	dm.refreshImageUpdates([]*container.ApiInfo{{Image: "nginx"}}, now.Add(imageUpdateInterval-time.Nanosecond))
 	require.False(t, dm.imageUpdatesRunning)
 	require.Len(t, dm.imageUpdates, 1)
-	require.True(t, dm.cachedImageUpdate("nginx:latest"))
+	require.True(t, dm.cachedImageUpdate(&container.ApiInfo{Image: "nginx:latest"}))
 	dm.refreshImageUpdates(nil, now)
 	require.Empty(t, dm.imageUpdates)
 }
