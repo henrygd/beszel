@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix S.M.A.R.T. hiding drives that share a placeholder serial number or identical serial with distinct WWNs
+- Fix S.M.A.R.T. hiding drives that share a placeholder serial number or identical serial with distinct WWNs (#3126)
 
 - Move the load average and temperature charts above the root disk usage chart in the default system view
 
