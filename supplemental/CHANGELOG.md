@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix daily quiet hours shifting by an hour after daylight saving time changes
+- Fix daily quiet hours shifting by an hour after daylight saving time changes (#3125)
 
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
