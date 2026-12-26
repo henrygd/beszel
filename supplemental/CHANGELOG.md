@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix S.M.A.R.T. hiding drives that share a placeholder serial number or identical serial with distinct WWNs
+
 - Move the load average and temperature charts above the root disk usage chart in the default system view
 
 - Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)

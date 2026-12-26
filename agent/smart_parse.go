@@ -26,17 +26,25 @@ var errNoHealthData = errors.New("no SMART health data in smartctl output")
 // its protocol is rejected, so the next smartctl attempt can run instead of a
 // record of zeros being stored (#2295, #1504).
 func (sm *SmartManager) parseSmartctl(output []byte, dtype string) (*smart.SmartData, string, error) {
+	data, protocol, _, err := sm.parseSmartctlWithWWN(output, dtype)
+	return data, protocol, err
+}
+
+// parseSmartctlWithWWN is parseSmartctl that also returns the device identity
+// (WWN, or logical unit id) used to tell apart drives sharing a serial number.
+func (sm *SmartManager) parseSmartctlWithWWN(output []byte, dtype string) (*smart.SmartData, string, string, error) {
 	data, err := decodeSmartctlOutput(output)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
+	wwn := smartDeviceIdentity(data)
 
 	protocol := smartProtocol(data)
 	switch protocol {
 	case "nvme":
 		log := data.NVMeSmartHealthInformationLog
 		if log == nil {
-			return nil, protocol, errNoHealthData
+			return nil, protocol, "", errNoHealthData
 		}
 		smartData := newSmartData(data, dtype, data.ModelName, data.FirmwareVersion, log.Temperature)
 		if smartData.Capacity == 0 {
@@ -46,15 +54,15 @@ func (sm *SmartManager) parseSmartctl(output []byte, dtype string) (*smart.Smart
 			smartData.Capacity = sm.lookupDarwinNvmeCapacity(data.SerialNumber)
 		}
 		smartData.Attributes = nvmeAttributes(log, smartData.Temperature)
-		return smartData, protocol, nil
+		return smartData, protocol, wwn, nil
 
 	case "scsi":
 		if data.SmartStatus.Passed == nil && data.ScsiErrorCounterLog == nil && data.Temperature.Current == 0 {
-			return nil, protocol, errNoHealthData
+			return nil, protocol, "", errNoHealthData
 		}
 		smartData := newSmartData(data, dtype, data.ScsiModelName, data.ScsiRevision, data.Temperature.Current)
 		smartData.Attributes = scsiAttributes(data)
-		return smartData, protocol, nil
+		return smartData, protocol, wwn, nil
 
 	default: // ata
 		var table []smart.AtaSmartAttribute
@@ -62,7 +70,7 @@ func (sm *SmartManager) parseSmartctl(output []byte, dtype string) (*smart.Smart
 			table = data.AtaSmartAttributes.Table
 		}
 		if len(table) == 0 && data.SmartStatus.Passed == nil && data.Temperature.Current == 0 && !hasJSONValue(data.AtaDeviceStatistics) {
-			return nil, protocol, errNoHealthData
+			return nil, protocol, "", errNoHealthData
 		}
 		smartData := newSmartData(data, dtype, data.ModelName, data.FirmwareVersion, data.Temperature.Current)
 		if smartData.Temperature == 0 {
@@ -72,8 +80,64 @@ func (sm *SmartManager) parseSmartctl(output []byte, dtype string) (*smart.Smart
 			}
 		}
 		smartData.Attributes = ataAttributes(table)
-		return smartData, protocol, nil
+		return smartData, protocol, wwn, nil
 	}
+}
+
+// smartDeviceIdentity returns a stable identifier for the drive when the serial
+// number can't do the job: the WWN (naa-oui-id) for ATA/SATA drives, or the
+// logical unit id otherwise. It returns "" when neither is reported.
+func smartDeviceIdentity(data *smart.SmartctlOutput) string {
+	if data.WWN != nil && (data.WWN.NAA != 0 || data.WWN.OUI != 0 || data.WWN.ID != 0) {
+		return fmt.Sprintf("%x%06x%09x", data.WWN.NAA, data.WWN.OUI, data.WWN.ID)
+	}
+	unitID := strings.ToLower(strings.TrimSpace(data.LogicalUnitID))
+	if strings.HasPrefix(unitID, "error:") {
+		return ""
+	}
+	unitID = strings.TrimPrefix(unitID, "0x")
+	if unitID == "" || strings.Trim(unitID, "0-_:") == "" {
+		return ""
+	}
+	return unitID
+}
+
+// isPlaceholderSerial reports whether a non-empty serial number is a known
+// firmware placeholder rather than a real unique identifier.
+func isPlaceholderSerial(serial string) bool {
+	serial = strings.ToLower(strings.TrimSpace(serial))
+	if serial == "" {
+		return false
+	}
+	switch serial {
+	case "n/a", "none", "null", "unknown", "default", "default string",
+		"to be filled by o.e.m.", "not specified", "serial number":
+		return true
+	}
+	// Remove separators so "0000 0000" and "____" are recognized too.
+	stripped := strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '-', '_', '.', ':':
+			return -1
+		}
+		return r
+	}, serial)
+	if stripped == "" {
+		return true
+	}
+	if hex, ok := strings.CutPrefix(stripped, "0x"); ok && len(hex) >= 4 && strings.Trim(hex, "0") == "" {
+		return true
+	}
+	// Require length >= 4 for repeated-character patterns so short real serials aren't rekeyed.
+	if len(stripped) >= 4 {
+		switch {
+		case strings.Trim(stripped, "0") == "",
+			strings.Trim(stripped, "f") == "",
+			strings.Trim(stripped, "x") == "":
+			return true
+		}
+	}
+	return false
 }
 
 // smartProtocol returns "nvme", "scsi" or "ata" for a smartctl response.

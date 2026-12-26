@@ -979,6 +979,168 @@ func TestRefreshDuplicateSerial(t *testing.T) {
 	}
 }
 
+func TestRefreshPlaceholderSerial(t *testing.T) {
+	ataWith := func(path, serial, wwn string) fakeResponse {
+		wwnJSON := ""
+		if wwn != "" {
+			wwnJSON = fmt.Sprintf(`"wwn": %s,`, wwn)
+		}
+		return fakeResponse{output: fmt.Sprintf(`{
+			"device": {"name": %q, "type": "sat", "protocol": "ATA"},
+			"model_name": "OOS4000G",
+			"serial_number": %q,
+			%s
+			"smart_status": {"passed": true},
+			"temperature": {"current": 32},
+			"ata_smart_attributes": {"table": [{"id": 194, "name": "Temperature_Celsius", "raw": {"value": 32, "string": "32"}}]}
+		}`, path, serial, wwnJSON)}
+	}
+
+	t.Run("multiple drives without WWN are all kept across refreshes and standby", func(t *testing.T) {
+		fake := &fakeSmartctl{
+			scan: scanOf("/dev/sdb:sat", "/dev/sdd:sat", "/dev/sde:sat"),
+			responses: map[string]fakeResponse{
+				"sat /dev/sdb": ataWith("/dev/sdb", "00000000", ""),
+				"sat /dev/sdd": ataWith("/dev/sdd", "00000000", ""),
+				"sat /dev/sde": ataWith("/dev/sde", "00000000", ""),
+			},
+		}
+		sm := newFakeSmartManager(t, fake)
+
+		complete, err := sm.Refresh(false)
+		require.NoError(t, err)
+		assert.True(t, complete)
+		first := sm.GetCurrentData()
+		require.Len(t, first, 3)
+
+		// Put /dev/sdd into standby; all three drives remain with the same keys
+		fake.responses["sat /dev/sdd"] = fakeResponse{output: "Device is in STANDBY mode, exit(2)", exit: 2}
+		complete, err = sm.Refresh(false)
+		require.NoError(t, err)
+		assert.True(t, complete)
+		second := sm.GetCurrentData()
+		require.Len(t, second, 3)
+		assert.Equal(t, slices.Sorted(maps.Keys(first)), slices.Sorted(maps.Keys(second)))
+
+		// Keys are identical regardless of scan order
+		fakeRev := &fakeSmartctl{
+			scan: scanOf("/dev/sde:sat", "/dev/sdd:sat", "/dev/sdb:sat"),
+			responses: map[string]fakeResponse{
+				"sat /dev/sdb": ataWith("/dev/sdb", "00000000", ""),
+				"sat /dev/sdd": ataWith("/dev/sdd", "00000000", ""),
+				"sat /dev/sde": ataWith("/dev/sde", "00000000", ""),
+			},
+		}
+		smRev := newFakeSmartManager(t, fakeRev)
+		complete, err = smRev.Refresh(false)
+		require.NoError(t, err)
+		assert.True(t, complete)
+		assert.Equal(t, slices.Sorted(maps.Keys(first)), slices.Sorted(maps.Keys(smRev.GetCurrentData())))
+	})
+
+	t.Run("placeholder serial with distinct WWNs keeps all and deduplicates same WWN alias", func(t *testing.T) {
+		fake := &fakeSmartctl{
+			scan: scanOf("/dev/sdb:sat", "/dev/sdd:sat", "/dev/sde:sat", "/dev/sdf:sat"),
+			responses: map[string]fakeResponse{
+				"sat /dev/sdb": ataWith("/dev/sdb", "00000000", `{"naa": 5, "oui": 3152, "id": 1001}`),
+				"sat /dev/sdd": ataWith("/dev/sdd", "00000000", `{"naa": 5, "oui": 3152, "id": 1002}`),
+				"sat /dev/sde": ataWith("/dev/sde", "00000000", `{"naa": 5, "oui": 3152, "id": 1003}`),
+				// Alias of /dev/sdb sharing the same placeholder serial and WWN
+				"sat /dev/sdf": ataWith("/dev/sdf", "00000000", `{"naa": 5, "oui": 3152, "id": 1001}`),
+			},
+		}
+		sm := newFakeSmartManager(t, fake)
+
+		complete, err := sm.Refresh(false)
+		require.NoError(t, err)
+		assert.True(t, complete)
+		data := sm.GetCurrentData()
+		require.Len(t, data, 3)
+		assert.Equal(t, "/dev/sdb", data["wwn:5000c500000003e9"].DiskName)
+		assert.Equal(t, "/dev/sdd", data["wwn:5000c500000003ea"].DiskName)
+		assert.Equal(t, "/dev/sde", data["wwn:5000c500000003eb"].DiskName)
+
+		// Put one WWN drive and the dropped alias into standby; neither should be woken
+		fake.calls = nil
+		fake.responses["sat /dev/sdd"] = fakeResponse{output: "Device is in STANDBY mode, exit(2)", exit: 2}
+		fake.responses["sat /dev/sdf"] = fakeResponse{output: "Device is in STANDBY mode, exit(2)", exit: 2}
+		complete, err = sm.Refresh(false)
+		require.NoError(t, err)
+		assert.True(t, complete)
+		assert.Len(t, sm.GetCurrentData(), 3)
+		for _, call := range fake.deviceCalls() {
+			assert.Contains(t, call, "-n standby", "standby drive or cached alias must not be woken: %s", call)
+		}
+	})
+}
+
+func TestRefreshDuplicateSerialDistinctWWN(t *testing.T) {
+	ataWith := func(path, serial string, id uint64) fakeResponse {
+		return fakeResponse{output: fmt.Sprintf(`{
+			"device": {"name": %q, "type": "sat", "protocol": "ATA"},
+			"model_name": "CloneDrive",
+			"serial_number": %q,
+			"wwn": {"naa": 5, "oui": 3152, "id": %d},
+			"smart_status": {"passed": true},
+			"temperature": {"current": 35},
+			"ata_smart_attributes": {"table": [{"id": 194, "name": "Temperature_Celsius", "raw": {"value": 35, "string": "35"}}]}
+		}`, path, serial, id)}
+	}
+
+	fakeFwd := &fakeSmartctl{
+		scan: scanOf("/dev/sda:sat", "/dev/sdb:sat"),
+		responses: map[string]fakeResponse{
+			"sat /dev/sda": ataWith("/dev/sda", "CLONED123", 1),
+			"sat /dev/sdb": ataWith("/dev/sdb", "CLONED123", 2),
+		},
+	}
+	smFwd := newFakeSmartManager(t, fakeFwd)
+	complete, err := smFwd.Refresh(false)
+	require.NoError(t, err)
+	assert.True(t, complete)
+	fwd := smFwd.GetCurrentData()
+	require.Len(t, fwd, 2)
+	assert.Equal(t, "/dev/sda", fwd["wwn:5000c50000000001"].DiskName)
+	assert.Equal(t, "/dev/sdb", fwd["wwn:5000c50000000002"].DiskName)
+
+	// If one cloned drive fails collection temporarily, the survivor keeps its WWN key
+	fakeFwd.responses["sat /dev/sdb"] = fakeResponse{output: "read failed", exit: 4}
+	complete, err = smFwd.Refresh(false)
+	require.NoError(t, err)
+	assert.False(t, complete)
+	partial := smFwd.GetCurrentData()
+	require.Len(t, partial, 1)
+	assert.Equal(t, "/dev/sda", partial["wwn:5000c50000000001"].DiskName)
+
+	// Reversed scan order yields the exact same WWN keys
+	fakeRev := &fakeSmartctl{
+		scan: scanOf("/dev/sdb:sat", "/dev/sda:sat"),
+		responses: map[string]fakeResponse{
+			"sat /dev/sda": ataWith("/dev/sda", "CLONED123", 1),
+			"sat /dev/sdb": ataWith("/dev/sdb", "CLONED123", 2),
+		},
+	}
+	smRev := newFakeSmartManager(t, fakeRev)
+	complete, err = smRev.Refresh(false)
+	require.NoError(t, err)
+	assert.True(t, complete)
+	rev := smRev.GetCurrentData()
+	require.Len(t, rev, 2)
+	assert.Equal(t, slices.Sorted(maps.Keys(fwd)), slices.Sorted(maps.Keys(rev)))
+
+	// A unique real serial with a valid WWN keeps its original serial key
+	fakeUnique := &fakeSmartctl{
+		scan:      scanOf("/dev/sda:sat"),
+		responses: map[string]fakeResponse{"sat /dev/sda": ataWith("/dev/sda", "REAL999", 99)},
+	}
+	smUnique := newFakeSmartManager(t, fakeUnique)
+	complete, err = smUnique.Refresh(false)
+	require.NoError(t, err)
+	assert.True(t, complete)
+	assert.Contains(t, smUnique.GetCurrentData(), "REAL999")
+	assert.Len(t, smUnique.GetCurrentData(), 1)
+}
+
 func TestRefreshScanFailureKeepsPreviousScan(t *testing.T) {
 	for _, test := range []struct {
 		name, output string
@@ -1463,4 +1625,48 @@ func TestLookupDarwinNvmeCapacityProviderError(t *testing.T) {
 	assert.Equal(t, uint64(0), sm.lookupDarwinNvmeCapacity("any-serial"))
 	// Cache should be initialized even on error so we don't retry (Once already fired)
 	assert.NotNil(t, sm.darwinNvmeCapacity)
+}
+
+func TestIsPlaceholderSerial(t *testing.T) {
+	for _, serial := range []string{
+		"00000000", "xxxx", "0000-0000", "____", " 00 00 00 ",
+		"0x0000000000000000", "ffffffff", "XXXXXXXX", "N/A", "None", "NULL", "Unknown",
+		"Default String", "To Be Filled By O.E.M.", "Not Specified", "Serial Number",
+	} {
+		assert.True(t, isPlaceholderSerial(serial), "%q should be a placeholder", serial)
+	}
+	for _, serial := range []string{
+		"", "0", "00", "F", "FF", "X", "0x", "0x0", "0x00", "na", "12345678",
+		"S4EVNX0R123456", "Z1B2A3C4D5", "0000A1B2", "fffe123", "x0x0x1", "S3ZNX0AG123456L", "5000cca2abcdef",
+	} {
+		assert.False(t, isPlaceholderSerial(serial), "%q should not be treated as a placeholder", serial)
+	}
+}
+
+func TestSmartDeviceIdentity(t *testing.T) {
+	t.Run("non-zero WWN", func(t *testing.T) {
+		data := &smart.SmartctlOutput{WWN: &smart.SmartWWN{NAA: 5, OUI: 3152, ID: 1001}}
+		assert.Equal(t, "5000c500000003e9", smartDeviceIdentity(data))
+	})
+	t.Run("max valid WWN components", func(t *testing.T) {
+		data := &smart.SmartctlOutput{WWN: &smart.SmartWWN{NAA: 0xf, OUI: 0xffffff, ID: 0xfffffffff}}
+		assert.Equal(t, "ffffffffffffffff", smartDeviceIdentity(data))
+	})
+	t.Run("zero WWN falls back to logical unit id", func(t *testing.T) {
+		data := &smart.SmartctlOutput{WWN: &smart.SmartWWN{}, LogicalUnitID: " 0x600508B1001C1234 "}
+		assert.Equal(t, "600508b1001c1234", smartDeviceIdentity(data))
+	})
+	t.Run("rejects diagnostic error logical unit id", func(t *testing.T) {
+		data := &smart.SmartctlOutput{LogicalUnitID: "error: unexpected NAA"}
+		assert.Empty(t, smartDeviceIdentity(data))
+	})
+	t.Run("zero logical unit id", func(t *testing.T) {
+		data := &smart.SmartctlOutput{LogicalUnitID: "0x0000000000000000"}
+		assert.Empty(t, smartDeviceIdentity(data))
+		data = &smart.SmartctlOutput{LogicalUnitID: " 0x0_0-0: "}
+		assert.Empty(t, smartDeviceIdentity(data))
+	})
+	t.Run("empty", func(t *testing.T) {
+		assert.Empty(t, smartDeviceIdentity(&smart.SmartctlOutput{}))
+	})
 }

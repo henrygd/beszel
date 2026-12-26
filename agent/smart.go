@@ -31,6 +31,7 @@ type SmartManager struct {
 	data            map[string]*smart.SmartData // collected data keyed by serial (or sysfs key)
 	refreshMutex    sync.Mutex                  // serializes refreshes; guards the fields below
 	last            map[string]smartResult      // last success per target key
+	clonedSerials   map[string]struct{}         // non-placeholder serials seen with distinct WWNs
 	woken           map[string]struct{}         // target keys already queried once without -n standby; never cleared
 	scanned         []smartDevice               // cached smartctl --scan result
 	scanErr         error                       // error of the cached scan
@@ -72,10 +73,13 @@ type smartTarget struct {
 }
 
 type smartResult struct {
-	key     string // data map key
-	data    *smart.SmartData
-	attempt int  // index of the attempt that succeeded, tried first next time
-	ata     bool // device speaks ATA, so -l devstat is requested
+	key         string // data map key
+	data        *smart.SmartData
+	wwn         string // WWN or logical unit id, used to key drives with an unusable serial
+	placeholder bool   // cached result of isPlaceholderSerial(key)
+	sysfs       bool   // key comes from sysfs (emmc, mdraid) and is always used as is
+	attempt     int    // index of the attempt that succeeded, tried first next time
+	ata         bool   // device speaks ATA, so -l devstat is requested
 }
 
 var errNoValidSmartData = fmt.Errorf("no valid SMART data found") // Error for missing data
@@ -97,6 +101,11 @@ func (sm *SmartManager) Refresh(forceScan bool) (bool, error) {
 	last := make(map[string]smartResult, len(targets))
 	complete := scanErr == nil
 	var collectErr error
+	type collectedEntry struct {
+		target smartTarget
+		result smartResult
+	}
+	collected := make([]collectedEntry, 0, len(targets))
 	for _, target := range targets {
 		result, err := sm.collectTarget(target)
 		if err != nil {
@@ -112,12 +121,58 @@ func (sm *SmartManager) Refresh(forceScan bool) (bool, error) {
 			}
 			continue
 		}
-		if existing, ok := data[result.key]; ok {
-			slog.Debug("skipping duplicate SMART device", "device", target.name, "serial", result.key, "first", existing.DiskName)
+		collected = append(collected, collectedEntry{target: target, result: result})
+	}
+	// Serial numbers shared by cloned drives get distinct WWN-based keys, in
+	// whatever order the devices were scanned. Once a serial is known to be
+	// cloned, keep using WWN keys so a temporary failure on one drive doesn't
+	// rekey the surviving drive under the shared serial.
+	// Drives with a placeholder serial and no WWN are keyed by serial and device path.
+	if sm.clonedSerials == nil {
+		sm.clonedSerials = make(map[string]struct{})
+	}
+	firstWWN := make(map[string]string)
+	for _, entry := range collected {
+		if entry.result.sysfs || entry.result.placeholder || entry.result.wwn == "" {
 			continue
 		}
-		data[result.key] = result.data
-		last[target.key] = result
+		if first, ok := firstWWN[entry.result.key]; ok {
+			if first != entry.result.wwn {
+				sm.clonedSerials[entry.result.key] = struct{}{}
+			}
+		} else {
+			firstWWN[entry.result.key] = entry.result.wwn
+		}
+	}
+	// Also keep cloned serials stable when a second drive fails temporarily and
+	// only its cached entry in last knows its distinct WWN.
+	for _, prev := range last {
+		if prev.sysfs || prev.placeholder || prev.wwn == "" {
+			continue
+		}
+		if first, ok := firstWWN[prev.key]; ok && first != prev.wwn {
+			sm.clonedSerials[prev.key] = struct{}{}
+		}
+	}
+	for _, entry := range collected {
+		result := entry.result
+		// Cache every successful target reading (including dropped aliases) so
+		// standby reuse never wakes a sleeping alias on the next refresh.
+		last[entry.target.key] = result
+		resolvedKey := result.key
+		_, isCloned := sm.clonedSerials[result.key]
+		if !result.sysfs && (result.placeholder || isCloned) {
+			if result.wwn != "" {
+				resolvedKey = "wwn:" + result.wwn
+			} else {
+				resolvedKey = result.key + "|" + entry.target.key
+			}
+		}
+		if existing, ok := data[resolvedKey]; ok {
+			slog.Debug("skipping duplicate SMART device", "device", entry.target.name, "serial", result.key, "key", resolvedKey, "first", existing.DiskName)
+			continue
+		}
+		data[resolvedKey] = result.data
 	}
 	sm.last = last
 
@@ -353,12 +408,12 @@ func (sm *SmartManager) collectTarget(target smartTarget) (smartResult, error) {
 	switch target.dtype {
 	case "emmc", "mmc":
 		if key, data, ok := readEmmcSmartData(target.name); ok {
-			return smartResult{key: key, data: data}, nil
+			return smartResult{key: key, data: data, sysfs: true}, nil
 		}
 		return smartResult{}, errNoValidSmartData
 	case "mdraid":
 		if key, data, ok := readMdraidSmartData(target.name); ok {
-			return smartResult{key: key, data: data}, nil
+			return smartResult{key: key, data: data, sysfs: true}, nil
 		}
 		return smartResult{}, errNoValidSmartData
 	}
@@ -389,9 +444,9 @@ func (sm *SmartManager) collectTarget(target smartTarget) (smartResult, error) {
 			slog.Debug("smartctl attempt failed", "device", attempt.path, "type", attempt.dtype, "err", runErr)
 			continue
 		}
-		data, protocol, parseErr := sm.parseSmartctl(output, attempt.dtype)
+		data, protocol, wwn, parseErr := sm.parseSmartctlWithWWN(output, attempt.dtype)
 		if parseErr == nil {
-			return smartResult{key: data.SerialNumber, data: data, attempt: i, ata: protocol == "ata"}, nil
+			return smartResult{key: data.SerialNumber, data: data, wwn: wwn, placeholder: isPlaceholderSerial(data.SerialNumber), attempt: i, ata: protocol == "ata"}, nil
 		}
 		// Don't wake a sleeping disk that was collected before: reuse its last data.
 		if isStandby(output, exitCode) {
@@ -442,12 +497,12 @@ func (sm *SmartManager) wakeTarget(attempt smartAttempt, i int, ata bool) (smart
 	if err != nil {
 		return smartResult{}, err
 	}
-	data, protocol, err := sm.parseSmartctl(output, attempt.dtype)
+	data, protocol, wwn, err := sm.parseSmartctlWithWWN(output, attempt.dtype)
 	if err != nil {
 		slog.Debug("smartctl wake attempt failed", "device", attempt.path, "type", attempt.dtype, "args", args, "exit", exitCode, "err", err)
 		return smartResult{}, fmt.Errorf("%w (exit status %d)", err, exitCode)
 	}
-	return smartResult{key: data.SerialNumber, data: data, attempt: i, ata: protocol == "ata"}, nil
+	return smartResult{key: data.SerialNumber, data: data, wwn: wwn, placeholder: isPlaceholderSerial(data.SerialNumber), attempt: i, ata: protocol == "ata"}, nil
 }
 
 // smartctlArgs returns the smartctl arguments for one attempt. standby adds
