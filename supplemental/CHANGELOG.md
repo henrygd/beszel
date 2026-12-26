@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)
+
 - Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
 
 - Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
