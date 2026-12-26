@@ -318,17 +318,33 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 					const { value, unit } = formatBytes(bytes, true, userSettings.unitNet, false)
 					return `${decimalString(value, value >= 100 ? 1 : 2)} ${unit}`
 				}
+				// one-letter unit (5.8K) so both directions fit in the width of the header
+				const formatCompact = (bytes: number) => {
+					const { value, unit } = formatBytes(bytes, true, userSettings.unitNet, false)
+					return (
+						<>
+							{value >= 100 ? Math.round(value) : decimalString(value, 1)}
+							<span className="text-muted-foreground">{unit[0]}</span>
+						</>
+					)
+				}
 				// the hub always sets both (zero included), so they are only missing on records saved by older hubs
 				if (bs !== undefined && br !== undefined) {
 					return (
-						<div className="flex flex-col gap-0.5 tabular-nums whitespace-nowrap">
-							<span>
-								<span className="text-chart-5">↑</span> {format(bs)}
+						<Link
+							tabIndex={-1}
+							href={getPagePath($router, "system", { id: row.id })}
+							className="relative z-10 flex w-fit gap-1 tabular-nums whitespace-nowrap"
+							title={`↑ ${format(bs)}  ↓ ${format(br)}`}
+						>
+							{/* min width keeps the download arrows aligned between rows */}
+							<span className="min-w-[3.75em]">
+								<span className="text-muted-foreground">↑</span> {formatCompact(bs)}
 							</span>
 							<span>
-								<span className="text-chart-2">↓</span> {format(br)}
+								<span className="text-muted-foreground">↓</span> {formatCompact(br)}
 							</span>
-						</div>
+						</Link>
 					)
 				}
 				if (bb === undefined) {
