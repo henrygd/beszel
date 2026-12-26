@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix 1 minute realtime charts missing updates when multiple clients subscribe to the same system with different options
+- Fix 1 minute realtime charts missing updates when multiple clients subscribe to the same system with different options (#3127)
 
 - Move the load average and temperature charts above the root disk usage chart in the default system view
 
