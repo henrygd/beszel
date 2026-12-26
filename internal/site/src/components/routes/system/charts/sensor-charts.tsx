@@ -59,7 +59,6 @@ export function BatteryChart({
 					maxToggled={maxValues}
 					dataPoints={dataPoints}
 					domain={[0, 100]}
-					legend={true}
 					tickFormatter={(val) => `${val}%`}
 					contentFormatter={({ value }) => `${value}%`}
 					itemSorter={(a, b) => b.value - a.value}
@@ -230,13 +229,11 @@ export function TemperatureChart({
 				title={t`Temperature`}
 				description={t`Temperatures of system sensors`}
 				cornerEl={<FilterBar store={$temperatureFilter} />}
-				legend={true}
 			>
 				<LineChartDefault
 					chartData={chartData}
 					itemSorter={(a, b) => b.value - a.value}
 					domain={["auto", "auto"]}
-					legend={true}
 					hiddenKeys={filteredKeys}
 					tickFormatter={(val) => {
 						const { value, unit } = formatTemperature(val, userSettings.unitTemp)
@@ -294,8 +291,9 @@ export function FanChart({ chartData, grid, dataEmpty }: { chartData: ChartData;
 		return { colorMap, dataKeys, sortedKeys: sorted }
 	}, [sensorNamesKey])
 
-	const dataPoints = useMemo(() => {
-		return sortedKeys.map((key) => {
+	const { dataPoints, filteredKeys } = useMemo(() => {
+		const filteredKeys = new Set<string>()
+		const dataPoints = sortedKeys.map((key) => {
 			const filterTerms = filter
 				? filter
 						.toLowerCase()
@@ -303,6 +301,7 @@ export function FanChart({ chartData, grid, dataEmpty }: { chartData: ChartData;
 						.filter((term) => term.length > 0)
 				: []
 			const filtered = filterTerms.length > 0 && !filterTerms.some((term) => key.toLowerCase().includes(term))
+			if (filtered) filteredKeys.add(key)
 			const strokeOpacity = filtered ? 0.1 : 1
 			return {
 				label: key,
@@ -312,13 +311,12 @@ export function FanChart({ chartData, grid, dataEmpty }: { chartData: ChartData;
 				activeDot: !filtered,
 			}
 		})
+		return { dataPoints, filteredKeys }
 	}, [sortedKeys, filter, dataKeys, colorMap])
 
 	if (!showFanChart) {
 		return null
 	}
-
-	const legend = dataPoints.length < 12
 
 	return (
 		<div className={cn("odd:last-of-type:col-span-full", { "col-span-full": !grid })}>
@@ -328,13 +326,12 @@ export function FanChart({ chartData, grid, dataEmpty }: { chartData: ChartData;
 				title={t`Fans`}
 				description={t`System fan speeds (RPM)`}
 				cornerEl={<FilterBar store={$fanFilter} />}
-				legend={legend}
 			>
 				<LineChartDefault
 					chartData={chartData}
 					itemSorter={(a, b) => b.value - a.value}
 					domain={["auto", "auto"]}
-					legend={legend}
+					hiddenKeys={filteredKeys}
 					tickFormatter={(val) => `${toFixedFloat(val, 0)}`}
 					contentFormatter={(item) => `${decimalString(item.value, 0)} RPM`}
 					dataPoints={dataPoints}

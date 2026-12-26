@@ -1,5 +1,7 @@
 import type { RecordModel } from "pocketbase"
+import type { Theme } from "@/components/theme-provider"
 import type { Unit, Os, BatteryState, HourFormat, ConnectionType, ServiceStatus, ServiceSubState } from "@/lib/enums"
+import type { TagColors } from "@/lib/tags"
 
 // global window properties
 declare global {
@@ -32,6 +34,8 @@ export interface SystemRecord extends RecordModel {
 	info: SystemInfo
 	v: string
 	updated: string
+	/** null for systems saved before tags were added */
+	tags?: string[] | null
 }
 
 export interface WiFi {
@@ -66,14 +70,22 @@ export interface SystemInfo {
 	u: number
 	/** memory percent */
 	mp: number
+	/** swap percent, missing when the system has no swap configured */
+	sp?: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode used percent */
+	ip?: number
 	/** battery percent and state */
 	bat?: [number, BatteryState]
 	/** bandwidth (mb) */
 	b: number
 	/** bandwidth bytes */
 	bb?: number
+	/** bandwidth bytes sent */
+	bs?: number
+	/** bandwidth bytes received */
+	br?: number
 	/** agent version */
 	v: string
 	/** agent can read the system journal */
@@ -139,12 +151,18 @@ export interface SystemStats {
 	s?: number
 	/** @deprecated swap used (gb) - records before 0.21.1 */
 	su?: number
+	/** swap I/O [in, out] (bytes/sec), missing if the agent doesn't report it */
+	swio?: [number, number]
 	/** disk size (gb) */
 	d: number
 	/** disk used (gb) */
 	du: number
 	/** disk percent */
 	dp: number
+	/** root filesystem inode total */
+	it?: number
+	/** root filesystem inode used */
+	iu?: number
 	/** disk I/O bytes [read, write] */
 	dio?: [number, number]
 	/** max disk I/O bytes [read, write] */
@@ -187,6 +205,8 @@ export interface SystemStats {
 	tcp?: [number, number, number]
 	/** network interfaces [upload bytes, download bytes, total upload bytes, total download bytes] */
 	ni?: Record<string, [number, number, number, number]>
+	/** network interface event counts in the record's interval [errors sent, errors recv, discards sent, discards recv] */
+	nie?: Record<string, [number, number, number, number]>
 }
 
 export interface GPUData {
@@ -292,6 +312,10 @@ export interface ExtraFsStats {
 	d: number
 	/** disk used (gb) */
 	du: number
+	/** inode total */
+	it?: number
+	/** inode used */
+	iu?: number
 	/** read per second (bytes) */
 	rb: number
 	/** write per second (bytes) */
@@ -329,7 +353,7 @@ interface ContainerStats {
 	nr?: number
 	/** bandwidth bytes [sent, recv] */
 	b?: [number, number]
-	/** disk io bytes [read, write] (proxmox guests) */
+	/** disk bytes per second [read, write] */
 	d?: [number, number]
 }
 
@@ -439,6 +463,9 @@ export interface ContainerRecord extends RecordModel {
 	cpu: number
 	memory: number
 	net: number
+	diskIo?: boolean
+	diskRead?: number
+	diskWrite?: number
 	health: number
 	status: string
 	updated: number
@@ -461,6 +488,8 @@ export interface ChartTimeData {
 export interface UserSettings {
 	/** may be missing in settings stored by older versions -- use getUserChartTime() */
 	chartTime?: ChartTimes
+	/** last value picked for charts longer than 1h -- missing means "avg" */
+	chartValue?: "avg" | "max"
 	emails?: string[]
 	webhooks?: string[]
 	unitTemp?: Unit
@@ -470,7 +499,14 @@ export interface UserSettings {
 	colorCrit?: number
 	hourFormat?: HourFormat
 	layoutWidth?: number
+	theme?: Theme
 	cpuFixed?: boolean
+	/** container chart colors: by usage in each chart (default), or the same color in every chart */
+	containerColors?: "usage" | "consistent"
+	/** swap chart: shown when swap was used in the chart range (default), or whenever swap is configured */
+	swapChart?: "used" | "always"
+	/** memory, swap, disk and inode usage charts: absolute values (default) or percent of the total */
+	usageChartUnit?: "bytes" | "percent"
 	lang?: string
 	cols?: Record<string, boolean>
 	statusFilter?: "all" | "up" | "down" | "paused" | "pending"
@@ -486,11 +522,17 @@ export interface UserSettings {
 	containerGroupByStack?: boolean
 	/** whether the all-systems network monitors table is grouped by name */
 	monitorGroupByName?: boolean
+	/** whether the systems table is grouped by tag */
+	systemGroupByTag?: boolean
+	/** colors picked for tags, by lowercased tag */
+	tagColors?: TagColors
 	systemdCols?: Record<string, boolean>
 	systemdSortMode?: Array<{ id: string; desc: boolean }>
 	smartCols?: Record<string, boolean>
 	smartSortMode?: Array<{ id: string; desc: boolean }>
 	smartSortModeSystem?: Array<{ id: string; desc: boolean }>
+	/** whether the all-systems S.M.A.R.T. table is grouped by system */
+	smartGroupBySystem?: boolean
 	zfsCols?: Record<string, boolean>
 	zfsSortMode?: Array<{ id: string; desc: boolean }>
 	packageUpdateCols?: Record<string, boolean>
@@ -546,8 +588,10 @@ export interface AlertInfo {
 	noDuration?: boolean
 	/** Hides the threshold control for binary alerts */
 	noThreshold?: boolean
-	/** Description shown instead of numeric threshold and duration values */
-	triggeredDesc?: () => string
+	/** Description shown instead of numeric threshold and duration values. Receives the alert's value. */
+	triggeredDesc?: (value: number) => string
+	/** Choices stored in the alert's value, shown instead of a threshold */
+	valueOptions?: { label: () => string; options: { value: number; label: () => string }[] }
 	/** Additional information that remains visible while the alert is enabled */
 	note?: () => string
 	invert?: boolean
@@ -707,11 +751,19 @@ export interface SystemdServiceDetails {
 	InactiveExitTimestampMonotonic: number
 	InvocationID: string
 	Job: Array<number | string>
+	/** Duration of the last run of the service a timer starts */
+	JobDurationUSec?: number
+	/** Exit status of the last run of the service a timer starts */
+	JobExitStatus?: number
+	/** systemd result of the last run of the service a timer starts, or "running" */
+	JobResult?: string
 	JobRunningTimeoutUSec: number
 	JobTimeoutAction: string
 	JobTimeoutRebootArgument: string
 	JobTimeoutUSec: number
 	JoinsNamespaceOf: any[]
+	/** Last run of a timer in unix microseconds */
+	LastTriggerUSec?: number
 	LoadError: string[]
 	LoadState: string
 	MainPID: number
@@ -722,6 +774,8 @@ export interface SystemdServiceDetails {
 	NRestarts: number
 	Names: string[]
 	NeedDaemonReload: boolean
+	/** Next run of a timer in unix microseconds */
+	NextElapseUSec?: number
 	OnFailure: any[]
 	OnFailureJobMode: string
 	OnFailureOf: any[]
@@ -758,6 +812,8 @@ export interface SystemdServiceDetails {
 	SurviveFinalKillSignal: boolean
 	TasksCurrent: number
 	TasksMax: number
+	/** Triggers of a timer. Not reported for services or by older agents. */
+	TimerSchedule?: string[]
 	Transient: boolean
 	TriggeredBy: string[]
 	Triggers: any[]

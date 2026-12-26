@@ -55,6 +55,7 @@ type SystemManager struct {
 	activeSubscriptions map[string]*subscriptionInfo          // Realtime subscriptions keyed by system ID
 	realtimeWorkerStop  chan struct{}                         // Stops the current realtime worker generation
 	realtimeWorkerRun   bool                                  // Whether a realtime worker has been started
+	realtimeSends       sync.Map                              // Realtime sends in flight, keyed by realtimeSend
 	ctx                 context.Context                       // Cancelled when the app terminates
 	cancel              context.CancelFunc                    // Cancels ctx and all child system contexts
 }
@@ -67,6 +68,7 @@ type hubLike interface {
 	HandleSystemAlerts(systemRecord *core.Record, data *system.CombinedData) error
 	HandleNetworkMonitorAlerts(systemRecord *core.Record, results map[string]monitor.Result) error
 	HandleStatusAlerts(status string, systemRecord *core.Record) error
+	HandleRebootAlert(systemRecord *core.Record) error
 	HandleContainerAlerts(systemRecord *core.Record, data *system.CombinedData, fetchLogs func(containerID string) (string, error)) error
 	CancelPendingStatusAlerts(systemID string)
 	CancelPendingContainerAlerts(systemID string)
@@ -134,6 +136,7 @@ func (sm *SystemManager) Initialize() error {
 // bindEventHooks registers event handlers for system and fingerprint record changes.
 // These hooks ensure the system manager stays synchronized with database changes.
 func (sm *SystemManager) bindEventHooks() {
+	sm.hub.OnRecordValidate("systems").BindFunc(onRecordValidate)
 	sm.hub.OnRecordCreate("systems").BindFunc(sm.onRecordCreate)
 	sm.hub.OnRecordAfterCreateSuccess("systems").BindFunc(sm.onRecordAfterCreateSuccess)
 	sm.hub.OnRecordUpdate("systems").BindFunc(sm.onRecordUpdate)
@@ -188,12 +191,13 @@ func (sm *SystemManager) onRecordAfterCreateSuccess(e *core.RecordEvent) error {
 }
 
 // onRecordUpdate is called before a system record is updated in the database.
-// It clears system info when the status is changed to paused, keeping the agent version and last seen time.
+// It clears system info when the status is changed to paused, keeping the agent version,
+// last seen time and package update counts.
 func (sm *SystemManager) onRecordUpdate(e *core.RecordEvent) error {
 	if e.Record.GetString("status") == paused {
 		var prevInfo system.Info
 		e.Record.UnmarshalJSONField("info", &prevInfo)
-		e.Record.Set("info", system.Info{AgentVersion: prevInfo.AgentVersion, LastSeen: prevInfo.LastSeen})
+		e.Record.Set("info", system.Info{AgentVersion: prevInfo.AgentVersion, LastSeen: prevInfo.LastSeen, PackageUpdates: prevInfo.PackageUpdates})
 	}
 	return e.Next()
 }
@@ -244,13 +248,19 @@ func (sm *SystemManager) onRecordAfterUpdateSuccess(e *core.RecordEvent) error {
 		sm.hub.CancelPendingContainerAlerts(e.Record.Id)
 	}
 
-	// Handle systems not in manager
+	// Handle systems not in manager, such as those still waiting to start after a hub restart
 	if !ok {
-		return sm.AddRecord(e.Record, nil)
+		if err := sm.AddRecord(e.Record, nil); err != nil {
+			e.App.Logger().Error("Error adding record", "err", err)
+		}
+		// later hooks send the realtime update
+		return e.Next()
 	}
 
-	// Trigger system alerts when system comes online
-	if newStatus == up {
+	// Trigger system alerts when the system is up. Skip them until it has reported data:
+	// after a hub restart, editing a system that is still marked up would otherwise
+	// evaluate empty data and resolve its active alerts.
+	if newStatus == up && system.data != nil {
 		if err := sm.hub.HandleSystemAlerts(e.Record, system.data); err != nil {
 			e.App.Logger().Error("Error handling system alerts", "err", err)
 		}
@@ -290,7 +300,6 @@ func (sm *SystemManager) AddSystem(sys *System) error {
 	// Initialize system for monitoring
 	sys.manager = sm
 	sys.ctx, sys.cancel = sys.getContext(sm.ctx)
-	sys.data = &system.CombinedData{}
 	sm.systems.Set(sys.Id, sys)
 
 	// Start monitoring in background

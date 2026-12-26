@@ -9,6 +9,8 @@ import {
 	ClockIcon,
 	ContainerIcon,
 	CpuIcon,
+	HardDriveDownloadIcon,
+	HardDriveUploadIcon,
 	LayersIcon,
 	MemoryStickIcon,
 	ServerIcon,
@@ -18,7 +20,7 @@ import { EthernetIcon, HourglassIcon, SquareArrowRightEnterIcon } from "../ui/ic
 import { Badge } from "../ui/badge"
 import { GroupNameCell, soloGroupingValue } from "../ui/table-grouping"
 import { plural, t } from "@lingui/core/macro"
-import { $allSystemsById } from "@/lib/stores"
+import { $allSystemsById, $userSettings } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
 
@@ -79,15 +81,44 @@ const worstHealth: AggregationFn<ContainerRecord> = (_columnId, leafRows) => {
 	return worst
 }
 
+// Undefined instead of zero if no container in the stack reports a value
+const sumReported: AggregationFn<ContainerRecord> = (columnId, leafRows) => {
+	let sum: number | undefined
+	for (const row of leafRows) {
+		const value = row.getValue<number | undefined>(columnId)
+		if (value !== undefined) {
+			sum = (sum ?? 0) + value
+		}
+	}
+	return sum
+}
+
 // Stack rows sort by stack name, containers by their own name
 const rowName = (row: Row<ContainerRecord>) =>
 	row.getIsGrouped() && row.original.stack ? row.original.stack : row.original.name
 
+// A stack sorts by its container with the lowest id. The first one changes when a system refreshes.
+const sortRecord = (row: Row<ContainerRecord>) =>
+	row.subRows.reduce((lowest, { original }) => (original.id < lowest.id ? original : lowest), row.original)
+
+// A stack on multiple systems sorts by the first system name in alphabetical order
+const sortSystemName = (row: Row<ContainerRecord>) => {
+	const allSystems = $allSystemsById.get()
+	const systemName = (record: ContainerRecord) => allSystems[record.system]?.name ?? ""
+	return row.subRows.reduce((first, { original }) => {
+		const name = systemName(original)
+		return name.localeCompare(first) < 0 ? name : first
+	}, systemName(row.original))
+}
+
+// Stack rows have no value in columns without an aggregationFn. `sortUndefined: false` keeps the
+// table default from ordering them before the sortingFn, which uses the record instead.
 export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
 		id: "name",
 		meta: { label: () => t`Name`, Icon: ContainerIcon },
 		enableHiding: false,
+		sortUndefined: false,
 		sortingFn: (a, b) => rowName(a).localeCompare(rowName(b)),
 		accessorFn: (record) => record.name,
 		header: sortableHeader,
@@ -109,15 +140,13 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		id: "system",
 		meta: { label: () => t`System`, Icon: ServerIcon },
 		accessorFn: (record) => record.system,
+		sortUndefined: false,
 		sortingFn: (a, b) => {
-			const allSystems = $allSystemsById.get()
-			const systemNameA = allSystems[a.original.system]?.name ?? ""
-			const systemNameB = allSystems[b.original.system]?.name ?? ""
-			const primary = systemNameA.localeCompare(systemNameB)
+			const primary = sortSystemName(a).localeCompare(sortSystemName(b))
 			if (primary !== 0) {
 				return primary
 			}
-			return a.original.name.localeCompare(b.original.name)
+			return rowName(a).localeCompare(rowName(b))
 		},
 		header: sortableHeader,
 		cell: ({ getValue }) => {
@@ -217,6 +246,48 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		},
 	},
 	{
+		id: "diskRead",
+		meta: { label: () => t`Disk Read`, Icon: HardDriveDownloadIcon },
+		accessorFn: (record) => (record.diskIo === true ? (record.diskRead ?? 0) : undefined),
+		aggregationFn: sumReported,
+		invertSorting: true,
+		sortUndefined: "last",
+		header: sortableHeader,
+		minSize: 124,
+		cell: ({ getValue }) => {
+			const val = getValue() as number | undefined
+			const userSettings = useStore($userSettings, { keys: ["unitDisk"] })
+			if (val === undefined) {
+				return <div className="ms-1.5 text-muted-foreground">—</div>
+			}
+			const formatted = formatBytes(val, true, userSettings.unitDisk, false)
+			return (
+				<div className="ms-1 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</div>
+			)
+		},
+	},
+	{
+		id: "diskWrite",
+		meta: { label: () => t`Disk Write`, Icon: HardDriveUploadIcon },
+		accessorFn: (record) => (record.diskIo === true ? (record.diskWrite ?? 0) : undefined),
+		aggregationFn: sumReported,
+		invertSorting: true,
+		sortUndefined: "last",
+		header: sortableHeader,
+		minSize: 128,
+		cell: ({ getValue }) => {
+			const val = getValue() as number | undefined
+			const userSettings = useStore($userSettings, { keys: ["unitDisk"] })
+			if (val === undefined) {
+				return <div className="ms-1.5 text-muted-foreground">—</div>
+			}
+			const formatted = formatBytes(val, true, userSettings.unitDisk, false)
+			return (
+				<div className="ms-1 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</div>
+			)
+		},
+	},
+	{
 		id: "health",
 		meta: { label: () => t`Health`, Icon: ShieldCheckIcon },
 		invertSorting: true,
@@ -269,7 +340,8 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 	{
 		id: "image",
 		meta: { label: () => t({ message: "Image", context: "Docker image" }), Icon: LayersIcon },
-		sortingFn: (a, b) => a.original.image.localeCompare(b.original.image),
+		sortUndefined: false,
+		sortingFn: (a, b) => sortRecord(a).image.localeCompare(sortRecord(b).image) || rowName(a).localeCompare(rowName(b)),
 		accessorFn: (record) => record.image,
 		header: sortableHeader,
 		cell: ({ getValue, row }) => {
@@ -300,7 +372,10 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		meta: { label: () => t`Status`, Icon: HourglassIcon },
 		accessorFn: (record) => record.status,
 		invertSorting: true,
-		sortingFn: (a, b) => getStatusValue(a.original.status) - getStatusValue(b.original.status),
+		sortUndefined: false,
+		sortingFn: (a, b) =>
+			getStatusValue(sortRecord(a).status) - getStatusValue(sortRecord(b).status) ||
+			rowName(a).localeCompare(rowName(b)),
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			return <span className="ms-1 w-25 block truncate">{getValue() as string}</span>

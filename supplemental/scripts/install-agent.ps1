@@ -180,7 +180,8 @@ function Install-NSSM {
         scoop install nssm
     }
     elseif ($Method -eq "WinGet") {
-        winget install -e --id NSSM.NSSM --accept-source-agreements --accept-package-agreements
+        # --source: otherwise an error in the msstore source makes the install fail
+        winget install -e --id NSSM.NSSM --source winget --accept-source-agreements --accept-package-agreements
         
         # Refresh PATH environment variable to make NSSM available in current session
         $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
@@ -218,7 +219,7 @@ function Install-BeszelAgentWithWinGet {
     $ErrorActionPreference = "Continue"
     
     # Use call operator (&) and capture exit code properly
-    & winget install --exact --id henrygd.beszel-agent --accept-source-agreements --accept-package-agreements | Out-Null
+    & winget install --exact --id henrygd.beszel-agent --source winget --accept-source-agreements --accept-package-agreements | Out-Null
     $wingetExitCode = $LASTEXITCODE
     
     # Restore original ErrorActionPreference

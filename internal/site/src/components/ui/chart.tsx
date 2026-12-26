@@ -43,13 +43,43 @@ const ChartContainer = React.forwardRef<
 >(({ id, className, children, ...props }, ref) => {
 	const uniqueId = React.useId()
 	const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`
+	const containerRef = React.useRef<HTMLDivElement>(null)
+	React.useImperativeHandle(ref, () => containerRef.current as HTMLDivElement, [])
+
+	// Scroll a tooltip that is taller than its max height with the mouse wheel,
+	// since the tooltip itself doesn't receive pointer events.
+	React.useEffect(() => {
+		const container = containerRef.current
+		if (!container) {
+			return
+		}
+		const onWheel = (e: WheelEvent) => {
+			// leave pinch / ctrl zoom and horizontal scrolling to the browser
+			if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) {
+				return
+			}
+			const list = container.querySelector<HTMLElement>("[data-tooltip-scroll]")
+			if (!list) {
+				return
+			}
+			const delta = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
+			const previousTop = list.scrollTop
+			list.scrollTop += delta
+			// let the page scroll if the tooltip can't scroll (further)
+			if (list.scrollTop !== previousTop) {
+				e.preventDefault()
+			}
+		}
+		container.addEventListener("wheel", onWheel, { passive: false })
+		return () => container.removeEventListener("wheel", onWheel)
+	}, [])
 
 	return (
 		//<ChartContext.Provider value={{ config }}>
 		//</ChartContext.Provider>
 		<div
 			data-chart={chartId}
-			ref={ref}
+			ref={containerRef}
 			className={cn(
 				"text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-hidden [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line-line]:stroke-border [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-sector]:outline-hidden [&_.recharts-surface]:outline-hidden",
 				className
@@ -91,6 +121,12 @@ ChartContainer.displayName = "Chart"
 // }
 
 const ChartTooltip = RechartsPrimitive.Tooltip
+
+/**
+ * Max number of items listed in a chart tooltip before the list scrolls. The list's max height
+ * (10.875rem) fits this many rows. Touch devices show every item, since they have no mouse wheel.
+ */
+const TOOLTIP_LIMIT = 10
 
 const ChartTooltipContent = React.forwardRef<
 	HTMLDivElement,
@@ -252,70 +288,79 @@ const ChartTooltipContent = React.forwardRef<
 			>
 				{!nestLabel ? tooltipLabel : null}
 				<div className="grid gap-1.5">
-					{payload.map((item, index) => {
-						const key = `${nameKey || item.name || item.dataKey || "value"}`
-						const itemConfig = getPayloadConfigFromPayload(config, item, key)
-						const indicatorColor = color || item.payload.fill || item.color
+					<div
+						data-tooltip-scroll
+						className={cn(
+							"grid gap-1.5",
+							payload.length > TOOLTIP_LIMIT &&
+								"pointer-fine:max-h-[min(50vh,10.875rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
+						)}
+					>
+						{payload.map((item, index) => {
+							const key = `${nameKey || item.name || item.dataKey || "value"}`
+							const itemConfig = getPayloadConfigFromPayload(config, item, key)
+							const indicatorColor = color || item.payload.fill || item.color
 
-						return (
-							<div
-								key={item?.name || item.dataKey}
-								className={cn(
-									"flex w-full items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
-									indicator === "dot" && "items-center"
-								)}
-							>
-								{formatter && item?.value !== undefined && item.name ? (
-									formatter(item.value, item.name, item, index, item.payload)
-								) : (
-									<>
-										{itemConfig?.icon ? (
-											<itemConfig.icon />
-										) : (
-											<div
-												className={cn("shrink-0 rounded-[2px] border-border bg-(--color-bg)", {
-													"h-2.5 w-2.5": indicator === "dot",
-													"w-1": indicator === "line",
-													"w-0 border-[1.5px] border-dashed bg-transparent": indicator === "dashed",
-													"my-0.5": nestLabel && indicator === "dashed",
-												})}
-												style={
-													{
-														"--color-bg": indicatorColor,
-														"--color-border": indicatorColor,
-													} as React.CSSProperties
-												}
-											/>
-										)}
-										<div
-											className={cn(
-												"flex flex-1 justify-between leading-none gap-2",
-												nestLabel ? "items-end" : "items-center"
+							return (
+								<div
+									key={item?.name || item.dataKey}
+									className={cn(
+										"flex w-full items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
+										indicator === "dot" && "items-center"
+									)}
+								>
+									{formatter && item?.value !== undefined && item.name ? (
+										formatter(item.value, item.name, item, index, item.payload)
+									) : (
+										<>
+											{itemConfig?.icon ? (
+												<itemConfig.icon />
+											) : (
+												<div
+													className={cn("shrink-0 rounded-[2px] border-border bg-(--color-bg)", {
+														"h-2.5 w-2.5": indicator === "dot",
+														"w-1": indicator === "line",
+														"w-0 border-[1.5px] border-dashed bg-transparent": indicator === "dashed",
+														"my-0.5": nestLabel && indicator === "dashed",
+													})}
+													style={
+														{
+															"--color-bg": indicatorColor,
+															"--color-border": indicatorColor,
+														} as React.CSSProperties
+													}
+												/>
 											)}
-										>
-											{nestLabel ? tooltipLabel : null}
-											<span
+											<div
 												className={cn(
-													"text-muted-foreground",
-													truncate ? "max-w-40 truncate leading-normal -my-1" : ""
+													"flex flex-1 justify-between leading-none gap-2",
+													nestLabel ? "items-end" : "items-center"
 												)}
 											>
-												{itemConfig?.label || item.name}
-											</span>
-											{item.value !== undefined && (
-												<span className="font-medium text-foreground">
-													{content && typeof content === "function"
-														? content(item, key)
-														: (typeof item.value === "number" ? formatNumber(item.value) : String(item.value)) +
-															(unit ? unit : "")}
+												{nestLabel ? tooltipLabel : null}
+												<span
+													className={cn(
+														"text-muted-foreground",
+														truncate ? "max-w-40 truncate leading-normal -my-1" : ""
+													)}
+												>
+													{itemConfig?.label || item.name}
 												</span>
-											)}
-										</div>
-									</>
-								)}
-							</div>
-						)
-					})}
+												{item.value !== undefined && (
+													<span className="font-medium text-foreground">
+														{content && typeof content === "function"
+															? content(item, key)
+															: (typeof item.value === "number" ? formatNumber(item.value) : String(item.value)) +
+																(unit ? unit : "")}
+													</span>
+												)}
+											</div>
+										</>
+									)}
+								</div>
+							)
+						})}
+					</div>
 					{totalValueDisplay ? (
 						<>
 							<Separator className="mt-0.5" />
@@ -336,6 +381,9 @@ const ChartLegend = RechartsPrimitive.Legend
 
 /** Max number of items listed in a chart legend; the rest are shown in a "+N" tooltip */
 const LEGEND_LIMIT = 10
+/** Limit for narrow charts, such as two per row, so the legend doesn't take up much of the chart */
+const LEGEND_LIMIT_NARROW = 5
+const LEGEND_NARROW_WIDTH = 900
 
 const ChartLegendContent = React.forwardRef<
 	HTMLDivElement,
@@ -346,13 +394,16 @@ const ChartLegendContent = React.forwardRef<
 			reverse?: boolean
 			/** Item names to leave out of the legend */
 			exclude?: Set<string>
+			/** Width of the chart, passed in by recharts */
+			chartWidth?: number
 		}
->(({ className, payload, verticalAlign = "bottom", reverse = false, exclude }, ref) => {
+>(({ className, payload, verticalAlign = "bottom", reverse = false, exclude, chartWidth }, ref) => {
 	const items = (reverse ? [...(payload ?? [])].reverse() : (payload ?? [])).filter((item) => !exclude?.has(item.value))
 	if (!items.length) {
 		return null
 	}
-	const overflow = items.slice(LEGEND_LIMIT)
+	const limit = chartWidth && chartWidth < LEGEND_NARROW_WIDTH ? LEGEND_LIMIT_NARROW : LEGEND_LIMIT
+	const overflow = items.slice(limit)
 
 	return (
 		<div
@@ -363,7 +414,7 @@ const ChartLegendContent = React.forwardRef<
 				className
 			)}
 		>
-			{items.slice(0, LEGEND_LIMIT).map((item) => (
+			{items.slice(0, limit).map((item) => (
 				<ChartLegendItem key={item.value} item={item} />
 			))}
 			{overflow.length > 0 && <ChartLegendOverflow items={overflow} />}

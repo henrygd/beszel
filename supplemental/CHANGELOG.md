@@ -2,17 +2,77 @@
 
 - Show the redirect target and how to fix it when a proxy redirects the agent's WebSocket connection (#2078)
 
+- Add a disk I/O chart and Disk Read / Disk Write table columns for containers (#2130)
+
+- Fix the Windows agent not falling back to the default sensors when LibreHardwareMonitor finds none (#3090)
+
+- Fix missing Windows temperatures after a temp cleaner deletes part of the LibreHardwareMonitor helper (#3089)
+
+- Fix the Windows install script failing, and the upgrade script leaving the old version in place, when the Microsoft Store source of WinGet has an error (#3094)
+
+- Add an option to show memory, swap, disk and inode usage charts as a percentage (#3085)
+
+- Detect OpenBSD as its own operating system instead of Linux (#2964)
+
 - Add a TCP connections chart (established, time wait, total) on Linux (#2796)
+
+- Show the schedule, last run, next run and last result of monitored systemd timers (#3073)
+
+- Add a Swap usage column to the systems overview (#2140)
+
+- Add tags for systems (#87)
+
+- Make URLs in container and systemd logs clickable (#2949)
+
+- Remember the Average / Max 1 min choice on charts (#2671)
+
+- Keep the connection, pause state and active alerts when editing a system without changing its host or port
+
+- Fix 1 minute charts freezing for everyone when one realtime client stops reading (#3028)
+
+- Fix missing realtime updates for systems changed through the API right after a hub restart
+
+- Save theme preference to user settings so it persists across browsers (#2167)
+
+- Add hub builds for FreeBSD arm64 and OpenBSD (#2613)
+
+- Add alert for system reboots (#2029)
+
+- Add alert for pending package updates, for normal updates, security updates or both (#2698)
+
+- Show legends on all charts
+
+- Limit chart legends to 5 items on narrow charts (#3070)
+
+- List containers with the most usage first in container chart legends
+
+- Rescale container and Proxmox guest charts to the visible series when filtering (#3069)
+
+- Add inode usage charts and alerts (#2610)
+
+- Fix temperature and fan averages in longer chart ranges reading too low when a sensor is missing from some records (#3005)
+
+- Limit long chart tooltips to 10 visible items and scroll the rest with the mouse wheel (#2439)
+
+- Add a network errors and discards chart, with a breakdown per interface (#2436)
+
+- Add a TCP connections chart (established, time wait) on Linux (#2796)
+
+- Add a swap I/O chart on Linux, show the swap chart if swap was used at any point in the chart range, and add a view option to always show it (#2015)
 
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
 - Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
+
+- Fix fan speeds above 65,535 RPM wrapping around to a wrong value on Linux (#3068)
 
 - Fix missing battery stats on macOS when a charger reports an invalid serial number (#3017)
 
 - Skip unreadable dnf repositories when listing package updates (#3014)
 
 - Fix container logs and info being accessible by ID for containers hidden with `EXCLUDE_CONTAINERS` (#3063)
+
+- Detect image updates for public registries that require anonymous bearer tokens, such as Forgejo and Codeberg (#3064)
 
 - Prevent offscreen area and line charts from redrawing as new samples arrive (#2910)
 
@@ -28,6 +88,8 @@
 
 - Show update counts for offline and paused systems (#2601)
 
+- Fix package update counts disappearing when a system is paused (#3092)
+
 - Add optional names to network monitors, with a Name column and grouping by name in the monitors table (#2664)
 
 - Add Proxmox VE guest monitoring, with charts for running VMs and LXC containers and a guests table, enabled with `PROXMOX_TOKEN`
@@ -42,7 +104,7 @@
 
 - Add an IP version setting to network monitors (#2742)
 
-- Add filtering and grouping of containers by Docker stack or Compose project (#2826)
+- Add filtering and grouping of containers by Docker stack or Compose project (#2826, #3097)
 
 - Add the last btrfs scrub to storage pools, with progress while a scrub is running (#2986)
 
@@ -94,7 +156,7 @@
 
 - Fix the container image update indicator being hidden for long container names (#2895)
 
-- Fix containers using different colors across Docker charts (#2423)
+- Add option to use the same color for each container across charts (#2423)
 
 - Fix the agent installer reporting a checksum error instead of a missing binary on unsupported architectures (#2948)
 
@@ -145,6 +207,8 @@
 - Fix the CPU cores chart missing its y axis and stacking cores (#2511)
 
 - Fix realtime subscriptions continuing after leaving a page (#3037, #2917)
+
+- Fix temperature alerts ignoring the temperature unit setting in the alert sheet, alert history and notifications (#2962)
 
 - Warn when ICMP sockets are not permitted, and include ping's error message in failed ICMP probes (#2678)
 

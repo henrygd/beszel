@@ -99,45 +99,15 @@ func TestRealtimeAuthorization(t *testing.T) {
 			t.Helper()
 			client.Set(apis.RealtimeClientAuthKey, auth)
 			secondClient.Set(apis.RealtimeClientAuthKey, auth)
-			done := make(chan struct{})
-			go func() {
-				notify(app, system, topic, []byte(`{"cpu":42}`))
-				close(done)
-			}()
-			// Even on failure, drain pending sends and join the broadcaster before
-			// unregistering clients, which closes their channels.
-			defer func() {
-				for {
-					select {
-					case <-client.Channel():
-					case <-secondClient.Channel():
-					case <-done:
-						return
-					}
-				}
-			}()
-			var received [2]int
-			timer := time.NewTimer(time.Second)
-			defer timer.Stop()
-			for {
-				select {
-				case msg := <-client.Channel():
-					received[0]++
-					assert.Equal(t, topic, msg.Name)
-				case msg := <-secondClient.Channel():
-					received[1]++
-					assert.Equal(t, topic, msg.Name)
-				case <-done:
-					want := [2]int{}
-					if allowed {
-						want = [2]int{1, 1}
-					}
-					assert.Equal(t, want, received)
-					return
-				case <-timer.C:
-					t.Fatal("broadcast did not finish")
-				}
+			require.NoError(t, sm.notify(app, system, topic, []byte(`{"cpu":42}`)))
+			if !allowed {
+				assert.Zero(t, pendingRealtimeSends(sm))
+				return
 			}
+			for _, c := range []*subscriptions.DefaultClient{client, secondClient} {
+				assert.Equal(t, topic, receiveRealtimeMessage(t, c).Name)
+			}
+			waitForRealtimeSends(t, sm, 0)
 		}
 		check(nil, false)
 		check(outsider, false)
@@ -149,6 +119,51 @@ func TestRealtimeAuthorization(t *testing.T) {
 		check(outsider, true)
 		check(nil, false)
 	})
+
+	t.Run("stalled client does not block others", func(t *testing.T) {
+		t.Setenv("BESZEL_HUB_SHARE_ALL_SYSTEMS", "true")
+		stalled := subscriptions.NewDefaultClient()
+		healthy := subscriptions.NewDefaultClient()
+		for _, c := range []*subscriptions.DefaultClient{stalled, healthy} {
+			c.Subscribe(topic)
+			c.Set(apis.RealtimeClientAuthKey, member)
+			app.SubscriptionsBroker().Register(c)
+			defer app.SubscriptionsBroker().Unregister(c.Id())
+		}
+		// nothing reads from the stalled client, so its first message stays pending
+		for range 3 {
+			require.NoError(t, sm.notify(app, system, topic, []byte(`{"cpu":42}`)))
+			receiveRealtimeMessage(t, healthy)
+			waitForRealtimeSends(t, sm, 1)
+		}
+		// disconnecting releases the pending send
+		app.SubscriptionsBroker().Unregister(stalled.Id())
+		waitForRealtimeSends(t, sm, 0)
+	})
+}
+
+func receiveRealtimeMessage(t *testing.T, client subscriptions.Client) subscriptions.Message {
+	t.Helper()
+	select {
+	case msg := <-client.Channel():
+		return msg
+	case <-time.After(5 * time.Second):
+		t.Fatal("message was not delivered")
+		return subscriptions.Message{}
+	}
+}
+
+func pendingRealtimeSends(sm *SystemManager) (count int) {
+	sm.realtimeSends.Range(func(_, _ any) bool {
+		count++
+		return true
+	})
+	return count
+}
+
+func waitForRealtimeSends(t *testing.T, sm *SystemManager, want int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return pendingRealtimeSends(sm) == want }, 5*time.Second, time.Millisecond)
 }
 
 func newRealtimeTestManager() *SystemManager {

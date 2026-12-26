@@ -20,6 +20,7 @@ import (
 	"github.com/coreos/go-systemd/v22/dbus"
 	"github.com/henrygd/beszel/agent/utils"
 	"github.com/henrygd/beszel/internal/entities/systemd"
+	"golang.org/x/sys/unix"
 )
 
 var errNoActiveTime = errors.New("no active time")
@@ -281,6 +282,14 @@ func (sm *systemdManager) updateServiceStats(conn *dbus.Conn, unit dbus.UnitStat
 		sm.serviceStatsMap[unit.Name] = service
 	}
 
+	service.State = systemd.ParseServiceStatus(unit.ActiveState)
+	service.Sub = systemd.ParseServiceSubState(unit.SubState)
+
+	// timers have no processes, so there is no CPU or memory usage to read
+	if isTimerUnit(unit.Name) {
+		return service, nil
+	}
+
 	memPeak := service.MemPeak
 	if memPeakProp, err := conn.GetUnitTypePropertyContext(ctx, unit.Name, "Service", "MemoryPeak"); err == nil {
 		// If memPeak is MaxUint64 the api is saying it's not available
@@ -296,9 +305,6 @@ func (sm *systemdManager) updateServiceStats(conn *dbus.Conn, unit dbus.UnitStat
 			memUsage = v
 		}
 	}
-
-	service.State = systemd.ParseServiceStatus(unit.ActiveState)
-	service.Sub = systemd.ParseServiceSubState(unit.SubState)
 
 	// some systems always return 0 for mem peak, so we should update the peak if the current usage is greater
 	if memUsage > memPeak {
@@ -321,9 +327,14 @@ func (sm *systemdManager) updateServiceStats(conn *dbus.Conn, unit dbus.UnitStat
 	return service, nil
 }
 
+// isTimerUnit reports whether a unit name belongs to a systemd timer.
+func isTimerUnit(name string) bool {
+	return strings.HasSuffix(name, ".timer")
+}
+
 // serviceUnitName preserves monitored timer units and defaults bare names to services.
 func serviceUnitName(name string) string {
-	if strings.HasSuffix(name, ".service") || strings.HasSuffix(name, ".timer") {
+	if strings.HasSuffix(name, ".service") || isTimerUnit(name) {
 		return name
 	}
 	return name + ".service"
@@ -349,6 +360,33 @@ func (sm *systemdManager) getServiceDetails(serviceName string) (systemd.Service
 	details := make(systemd.ServiceDetails)
 	maps.Copy(details, props)
 
+	if isTimerUnit(unitName) {
+		timerProps, err := conn.GetUnitTypePropertiesContext(ctx, unitName, "Timer")
+		if err != nil {
+			return nil, err
+		}
+		var ts unix.Timespec
+		if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
+			return nil, err
+		}
+		addTimerDetails(details, timerProps, time.Now(), time.Duration(ts.Nano()))
+
+		// the timer's own result doesn't tell whether the service it starts succeeded
+		if job, _ := timerProps["Unit"].(string); strings.HasSuffix(job, ".service") {
+			jobProps, err := conn.GetUnitPropertiesContext(ctx, job)
+			if err != nil {
+				return details, nil
+			}
+			for _, propName := range []string{"Result", "ExecMainStatus"} {
+				if prop, err := conn.GetUnitTypePropertyContext(ctx, job, "Service", propName); err == nil {
+					jobProps[propName] = prop.Value.Value()
+				}
+			}
+			addTimerJobDetails(details, jobProps)
+		}
+		return details, nil
+	}
+
 	// // Add service-specific properties
 	servicePropNames := []string{
 		"MainPID", "ExecMainPID", "TasksCurrent", "TasksMax",
@@ -370,6 +408,101 @@ func (sm *systemdManager) getServiceDetails(serviceName string) (systemd.Service
 	}
 
 	return details, nil
+}
+
+// addTimerDetails adds the schedule, last run and next run of a timer to details.
+// Run times are unix microseconds and are left out if the timer has none.
+// monotonicNow is the CLOCK_MONOTONIC reading at now.
+func addTimerDetails(details systemd.ServiceDetails, props map[string]any, now time.Time, monotonicNow time.Duration) {
+	details["Result"] = props["Result"]
+	details["TimerSchedule"] = timerSchedule(props)
+
+	if last, ok := timerUSec(props["LastTriggerUSec"]); ok {
+		details["LastTriggerUSec"] = last
+	}
+
+	// A timer can have calendar and monotonic triggers. The earliest one is next.
+	next, hasNext := timerUSec(props["NextElapseUSecRealtime"])
+	if monotonic, ok := timerUSec(props["NextElapseUSecMonotonic"]); ok {
+		realtime := now.UnixMicro() + monotonic - monotonicNow.Microseconds()
+		if !hasNext || realtime < next {
+			next, hasNext = realtime, true
+		}
+	}
+	if hasNext {
+		details["NextElapseUSec"] = next
+	}
+}
+
+// addTimerJobDetails adds the result and duration of the last run of the service
+// a timer starts. Nothing is added if the service hasn't run since boot.
+func addTimerJobDetails(details systemd.ServiceDetails, props map[string]any) {
+	start, ok := timerUSec(props["InactiveExitTimestampMonotonic"])
+	if !ok {
+		return
+	}
+	end, _ := timerUSec(props["InactiveEnterTimestampMonotonic"])
+	if props["SubState"] == "exited" {
+		// with RemainAfterExit the service stays active after it has finished
+		end, _ = timerUSec(props["ActiveEnterTimestampMonotonic"])
+	}
+	if end < start {
+		details["JobResult"] = "running"
+		return
+	}
+	details["JobResult"] = props["Result"]
+	details["JobDurationUSec"] = end - start
+	if status, ok := props["ExecMainStatus"].(int32); ok {
+		details["JobExitStatus"] = status
+	}
+}
+
+// timerUSec returns a systemd timestamp, which is unset if it's 0 or MaxUint64.
+func timerUSec(value any) (int64, bool) {
+	usec, ok := value.(uint64)
+	if !ok || usec == 0 || usec > math.MaxInt64 {
+		return 0, false
+	}
+	return int64(usec), true
+}
+
+// timerSchedule returns the triggers of a timer as they are written in its unit
+// file, for example "OnCalendar=*-*-* 06:00:00" or "OnBootSec=15m".
+func timerSchedule(props map[string]any) []string {
+	schedule := []string{}
+	// each trigger is a (setting, value, next elapse) struct
+	calendar, _ := props["TimersCalendar"].([][]any)
+	for _, trigger := range calendar {
+		if len(trigger) > 1 {
+			schedule = append(schedule, fmt.Sprintf("%v=%v", trigger[0], trigger[1]))
+		}
+	}
+	monotonic, _ := props["TimersMonotonic"].([][]any)
+	for _, trigger := range monotonic {
+		if len(trigger) < 2 {
+			continue
+		}
+		setting, _ := trigger[0].(string)
+		usec, ok := trigger[1].(uint64)
+		if !ok || usec > math.MaxInt64/1000 {
+			continue
+		}
+		setting = strings.TrimSuffix(setting, "USec") + "Sec"
+		schedule = append(schedule, setting+"="+formatTimerSpan(time.Duration(usec)*time.Microsecond))
+	}
+	return schedule
+}
+
+// formatTimerSpan formats a duration without trailing zero units ("15m", not "15m0s").
+func formatTimerSpan(d time.Duration) string {
+	span := d.String()
+	if strings.HasSuffix(span, "m0s") {
+		span = strings.TrimSuffix(span, "0s")
+	}
+	if strings.HasSuffix(span, "h0m") {
+		span = strings.TrimSuffix(span, "0m")
+	}
+	return span
 }
 
 // monitoredUnitName resolves a service name to the unit name of a monitored

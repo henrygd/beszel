@@ -14,8 +14,9 @@ import ChartTimeSelect from "@/components/charts/chart-time-select"
 import { Card } from "@/components/ui/card"
 import { getDistro } from "@/components/ui/distro-icons"
 import { ActionsButton } from "@/components/system-actions-button"
-import { FreeBsdIcon, TuxIcon, WebSocketIcon, WindowsIcon } from "@/components/ui/icons"
+import { FreeBsdIcon, OpenBsdIcon, TuxIcon, WebSocketIcon, WindowsIcon } from "@/components/ui/icons"
 import { Separator } from "@/components/ui/separator"
+import { SystemTags } from "@/components/tags/tag-badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ConnectionType, connectionTypeLabels, Os, SystemStatus } from "@/lib/enums"
 import { cn, formatBytes, getHostDisplayValue, secondsToUptimeString, toFixedFloat } from "@/lib/utils"
@@ -84,6 +85,11 @@ export default function InfoBar({
 				value: osName || kernel,
 				label: osName ? kernel : undefined,
 			},
+			[Os.OpenBSD]: {
+				Icon: OpenBsdIcon,
+				value: osName || `OpenBSD ${kernel}`,
+				label: osName ? kernel : undefined,
+			},
 		}
 
 		const info = [
@@ -96,7 +102,7 @@ export default function InfoBar({
 				hide: hostname === system.host || hostname === system.name,
 			},
 			{ value: secondsToUptimeString(system.info.u), Icon: ClockArrowUp, label: t`Uptime`, hide: !system.info.u },
-			osInfo[os],
+			osInfo[os] ?? osInfo[Os.Linux],
 			{
 				// 0 means the agent did not report a socket count
 				value: sockets > 1 ? `${sockets}x ${cpuModel}` : cpuModel,
@@ -135,7 +141,10 @@ export default function InfoBar({
 		<Card>
 			<div className="grid xl:flex xl:gap-4 px-4 sm:px-6 pt-3 sm:pt-4 pb-5">
 				<div className="min-w-0">
-					<h1 className="text-2xl sm:text-[1.6rem] font-semibold mb-1.5">{system.name}</h1>
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-1.5">
+						<h1 className="text-2xl sm:text-[1.6rem] font-semibold">{system.name}</h1>
+						<SystemTags tags={system.tags ?? undefined} navigateHome className="flex-wrap" />
+					</div>
 					<div className="flex xl:flex-wrap items-center py-4 xl:p-0 -mt-3 xl:mt-1 gap-3 text-sm text-nowrap opacity-90 max-xl:overflow-x-auto scrollbar-hide -mx-4 px-4 xl:mx-0">
 						<Tooltip>
 							<TooltipTrigger asChild>
