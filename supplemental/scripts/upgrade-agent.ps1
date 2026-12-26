@@ -73,6 +73,7 @@ function Find-NSSM {
         "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\NSSM.NSSM*\nssm.exe",
         "$env:ProgramFiles\WinGet\Packages\NSSM.NSSM*\nssm.exe",
         "${env:ProgramFiles(x86)}\WinGet\Packages\NSSM.NSSM*\nssm.exe",
+        "$env:ProgramFiles\beszel-agent\nssm.exe",
         "$env:SystemDrive\Users\*\scoop\apps\nssm\current\nssm.exe"
     )
     
@@ -203,11 +204,12 @@ function Update-ServicePath {
     param (
         [Parameter(Mandatory=$true)]
         [string]$NewAgentPath,
-        [string]$NSSMPath = ""
+        [string]$NSSMPath = "",
+        [string]$CurrentAgentPath = ""
     )
-    
+
     Write-Host "Updating beszel-agent service path..."
-    
+
     # Determine the NSSM executable to use
     $nssmCommand = "nssm"
     if ($NSSMPath -and (Test-Path $NSSMPath)) {
@@ -216,15 +218,27 @@ function Update-ServicePath {
     } elseif (-not (Test-CommandExists "nssm")) {
         throw "NSSM is not available in PATH and no valid NSSMPath was provided"
     }
-    
+
+    # If the service runs the staged copy in Program Files, update the binary
+    # in place instead of pointing the service back at the package path.
+    $serviceAgentPath = Join-Path $env:ProgramFiles "beszel-agent\beszel-agent.exe"
+    if ($CurrentAgentPath -eq $serviceAgentPath) {
+        Copy-Item -Path $NewAgentPath -Destination $serviceAgentPath -Force
+        Write-Host "Staged agent binary updated: $serviceAgentPath"
+
+        # Start the service
+        Start-BeszelAgentService -NSSMPath $nssmCommand
+        return
+    }
+
     # Update the application path
     & $nssmCommand set beszel-agent Application $NewAgentPath
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to update beszel-agent service path"
     }
-    
+
     Write-Host "Service path updated to: $NewAgentPath"
-    
+
     # Start the service
     Start-BeszelAgentService -NSSMPath $nssmCommand
 }
@@ -386,7 +400,7 @@ try {
     
     # Update service path (requires admin)
     if ($isAdmin -or $Elevated) {
-        Update-ServicePath -NewAgentPath $newAgentPath -NSSMPath $nssmPath
+        Update-ServicePath -NewAgentPath $newAgentPath -NSSMPath $nssmPath -CurrentAgentPath $currentConfig.CurrentPath
         
         Write-Host ""
         Write-Host "Upgrade completed successfully!" -ForegroundColor Green

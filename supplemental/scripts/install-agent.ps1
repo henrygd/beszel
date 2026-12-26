@@ -95,7 +95,7 @@ function Find-NSSM {
     if ($nssmCmd) {
         return $nssmCmd.Source
     }
-    
+
     # Common installation paths to check
     $commonPaths = @(
         "$env:USERPROFILE\scoop\apps\nssm\current\nssm.exe",
@@ -103,6 +103,7 @@ function Find-NSSM {
         "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\NSSM.NSSM*\nssm.exe",
         "$env:ProgramFiles\WinGet\Packages\NSSM.NSSM*\nssm.exe",
         "${env:ProgramFiles(x86)}\WinGet\Packages\NSSM.NSSM*\nssm.exe",
+        "$env:ProgramFiles\beszel-agent\nssm.exe",
         "$env:SystemDrive\Users\*\scoop\apps\nssm\current\nssm.exe"
     )
     
@@ -314,6 +315,28 @@ function Install-WithWinGet {
 
 #region Service Configuration
 
+# Function to restrict the service Parameters registry key to SYSTEM and
+# Administrators. NSSM stores KEY/TOKEN/HUB_URL/PORT in AppEnvironmentExtra
+# under this key, and the inherited ACL would otherwise let any standard user
+# read them.
+function Protect-ServiceParametersKey {
+    $parametersPath = "HKLM:\SYSTEM\CurrentControlSet\Services\beszel-agent\Parameters"
+    if (-not (Test-Path $parametersPath)) {
+        return
+    }
+
+    try {
+        $acl = New-Object System.Security.AccessControl.RegistrySecurity
+        $acl.SetAccessRuleProtection($true, $false)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule("NT AUTHORITY\SYSTEM", "FullControl", "ContainerInherit", "None", "Allow")))
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule("BUILTIN\Administrators", "FullControl", "ContainerInherit", "None", "Allow")))
+        Set-Acl -Path $parametersPath -AclObject $acl
+    } catch {
+        Write-Host "Warning: could not restrict the service Parameters registry key: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host "Hub TOKEN and KEY may be readable by standard users." -ForegroundColor Yellow
+    }
+}
+
 # Function to install and configure the NSSM service
 function Install-NSSMService {
     param (
@@ -342,6 +365,14 @@ function Install-NSSMService {
         throw "NSSM is not available in PATH and no valid NSSMPath was provided"
     }
     
+    # The service runs as LocalSystem, so it must not execute binaries that a
+    # standard user can replace. Stage the agent (and nssm.exe, which becomes
+    # the service binary) in an admin-only directory and point the service at
+    # the staged copies.
+    $serviceBinDir = Join-Path $env:ProgramFiles "beszel-agent"
+    $serviceAgentPath = Join-Path $serviceBinDir "beszel-agent.exe"
+    $serviceNssmPath = Join-Path $serviceBinDir "nssm.exe"
+
     # Check if service already exists
     $existingService = Get-Service -Name "beszel-agent" -ErrorAction SilentlyContinue
     if ($existingService) {
@@ -351,12 +382,25 @@ function Install-NSSMService {
         $pathNeedsUpdate = $true
         try {
             $currentPath = & $nssmCommand get beszel-agent Application
-            if ($LASTEXITCODE -eq 0 -and $currentPath.Trim() -eq $AgentPath) {
+            if ($LASTEXITCODE -eq 0 -and $currentPath.Trim() -eq $serviceAgentPath) {
+                # The service already runs the staged binary. Refresh the staged
+                # copy if the installed package is different (e.g. scoop/winget
+                # updated it since the service was installed).
+                if ((Get-FileHash -Path $AgentPath -ErrorAction SilentlyContinue).Hash -ne (Get-FileHash -Path $serviceAgentPath -ErrorAction SilentlyContinue).Hash) {
+                    Write-Host "Updating staged agent binary..."
+                    if ($existingService.Status -eq "Running") {
+                        & $nssmCommand stop beszel-agent
+                    }
+                    Copy-Item -Path $AgentPath -Destination $serviceAgentPath -Force
+                }
+
                 Write-Host "Service path is already correct. Updating environment variables..."
                 & $nssmCommand set beszel-agent AppEnvironmentExtra "+KEY=$Key"
                 if ($TokenProvided) { & $nssmCommand set beszel-agent AppEnvironmentExtra "+TOKEN=$Token" }
                 if ($UrlProvided) { & $nssmCommand set beszel-agent AppEnvironmentExtra "+HUB_URL=$HubUrl" }
                 if ($PortProvided) { & $nssmCommand set beszel-agent AppEnvironmentExtra "+PORT=$Port" }
+
+                Protect-ServiceParametersKey
 
                 # Restart the service so the running process picks up the new environment variables
                 if ($existingService.Status -eq "Running") {
@@ -368,7 +412,7 @@ function Install-NSSMService {
 
             Write-Host "Service path needs updating. Stopping and removing existing service..."
             Write-Host "  Current path: $($currentPath.Trim())"
-            Write-Host "  New path: $AgentPath"
+            Write-Host "  New path: $serviceAgentPath"
         } catch {
             Write-Host "Could not retrieve current service path, will recreate service: $($_.Exception.Message)" -ForegroundColor Yellow
             Write-Host "Service path needs updating. Stopping and removing existing service..."
@@ -381,18 +425,38 @@ function Install-NSSMService {
             Write-Host "Warning: Failed to remove existing service: $($_.Exception.Message)" -ForegroundColor Yellow
         }
     }
-    
-    & $nssmCommand install beszel-agent $AgentPath
+
+    # Stage the agent binary in the admin-only directory
+    if (-not (Test-Path $serviceBinDir)) {
+        New-Item -ItemType Directory -Path $serviceBinDir -Force | Out-Null
+    }
+    if ($AgentPath -ne $serviceAgentPath) {
+        Copy-Item -Path $AgentPath -Destination $serviceAgentPath -Force
+    }
+
+    & $nssmCommand install beszel-agent $serviceAgentPath
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to install beszel-agent service"
     }
-    
+
+    # Point the service binary at a staged copy of nssm.exe. `nssm install`
+    # registers the real executable that performed the install (a shim or link
+    # resolves to it), so read ImagePath back to find the file to copy.
+    $imagePath = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\beszel-agent" -Name ImagePath -ErrorAction SilentlyContinue).ImagePath
+    if ($imagePath) {
+        $sourceNssmPath = $imagePath.Trim('"').Trim("'")
+        if ($sourceNssmPath -and $sourceNssmPath -ne $serviceNssmPath -and (Test-Path $sourceNssmPath)) {
+            Copy-Item -Path $sourceNssmPath -Destination $serviceNssmPath -Force
+            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\beszel-agent" -Name ImagePath -Value "`"$serviceNssmPath`""
+        }
+    }
+
     Write-Host "Configuring service environment variables..."
     & $nssmCommand set beszel-agent AppEnvironmentExtra "+KEY=$Key"
     & $nssmCommand set beszel-agent AppEnvironmentExtra "+TOKEN=$Token"
     & $nssmCommand set beszel-agent AppEnvironmentExtra "+HUB_URL=$HubUrl"
     & $nssmCommand set beszel-agent AppEnvironmentExtra "+PORT=$Port"
-    
+
     # Configure log files
     $logDir = "$env:ProgramData\beszel-agent\logs"
     if (-not (Test-Path $logDir)) {
@@ -401,6 +465,10 @@ function Install-NSSMService {
     $logFile = "$logDir\beszel-agent.log"
     & $nssmCommand set beszel-agent AppStdout $logFile
     & $nssmCommand set beszel-agent AppStderr $logFile
+
+    # AppEnvironmentExtra holds the hub token and SSH key, so the Parameters
+    # key must not stay readable by standard users.
+    Protect-ServiceParametersKey
 }
 
 # Function to configure firewall rules

@@ -60,6 +60,8 @@
 
 - Add a swap I/O chart on Linux, show the swap chart if swap was used at any point in the chart range, and add a view option to always show it (#2015)
 
+- Run the Windows agent service from a protected directory and restrict its registry key to administrators (#3057)
+
 - Add an OS column to the systems table, with icons for common Linux distros (#2438)
 
 - Prefer hybrid post-quantum SSH key exchange (mlkem768x25519-sha256) between hub and agent, with curve25519-sha256 kept as the fallback for older versions (#3055)
