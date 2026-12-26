@@ -707,6 +707,39 @@ func TestRefreshExplicitTypeIsNotRetried(t *testing.T) {
 	assert.Equal(t, []string{"-d scsi -a --json=c -n standby /dev/sda"}, fake.deviceCalls())
 }
 
+// The one-time wake pass also keeps an explicit SMART_DEVICES type authoritative:
+// it wakes with that type only and never falls back to sat.
+func TestRefreshExplicitTypeStandbyKeepsType(t *testing.T) {
+	t.Setenv("SMART_DEVICES", "/dev/sda:scsi")
+	noSerial := fakeResponse{output: `{"smartctl":{"exit_status":2},"device":{"name":"/dev/sda","type":"scsi","protocol":"SCSI"}}`, exit: 2}
+	fake := &fakeSmartctl{
+		scan: scanOf(),
+		responses: map[string]fakeResponse{
+			"scsi /dev/sda": {output: standbyOutput, exit: 2},
+		},
+		wake: map[string]fakeResponse{
+			"scsi /dev/sda": noSerial,
+			"sat /dev/sda":  {output: string(readSmartFixture(t, "sat.json"))},
+		},
+	}
+	sm := newFakeSmartManager(t, fake)
+
+	complete, err := sm.Refresh(false)
+	assert.False(t, complete)
+	assert.ErrorContains(t, err, "exit status 2")
+	assert.Empty(t, sm.GetCurrentData())
+	assert.Equal(t, []string{
+		"-d scsi -a --json=c -n standby /dev/sda",
+		"-d scsi -a --json=c /dev/sda",
+	}, fake.deviceCalls())
+
+	fake.calls = nil
+	complete, err = sm.Refresh(false)
+	assert.False(t, complete)
+	assert.ErrorIs(t, err, errNoValidSmartData)
+	assert.Equal(t, []string{"-d scsi -a --json=c -n standby /dev/sda"}, fake.deviceCalls())
+}
+
 // NVMe controllers that reject SMART queries fall back to their namespace,
 // which is then queried directly on later refreshes (#1504, #2597).
 func TestRefreshNvmeNamespaceFallback(t *testing.T) {
@@ -890,8 +923,9 @@ func TestRefreshWakeFailureNotRetried(t *testing.T) {
 	}
 }
 
-// A failed wake query moves on to the next attempt, which runs with -n standby
-// against the now-awake disk (#2295).
+// A failed wake query moves on to the next attempt as part of the same
+// one-time wake pass. That attempt also runs without -n standby: the wake
+// query may have used the wrong type for the disk (#2295, #3080).
 func TestRefreshWakeFallsBackToSat(t *testing.T) {
 	fake := &fakeSmartctl{
 		scan: scanOf("/dev/sda:scsi"),
@@ -910,8 +944,96 @@ func TestRefreshWakeFallsBackToSat(t *testing.T) {
 	assert.Equal(t, []string{
 		"-a --json=c -n standby /dev/sda",
 		"-a --json=c /dev/sda",
+		"-d sat -a --json=c -l devstat /dev/sda",
+	}, fake.deviceCalls())
+}
+
+// A scsi-scanned disk that is in standby when the agent starts must still be
+// collected. The wake query for the auto-detected type fails, so the sat
+// attempt runs in the same one-time wake pass and reads the disk (#3080).
+func TestRefreshScsiWakePassReachesSat(t *testing.T) {
+	standby := fakeResponse{output: standbyOutput, exit: 2}
+	noSerial := fakeResponse{output: `{"smartctl":{"exit_status":2},"device":{"name":"/dev/sda","type":"scsi","protocol":"SCSI"}}`, exit: 2}
+	fake := &fakeSmartctl{
+		scan: scanOf("/dev/sda:scsi"),
+		responses: map[string]fakeResponse{
+			" /dev/sda":    standby,
+			"sat /dev/sda": standby,
+		},
+		wake: map[string]fakeResponse{
+			" /dev/sda":    noSerial,
+			"sat /dev/sda": {output: string(readSmartFixture(t, "sat.json"))},
+		},
+	}
+	sm := newFakeSmartManager(t, fake)
+
+	complete, err := sm.Refresh(false)
+	require.NoError(t, err)
+	assert.True(t, complete)
+	assert.Equal(t, "TOSHIBA MG03ACA200", sm.GetCurrentData()["Z4K2A01FS"].ModelName)
+	assert.Equal(t, "sat", sm.GetCurrentData()["Z4K2A01FS"].DiskType)
+	assert.Equal(t, []string{
+		"-a --json=c -n standby /dev/sda",
+		"-a --json=c /dev/sda",
+		"-d sat -a --json=c -l devstat /dev/sda",
+	}, fake.deviceCalls())
+
+	// The sat attempt is remembered, so the next refresh asks only that type.
+	fake.calls = nil
+	complete, err = sm.Refresh(false)
+	require.NoError(t, err)
+	assert.True(t, complete)
+	assert.Equal(t, []string{"-d sat -a --json=c -l devstat -n standby /dev/sda"}, fake.deviceCalls())
+}
+
+// The one-time wake pass can fail. On a later refresh the scsi attempt still
+// reports standby, but the remaining sat attempt must be tried instead of
+// returning errStandby immediately. Once the sat query works, never wake the
+// disk again (#3080).
+func TestRefreshScsiStandbyTriesSatAfterWake(t *testing.T) {
+	standby := fakeResponse{output: standbyOutput, exit: 2}
+	noSerial := fakeResponse{output: `{"smartctl":{"exit_status":2},"device":{"name":"/dev/sda","type":"scsi","protocol":"SCSI"}}`, exit: 2}
+	fake := &fakeSmartctl{
+		scan: scanOf("/dev/sda:scsi"),
+		responses: map[string]fakeResponse{
+			" /dev/sda":    standby,
+			"sat /dev/sda": noSerial,
+		},
+		wake: map[string]fakeResponse{
+			" /dev/sda":    noSerial,
+			"sat /dev/sda": noSerial,
+		},
+	}
+	sm := newFakeSmartManager(t, fake)
+
+	// The first collection spends the once-per-run wake pass and gets nothing.
+	complete, err := sm.Refresh(false)
+	assert.False(t, complete)
+	assert.ErrorContains(t, err, "exit status 2")
+	assert.Empty(t, sm.GetCurrentData())
+
+	// The disk is readable through sat now, while the scsi attempt still reports
+	// standby. The sat query runs with -n standby and succeeds.
+	fake.calls = nil
+	fake.responses["sat /dev/sda"] = fakeResponse{output: string(readSmartFixture(t, "sat.json"))}
+	complete, err = sm.Refresh(false)
+	require.NoError(t, err)
+	assert.True(t, complete)
+	assert.Equal(t, "sat", sm.GetCurrentData()["Z4K2A01FS"].DiskType)
+	assert.Equal(t, []string{
+		"-a --json=c -n standby /dev/sda",
 		"-d sat -a --json=c -l devstat -n standby /dev/sda",
 	}, fake.deviceCalls())
+
+	// The next refresh starts with the sat attempt that worked and reuses its
+	// reading while the disk is asleep, without waking it.
+	fake.calls = nil
+	fake.responses["sat /dev/sda"] = standby
+	complete, err = sm.Refresh(false)
+	require.NoError(t, err)
+	assert.True(t, complete)
+	assert.Equal(t, "PASSED", sm.GetCurrentData()["Z4K2A01FS"].SmartStatus)
+	assert.Equal(t, []string{"-d sat -a --json=c -l devstat -n standby /dev/sda"}, fake.deviceCalls())
 }
 
 // Data is rebuilt on each refresh, so a removed disk disappears.
