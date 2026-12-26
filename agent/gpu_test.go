@@ -2238,6 +2238,96 @@ func TestGPUCollectorValidDataResetsBackoffOnFailedExit(t *testing.T) {
 	assert.Equal(t, []time.Duration{retryWaitTime, retryWaitTime, retryWaitTime, retryWaitTime}, waits)
 }
 
+const rocmSmiSample = `{"card0": {"Temperature (Sensor edge) (C)": "49.0", "Current Socket Graphics Package Power (W)": "28.159", "GPU use (%)": "0", "VRAM Total Memory (B)": "536870912", "VRAM Total Used Memory (B)": "445550592", "Card Series": "Rembrandt [Radeon 680M]", "GUID": "34756"}}` + "\n"
+
+// rocm-smi is polled. Occasional failed runs spread over a long uptime must not add up
+// and stop collection: a run with valid data resets the failure count, even when the
+// tool exits non-zero after printing it.
+func TestGPUCollectorPollKeepsRunningWithIntermittentFailures(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	argsFile := gpuCommandFixture(t, dir, rocmSmiCmd, rocmSmiSample)
+	base := strings.TrimSuffix(argsFile, ".args")
+
+	const interval = 4300 * time.Millisecond
+	const runs = 4 * (maxFailureRetries + 1)
+	var waits []time.Duration
+	gm := &GPUManager{GpuDataMap: make(map[string]*system.GPUData)}
+	collector := &gpuCollector{
+		name:    rocmSmiCmd,
+		bufSize: 10 * 1024,
+		parse:   gm.parseAmdData,
+		// Each wait sets up the next run: alternate a failed run with no output and a
+		// run that prints valid data but exits non-zero.
+		sleep: func(d time.Duration) {
+			waits = append(waits, d)
+			if len(waits) == runs {
+				runtime.Goexit()
+			}
+			output := []byte(rocmSmiSample)
+			if len(waits)%2 == 1 {
+				output = nil
+			}
+			assert.NoError(t, os.WriteFile(base+".stdout", output, 0600))
+			assert.NoError(t, os.WriteFile(base+".fail", nil, 0600))
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		collector.poll(interval)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("collector did not get through the runs")
+	}
+
+	// more than maxFailureRetries failures in total, but never consecutive
+	require.Len(t, waits, runs, "collector stopped early")
+	for _, wait := range waits {
+		assert.Equal(t, interval, wait)
+	}
+	gm.Lock()
+	defer gm.Unlock()
+	assert.Contains(t, gm.GpuDataMap, "34756")
+}
+
+// A host where rocm-smi never produces data still stops polling after
+// maxFailureRetries consecutive failures.
+func TestGPUCollectorPollStopsAfterConsecutiveFailures(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	gpuCommandFixture(t, dir, rocmSmiCmd, "ERROR: No AMD GPUs specified\n")
+
+	var waits []time.Duration
+	gm := &GPUManager{GpuDataMap: make(map[string]*system.GPUData)}
+	collector := &gpuCollector{
+		name:    rocmSmiCmd,
+		bufSize: 10 * 1024,
+		parse:   gm.parseAmdData,
+		sleep: func(d time.Duration) {
+			waits = append(waits, d)
+			if len(waits) > 2*maxFailureRetries {
+				runtime.Goexit()
+			}
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		collector.poll(time.Second)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("collector did not stop")
+	}
+
+	// stopped after the (maxFailureRetries+1)th failed run, without waiting again
+	assert.Len(t, waits, maxFailureRetries)
+}
+
 func TestGPURetryDelay(t *testing.T) {
 	tests := []struct {
 		failures int
