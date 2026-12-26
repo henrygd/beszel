@@ -32,6 +32,31 @@ func TestCheckNotificationAddress(t *testing.T) {
 	}
 }
 
+func TestCheckNotificationAddressNAT64(t *testing.T) {
+	for _, host := range []string{
+		"64:ff9b::7f00:1",    // 127.0.0.1
+		"64:ff9b::a00:1",     // 10.0.0.1
+		"64:ff9b::c0a8:1",    // 192.168.0.1
+		"64:ff9b::a9fe:a9fe", // 169.254.169.254
+		"64:ff9b::6440:1",    // 100.64.0.1
+		"64:ff9b::",          // 0.0.0.0
+		"64:ff9b::ffff:ffff", // 255.255.255.255
+		"64:ff9b:1::a00:1",   // local-use prefix
+		"64:ff9b:1::808:808", // local-use prefix, even for a public address
+	} {
+		t.Run(host, func(t *testing.T) {
+			if err := checkNotificationAddress(net.JoinHostPort(host, "80")); !errors.Is(err, errInternalDestination) {
+				t.Fatalf("expected blocked address, got %v", err)
+			}
+		})
+	}
+	for _, host := range []string{"64:ff9b::808:808", "64:ff9b::101:101"} { // 8.8.8.8, 1.1.1.1
+		if err := checkNotificationAddress(net.JoinHostPort(host, "443")); err != nil {
+			t.Errorf("public address behind NAT64 %s: %v", host, err)
+		}
+	}
+}
+
 func TestPublicNotificationBlocksInternalRequests(t *testing.T) {
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
