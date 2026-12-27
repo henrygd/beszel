@@ -172,6 +172,42 @@ func TestPoolKernelStatsIOStatsErrorDoesNotFallback(t *testing.T) {
 	require.Error(t, err)
 }
 
+// A root vdev is briefly closed while a healthy pool is reopened (e.g. when a
+// scrub starts), which the kernel reports as OFFLINE. See issue #3124.
+func TestPoolKernelStatsIgnoresTransitionalState(t *testing.T) {
+	root := t.TempDir()
+	oldPath := procZfsPath
+	procZfsPath = root
+	t.Cleanup(func() { procZfsPath = oldPath })
+
+	poolDir := filepath.Join(root, "tank")
+	require.NoError(t, os.MkdirAll(poolDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(poolDir, "io"), []byte(
+		"11 3 0x00 1 80 0 0\n"+
+			"nread nwritten reads writes wtime wlentime wupdate rtime rlentime rupdate wcnt rcnt\n"+
+			"1000 2000 22 978 0 0 0 0 0 0 0 0\n",
+	), 0o644))
+
+	for state, want := range map[string]string{
+		"OFFLINE":       "",
+		"TRANSITIONING": "",
+		"ONLINE":        "ONLINE",
+		"DEGRADED":      "DEGRADED",
+		"FAULTED":       "FAULTED",
+		"UNAVAIL":       "UNAVAIL",
+		"REMOVED":       "REMOVED",
+		"SUSPENDED":     "SUSPENDED",
+	} {
+		t.Run(state, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(filepath.Join(poolDir, "state"), []byte(state+"\n"), 0o644))
+			stats, err := PoolKernelStats()
+			require.NoError(t, err)
+			require.Len(t, stats, 1)
+			assert.Equal(t, PoolKernelStat{Name: "tank", Health: want, NRead: 1000, NWrite: 2000}, stats[0])
+		})
+	}
+}
+
 func TestPoolKernelStatsNoZfs(t *testing.T) {
 	oldPath := procZfsPath
 	procZfsPath = t.TempDir()

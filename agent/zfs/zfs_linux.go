@@ -107,7 +107,7 @@ func PoolKernelStats() ([]PoolKernelStat, error) {
 			return nil, err
 		}
 		pools = append(pools, PoolKernelStat{
-			Name: filepath.Base(poolDir), Health: strings.ToUpper(strings.TrimSpace(string(state))),
+			Name: filepath.Base(poolDir), Health: parsePoolState(state),
 			NRead: nread, NWrite: nwrite,
 		})
 	}
@@ -115,6 +115,20 @@ func PoolKernelStats() ([]PoolKernelStat, error) {
 		return nil, ErrNoZfs
 	}
 	return pools, nil
+}
+
+// parsePoolState normalizes a pool "state" kstat. The kernel reads it without
+// locking, so it can observe a healthy pool while its root vdev is closed and
+// reopened (at scrub start, for example) and report OFFLINE, or TRANSITIONING
+// during import/export. An imported pool never settles in either state, so both
+// are returned as unknown and callers fall back to the last known health.
+func parsePoolState(state []byte) string {
+	switch health := strings.ToUpper(strings.TrimSpace(string(state))); health {
+	case "OFFLINE", "TRANSITIONING":
+		return ""
+	default:
+		return health
+	}
 }
 
 // readPoolCounters supports the ZFS kernel interfaces. OpenZFS 2.3+ exposes

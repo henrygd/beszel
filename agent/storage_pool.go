@@ -33,6 +33,7 @@ const poolStatsRefreshInterval = time.Minute
 var btrfsFilesystems = btrfs.Filesystems
 
 type poolKernelSample struct {
+	health string // last known health, empty until one is observed
 	nread  uint64
 	nwrite uint64
 	at     time.Time
@@ -236,8 +237,14 @@ func (b *poolBackend) kernelStats() (map[string]zfs.PoolKernelStat, map[string]z
 	rates := make(map[string]zfs.PoolIoStats, len(stats))
 	nextSamples := make(map[string]poolKernelSample, len(stats))
 	for _, stat := range stats {
+		previous, ok := b.kernelSamples[stat.Name]
+		if stat.Health == "" {
+			// The state is unknown while a pool is reopened. Keep the last known
+			// one, since the cached pool inventory may predate a health change.
+			stat.Health = previous.health
+		}
 		byName[stat.Name] = stat
-		if previous, ok := b.kernelSamples[stat.Name]; ok && now.After(previous.at) &&
+		if ok && now.After(previous.at) &&
 			stat.NRead >= previous.nread && stat.NWrite >= previous.nwrite {
 			seconds := now.Sub(previous.at).Seconds()
 			rates[stat.Name] = zfs.PoolIoStats{
@@ -245,7 +252,7 @@ func (b *poolBackend) kernelStats() (map[string]zfs.PoolKernelStat, map[string]z
 				NWrite: uint64(float64(stat.NWrite-previous.nwrite) / seconds),
 			}
 		}
-		nextSamples[stat.Name] = poolKernelSample{nread: stat.NRead, nwrite: stat.NWrite, at: now}
+		nextSamples[stat.Name] = poolKernelSample{health: stat.Health, nread: stat.NRead, nwrite: stat.NWrite, at: now}
 	}
 	b.kernelSamples = nextSamples
 	return byName, rates
