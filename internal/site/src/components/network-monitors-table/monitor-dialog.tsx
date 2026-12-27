@@ -27,7 +27,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ChevronDownIcon, GlobeIcon, ListIcon, type LucideIcon, PlusIcon, SearchIcon, ServerIcon } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
 import { $systems } from "@/lib/stores"
-import { cn, supportsNetworkMonitors } from "@/lib/utils"
+import { cn, supportsMonitorOptions, supportsNetworkMonitors } from "@/lib/utils"
 import { formatMonitorFields, getMonitorLabel, isHttpsTarget, parseMonitorFields } from "@/lib/network-monitor-utils"
 import type { NetworkMonitorRecord } from "@/types"
 import type { ClientResponseError } from "pocketbase"
@@ -596,6 +596,11 @@ export function AddMonitorDialog({ systemId, monitors }: { systemId?: string; mo
 				const usedNames = new Set(systemMonitors.map((monitor) => monitor.name).filter(Boolean))
 				const newPayloads: typeof payloads = []
 
+				const systemRecord = systems.find((s) => s.id === system)
+				if (systemRecord && !supportsMonitorOptions(systemRecord) && payloads.some((payload) => payload.ipVersion)) {
+					throw new Error(`The agent on ${systemRecord.name} must be updated to use an IP version.`)
+				}
+
 				for (const payload of payloads) {
 					const monitorKey = getMonitorIdentityKey(payload)
 					if (existingMonitorKeys.has(monitorKey)) {
@@ -840,6 +845,10 @@ function MonitorDialogContent({
 	// Bare hostnames are normalized to https, so they can also skip verification.
 	const usesTls = protocol === "http" && !/^http:\/\//i.test(target.trim())
 
+	// Older agents ignore the IP version and status codes, so hide the fields if any target system has one.
+	const targetSystemIds = systemId ? [systemId] : isEditing ? [selectedSystemId] : Array.from(selectedSystemIds)
+	const optionsSupported = systems.every((sys) => !targetSystemIds.includes(sys.id) || supportsMonitorOptions(sys))
+
 	// When the dialog is opened, initialize form fields with monitor values (if editing) or defaults (if adding).
 	useEffect(() => {
 		if (!open) {
@@ -878,8 +887,8 @@ function MonitorDialogContent({
 					server: protocol === "dns" ? server.trim() : "",
 					interval: monitorInterval,
 					skipTlsVerify,
-					ipVersion,
-					statusCodes,
+					ipVersion: optionsSupported ? ipVersion : 0,
+					statusCodes: optionsSupported ? statusCodes : "",
 				},
 				monitor ? monitor.enabled : true
 			)
@@ -1035,32 +1044,37 @@ function MonitorDialogContent({
 						</p>
 					</div>
 				)}
-				<div className="grid gap-2">
-					<Label>
-						<Trans>IP Version</Trans>
-					</Label>
-					<Select value={String(ipVersion)} onValueChange={(value) => setIpVersion(Number(value) as MonitorIPVersion)}>
-						<SelectTrigger>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="0">
-								<Trans>Auto</Trans>
-							</SelectItem>
-							<SelectItem value="4">IPv4</SelectItem>
-							<SelectItem value="6">IPv6</SelectItem>
-						</SelectContent>
-					</Select>
-					{protocol === "dns" && ipVersion !== 0 && (
-						<p className="text-xs text-muted-foreground">
-							{ipVersion === 4 ? (
-								<Trans>Checks that an A record exists.</Trans>
-							) : (
-								<Trans>Checks that an AAAA record exists.</Trans>
-							)}
-						</p>
-					)}
-				</div>
+				{optionsSupported && (
+					<div className="grid gap-2">
+						<Label>
+							<Trans>IP Version</Trans>
+						</Label>
+						<Select
+							value={String(ipVersion)}
+							onValueChange={(value) => setIpVersion(Number(value) as MonitorIPVersion)}
+						>
+							<SelectTrigger>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="0">
+									<Trans>Auto</Trans>
+								</SelectItem>
+								<SelectItem value="4">IPv4</SelectItem>
+								<SelectItem value="6">IPv6</SelectItem>
+							</SelectContent>
+						</Select>
+						{protocol === "dns" && ipVersion !== 0 && (
+							<p className="text-xs text-muted-foreground">
+								{ipVersion === 4 ? (
+									<Trans>Checks that an A record exists.</Trans>
+								) : (
+									<Trans>Checks that an AAAA record exists.</Trans>
+								)}
+							</p>
+						)}
+					</div>
+				)}
 				<div className="grid gap-2">
 					<Label>
 						<Trans>Interval (seconds)</Trans>
@@ -1074,7 +1088,7 @@ function MonitorDialogContent({
 						required
 					/>
 				</div>
-				{protocol === "http" && (
+				{protocol === "http" && optionsSupported && (
 					<div className="grid gap-2">
 						<Label htmlFor="monitor-status-codes">
 							<Trans>Accepted status codes</Trans>

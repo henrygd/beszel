@@ -6,7 +6,9 @@ mock.module("@lingui/core/macro", () => ({
 }))
 
 const { i18n } = await import("@lingui/core")
-const { debounceByKey, formatCompactCount, formatMicroseconds } = await import("../src/lib/utils")
+const { debounceByKey, formatCompactCount, formatMicroseconds, supportsMonitorOptions } = await import(
+	"../src/lib/utils"
+)
 
 describe("formatCompactCount", () => {
 	test("rounds to the nearest value instead of up", () => {
@@ -82,6 +84,17 @@ describe("formatMicroseconds", () => {
 		expect(formatMicroseconds(Number.NaN)).toBe("-")
 		expect(formatMicroseconds(Number.POSITIVE_INFINITY)).toBe("-")
 		expect(formatMicroseconds(Number.NEGATIVE_INFINITY)).toBe("-")
+	})
+})
+
+describe("supportsMonitorOptions", () => {
+	test("requires agent 0.22.0", () => {
+		const supports = (v?: string) =>
+			supportsMonitorOptions({ info: { v } } as Parameters<typeof supportsMonitorOptions>[0])
+		expect(supports("0.21.2")).toBe(false)
+		expect(supports("0.22.0")).toBe(true)
+		expect(supports("0.22.0-beta.1")).toBe(true)
+		expect(supports(undefined)).toBe(false)
 	})
 })
 

@@ -73,16 +73,61 @@ func TestNetworkMonitorSyncSkipsOlderAgents(t *testing.T) {
 	}
 }
 
-func TestNetworkMonitorSyncIPVersionOlderAgent(t *testing.T) {
-	// No transport: a request that is not rejected first would fail with a different error.
-	sys := &System{}
-	sys.setAgentVersion(semver.MustParse("0.21.1"))
-	_, err := sys.UpsertNetworkMonitor(monitor.Config{ID: "v6", IPVersion: monitor.IPVersion6}, true)
-	require.ErrorContains(t, err, "does not support IP version")
+func TestNetworkMonitorSyncOptionsOlderAgent(t *testing.T) {
+	version := semver.MustParse("0.21.2")
+	connections := make(chan *ws.WsConn, 1)
+	upgrader := gws.NewUpgrader(&monitorSyncServer{}, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		wsConn := ws.NewWsConnection(conn, version)
+		conn.Session().Store("wsConn", wsConn)
+		connections <- wsConn
+		conn.ReadLoop()
+	}))
+	t.Cleanup(server.Close)
+	client := &monitorSyncClient{requests: make(chan common.HubRequest[monitor.SyncRequest], 1)}
+	conn, _, err := gws.NewClient(client, &gws.ClientOption{Addr: "ws" + strings.TrimPrefix(server.URL, "http")})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.NetConn().Close() })
+	go conn.ReadLoop()
 
-	configs := []monitor.Config{{ID: "auto"}, {ID: "v4", IPVersion: monitor.IPVersion4}, {ID: "v6", IPVersion: monitor.IPVersion6}}
-	require.Equal(t, []monitor.Config{{ID: "auto"}}, withoutIPVersionConfigs(configs))
-	require.Len(t, configs, 3, "input must not be modified")
+	sys := &System{WsConn: <-connections}
+	sys.setAgentVersion(version)
+
+	for _, config := range []monitor.Config{
+		{ID: "v6", Protocol: "icmp", IPVersion: monitor.IPVersion6},
+		{ID: "codes", Protocol: "http", StatusCodes: "401"},
+	} {
+		_, err := sys.UpsertNetworkMonitor(config, true)
+		require.ErrorContains(t, err, "does not support IP version or accepted status codes")
+		require.Len(t, client.requests, 1)
+		req := (<-client.requests).Data
+		require.Equal(t, monitor.SyncActionDelete, req.Action, "a probe running with the previous options must be stopped")
+		require.Equal(t, monitor.Config{ID: config.ID}, req.Config)
+	}
+
+	supported := monitor.Config{ID: "plain", Protocol: "http"}
+	_, err = sys.UpsertNetworkMonitor(supported, false)
+	require.NoError(t, err)
+	require.Equal(t, monitor.SyncActionUpsert, (<-client.requests).Data.Action)
+}
+
+func TestWithoutNewerMonitorOptions(t *testing.T) {
+	plain := monitor.Config{ID: "plain", Protocol: "http"}
+	// Status codes only apply to HTTP monitors, so they don't matter for other protocols.
+	unusedCodes := monitor.Config{ID: "unused", Protocol: "icmp", StatusCodes: "401"}
+	configs := []monitor.Config{
+		plain,
+		{ID: "v4", Protocol: "icmp", IPVersion: monitor.IPVersion4},
+		{ID: "codes", Protocol: "http", StatusCodes: "200-299,401"},
+		unusedCodes,
+	}
+	require.Equal(t, []monitor.Config{plain, unusedCodes}, withoutNewerMonitorOptions(configs))
+	require.Len(t, configs, 4, "input must not be modified")
 }
 
 func TestNetworkMonitorReconnectSync(t *testing.T) {

@@ -487,6 +487,13 @@ export function supportsNetworkMonitors(system: Pick<SystemRecord, "info">) {
 	return compareSemVer(parseSemVer(system.info?.v), MIN_NETWORK_MONITOR_AGENT_VERSION) >= 0
 }
 
+const MIN_MONITOR_OPTIONS_AGENT_VERSION = parseSemVer("0.22.0")
+
+/** Whether the agent honors a monitor's IP version and accepted status codes. */
+export function supportsMonitorOptions(system: Pick<SystemRecord, "info">) {
+	return compareSemVer(parseSemVer(system.info?.v), MIN_MONITOR_OPTIONS_AGENT_VERSION) >= 0
+}
+
 // biome-ignore lint/suspicious/noExplicitAny: any is used to allow any function to be passed in
 export function debounce<T extends (...args: any[]) => any>(func: T, wait: number): (...args: Parameters<T>) => void {
 	let timeout: ReturnType<typeof setTimeout>
