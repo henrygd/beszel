@@ -124,9 +124,9 @@ const ChartTooltip = RechartsPrimitive.Tooltip
 
 /**
  * Max number of items listed in a chart tooltip before the list scrolls. The list's max height
- * (10.875rem) fits this many rows. Touch devices show every item, since they have no mouse wheel.
+ * (16.5rem) fits this many rows. Touch devices show every item, since they have no mouse wheel.
  */
-const TOOLTIP_LIMIT = 10
+const TOOLTIP_LIMIT = 15
 
 const ChartTooltipContent = React.forwardRef<
 	HTMLDivElement,
@@ -293,7 +293,7 @@ const ChartTooltipContent = React.forwardRef<
 						className={cn(
 							"grid gap-1.5",
 							payload.length > TOOLTIP_LIMIT &&
-								"pointer-fine:max-h-[min(50vh,10.875rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
+								"pointer-fine:max-h-[min(50vh,16.5rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
 						)}
 					>
 						{payload.map((item, index) => {
