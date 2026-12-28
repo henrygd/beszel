@@ -1,6 +1,7 @@
 package systems
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -51,6 +52,7 @@ func TestRealtimeAuthorization(t *testing.T) {
 		{"unknown system", member, `rt_metrics?options={"query":{"system":"missing"}}`, false, false},
 		{"malformed options", member, `rt_metrics?options=invalid`, false, false},
 		{"prefix variant", outsider, `rt_metrics_extra?options={"query":{"system":"target"}}`, false, false},
+		{"prefix variant member", member, `rt_metrics_extra?options={"query":{"system":"target"}}`, false, false},
 		{"shared outsider", outsider, topic, true, true},
 		{"shared guest", nil, topic, true, false},
 		{"other topic", nil, "systems/*", false, true},
@@ -99,7 +101,7 @@ func TestRealtimeAuthorization(t *testing.T) {
 			t.Helper()
 			client.Set(apis.RealtimeClientAuthKey, auth)
 			secondClient.Set(apis.RealtimeClientAuthKey, auth)
-			require.NoError(t, sm.notify(app, system, topic, []byte(`{"cpu":42}`)))
+			require.NoError(t, sm.notify(app, system, []byte(`{"cpu":42}`)))
 			if !allowed {
 				assert.Zero(t, pendingRealtimeSends(sm))
 				return
@@ -132,13 +134,18 @@ func TestRealtimeAuthorization(t *testing.T) {
 		}
 		// nothing reads from the stalled client, so its first message stays pending
 		for range 3 {
-			require.NoError(t, sm.notify(app, system, topic, []byte(`{"cpu":42}`)))
+			require.NoError(t, sm.notify(app, system, []byte(`{"cpu":42}`)))
 			receiveRealtimeMessage(t, healthy)
 			waitForRealtimeSends(t, sm, 1)
 		}
-		// disconnecting releases the pending send
-		app.SubscriptionsBroker().Unregister(stalled.Id())
+		// the stalled client catches up: its pending message is delivered
+		receiveRealtimeMessage(t, stalled)
 		waitForRealtimeSends(t, sm, 0)
+		// Disconnect only once no send is in flight. Unregister closes the
+		// channel while Send may still be blocked on it; PocketBase recovers
+		// from that, but the race detector flags it, and this happens on
+		// upstream too.
+		app.SubscriptionsBroker().Unregister(stalled.Id())
 	})
 }
 
@@ -175,8 +182,8 @@ func newRealtimeTestManager() *SystemManager {
 
 func TestRealtimeFetchesDoNotOverlapPerSystem(t *testing.T) {
 	sm := newRealtimeTestManager()
-	sm.activeSubscriptions["one"] = &subscriptionInfo{subscription: "rt_metrics_one"}
-	sm.activeSubscriptions["two"] = &subscriptionInfo{subscription: "rt_metrics_two"}
+	sm.activeSubscriptions["one"] = &subscriptionInfo{clients: map[string]struct{}{"a": {}}}
+	sm.activeSubscriptions["two"] = &subscriptionInfo{clients: map[string]struct{}{"b": {}}}
 
 	first := sm.claimRealtimeFetches()
 	require.Len(t, first, 2)
@@ -193,11 +200,11 @@ func TestRealtimeFetchesDoNotOverlapPerSystem(t *testing.T) {
 
 func TestFinishingOldRealtimeFetchDoesNotReleaseReplacement(t *testing.T) {
 	sm := newRealtimeTestManager()
-	oldInfo := &subscriptionInfo{subscription: "old"}
+	oldInfo := &subscriptionInfo{clients: map[string]struct{}{"a": {}}}
 	sm.activeSubscriptions["system"] = oldInfo
 
 	fetch := sm.claimRealtimeFetches()[0]
-	newInfo := &subscriptionInfo{subscription: "new", fetching: true}
+	newInfo := &subscriptionInfo{clients: map[string]struct{}{"b": {}}, fetching: true}
 	sm.activeSubscriptions["system"] = newInfo
 
 	sm.finishRealtimeFetch(fetch)
@@ -206,24 +213,47 @@ func TestFinishingOldRealtimeFetchDoesNotReleaseReplacement(t *testing.T) {
 
 func TestRealtimeSubscriptionLifecycle(t *testing.T) {
 	sm := newRealtimeTestManager()
-	options := subscriptions.SubscriptionOptions{Query: map[string]string{"system": "system"}}
+	topic := `rt_metrics?options={"query":{"system":"system"}}`
+	// Keep the worker bookkeeping but never actually poll a fake system.
+	t.Cleanup(sm.stopRealtimeWorker)
+	newClient := func() *subscriptions.DefaultClient {
+		c := subscriptions.NewDefaultClient()
+		c.Subscribe(topic)
+		return c
+	}
+	c1, c2 := newClient(), newClient()
+	clients := func() []string {
+		sm.realtimeMutex.Lock()
+		defer sm.realtimeMutex.Unlock()
+		info, ok := sm.activeSubscriptions["system"]
+		if !ok {
+			return nil
+		}
+		ids := make([]string, 0, len(info.clients))
+		for id := range info.clients {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 
-	sm.addRealtimeSubscription("system", "rt_metrics")
-	sm.addRealtimeSubscription("system", "rt_metrics")
+	sm.syncClientRealtimeSubscriptions(c1)
+	sm.syncClientRealtimeSubscriptions(c2)
 
 	sm.realtimeMutex.Lock()
 	firstStop := sm.realtimeWorkerStop
 	assert.True(t, sm.realtimeWorkerRun)
-	assert.Equal(t, 2, sm.activeSubscriptions["system"].connectedClients)
 	sm.realtimeMutex.Unlock()
+	assert.ElementsMatch(t, []string{c1.Id(), c2.Id()}, clients())
 
-	sm.removeRealtimeSubscription("rt_metrics", options)
+	sm.removeClientRealtimeSubscriptions(c1.Id())
 	sm.realtimeMutex.Lock()
 	assert.True(t, sm.realtimeWorkerRun)
-	assert.Equal(t, 1, sm.activeSubscriptions["system"].connectedClients)
 	sm.realtimeMutex.Unlock()
+	assert.ElementsMatch(t, []string{c2.Id()}, clients())
 
-	sm.removeRealtimeSubscription("rt_metrics", options)
+	// Unsubscribing (without disconnecting) reconciles the same way.
+	c2.Unsubscribe()
+	sm.syncClientRealtimeSubscriptions(c2)
 	sm.realtimeMutex.Lock()
 	assert.False(t, sm.realtimeWorkerRun)
 	assert.Empty(t, sm.activeSubscriptions)
@@ -235,10 +265,193 @@ func TestRealtimeSubscriptionLifecycle(t *testing.T) {
 	}
 
 	// A later subscription must get a new stop channel owned by its worker.
-	sm.addRealtimeSubscription("system", "rt_metrics")
+	sm.syncClientRealtimeSubscriptions(c1)
 	sm.realtimeMutex.Lock()
 	secondStop := sm.realtimeWorkerStop
 	assert.NotEqual(t, firstStop, secondStop)
+	assert.True(t, sm.realtimeWorkerRun)
 	sm.realtimeMutex.Unlock()
+
+	// A client holding the same system under several topics is counted once.
+	c3 := newClient()
+	c3.Subscribe(`rt_metrics?options={"headers":{"x":"1"},"query":{"system":"system"}}`)
+	c3.Subscribe("rt_metrics")
+	sm.syncClientRealtimeSubscriptions(c3)
+	assert.ElementsMatch(t, []string{c1.Id(), c3.Id()}, clients())
+	sm.removeClientRealtimeSubscriptions(c3.Id())
+	sm.removeClientRealtimeSubscriptions(c3.Id())
+	assert.ElementsMatch(t, []string{c1.Id()}, clients())
 	sm.stopRealtimeWorker()
+}
+
+func TestRealtimeConcurrentSubscribeAndDisconnect(t *testing.T) {
+	sm := newRealtimeTestManager()
+	t.Cleanup(sm.stopRealtimeWorker)
+	topic := `rt_metrics?options={"query":{"system":"system"}}`
+
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Add(1)
+		c := subscriptions.NewDefaultClient()
+		subscribed := make(chan struct{})
+		go func() {
+			c.Subscribe(topic)
+			sm.syncClientRealtimeSubscriptions(c)
+			close(subscribed)
+		}()
+		go func() {
+			defer wg.Done()
+			<-subscribed
+			sm.removeClientRealtimeSubscriptions(c.Id())
+		}()
+	}
+	wg.Wait()
+
+	sm.realtimeMutex.Lock()
+	defer sm.realtimeMutex.Unlock()
+	assert.Empty(t, sm.activeSubscriptions)
+	assert.False(t, sm.realtimeWorkerRun)
+}
+
+func TestRealtimeMultipleTopicsSameSystem(t *testing.T) {
+	t.Setenv("SHARE_ALL_SYSTEMS", "true")
+	app, err := pbtests.NewTestApp(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(app.Cleanup)
+	user := core.NewRecord(core.NewAuthCollection("users"))
+	user.Id = "member"
+	system := &System{Id: "target"}
+	sm := newRealtimeTestManager()
+	sm.systems.Set(system.Id, system)
+	sm.realtimeWorkerRun = true
+	sm.realtimeWorkerStop = make(chan struct{})
+	t.Cleanup(sm.stopRealtimeWorker)
+
+	topic1 := `rt_metrics?options={"query":{"system":"target"}}`
+	topic2 := `rt_metrics?options={"headers":{"x":"1"},"query":{"system":"target"}}`
+
+	c1 := subscriptions.NewDefaultClient()
+	c2 := subscriptions.NewDefaultClient()
+	c1.Set(apis.RealtimeClientAuthKey, user)
+	c2.Set(apis.RealtimeClientAuthKey, user)
+	app.SubscriptionsBroker().Register(c1)
+	app.SubscriptionsBroker().Register(c2)
+	defer app.SubscriptionsBroker().Unregister(c1.Id())
+	defer app.SubscriptionsBroker().Unregister(c2.Id())
+
+	subscribe := func(c *subscriptions.DefaultClient, topic string) {
+		e := &core.RealtimeSubscribeRequestEvent{
+			RequestEvent:  &core.RequestEvent{App: app, Auth: user},
+			Client:        c,
+			Subscriptions: []string{topic},
+		}
+		h := &hook.Hook[*core.RealtimeSubscribeRequestEvent]{}
+		h.BindFunc(sm.onRealtimeSubscribeRequest)
+		require.NoError(t, h.Trigger(e, func(e *core.RealtimeSubscribeRequestEvent) error {
+			c.Unsubscribe()
+			c.Subscribe(e.Subscriptions...)
+			return nil
+		}))
+	}
+
+	subscribe(c1, topic1)
+	subscribe(c2, topic2)
+
+	// Both clients must receive broadcasts on their exact subscribed topic.
+	require.NoError(t, sm.notify(app, system, []byte(`{"cpu":42}`)))
+	assert.Equal(t, topic1, receiveRealtimeMessage(t, c1).Name)
+	assert.Equal(t, topic2, receiveRealtimeMessage(t, c2).Name)
+	waitForRealtimeSends(t, sm, 0)
+
+	// One client subscribed to two topics receives both; unsubscribing one keeps the worker running.
+	subscribeMultiple := func(c *subscriptions.DefaultClient, topics ...string) {
+		e := &core.RealtimeSubscribeRequestEvent{
+			RequestEvent:  &core.RequestEvent{App: app, Auth: user},
+			Client:        c,
+			Subscriptions: topics,
+		}
+		h := &hook.Hook[*core.RealtimeSubscribeRequestEvent]{}
+		h.BindFunc(sm.onRealtimeSubscribeRequest)
+		require.NoError(t, h.Trigger(e, func(e *core.RealtimeSubscribeRequestEvent) error {
+			c.Unsubscribe()
+			c.Subscribe(e.Subscriptions...)
+			return nil
+		}))
+	}
+	sm.removeClientRealtimeSubscriptions(c2.Id())
+	app.SubscriptionsBroker().Unregister(c2.Id())
+	subscribeMultiple(c1, topic1, topic2)
+	require.NoError(t, sm.notify(app, system, []byte(`{"cpu":55}`)))
+	gotTopics := []string{receiveRealtimeMessage(t, c1).Name, receiveRealtimeMessage(t, c1).Name}
+	assert.ElementsMatch(t, []string{topic1, topic2}, gotTopics)
+	waitForRealtimeSends(t, sm, 0)
+
+	subscribeMultiple(c1, topic2)
+	sm.realtimeMutex.Lock()
+	assert.True(t, sm.realtimeWorkerRun)
+	assert.Len(t, sm.activeSubscriptions["target"].clients, 1)
+	sm.realtimeMutex.Unlock()
+	require.NoError(t, sm.notify(app, system, []byte(`{"cpu":66}`)))
+	assert.Equal(t, topic2, receiveRealtimeMessage(t, c1).Name)
+	waitForRealtimeSends(t, sm, 0)
+}
+
+func TestRealtimeDuplicateAndDiscardedSubscribe(t *testing.T) {
+	t.Setenv("SHARE_ALL_SYSTEMS", "true")
+	app, err := pbtests.NewTestApp(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(app.Cleanup)
+	user := core.NewRecord(core.NewAuthCollection("users"))
+	user.Id = "member"
+	system := &System{Id: "target"}
+	sm := newRealtimeTestManager()
+	sm.systems.Set(system.Id, system)
+	sm.realtimeWorkerRun = true
+	sm.realtimeWorkerStop = make(chan struct{})
+	t.Cleanup(sm.stopRealtimeWorker)
+
+	topic := `rt_metrics?options={"query":{"system":"target"}}`
+	client := subscriptions.NewDefaultClient()
+	client.Set(apis.RealtimeClientAuthKey, user)
+	client.Subscribe(topic)
+
+	// Re-submitting the same topic (or racing subscribe requests) must not double-count.
+	h := &hook.Hook[*core.RealtimeSubscribeRequestEvent]{}
+	h.BindFunc(sm.onRealtimeSubscribeRequest)
+	for range 2 {
+		e := &core.RealtimeSubscribeRequestEvent{
+			RequestEvent:  &core.RequestEvent{App: app, Auth: user},
+			Client:        client,
+			Subscriptions: []string{topic},
+		}
+		require.NoError(t, h.Trigger(e, func(e *core.RealtimeSubscribeRequestEvent) error {
+			client.Subscribe(e.Subscriptions...)
+			return nil
+		}))
+	}
+
+	// Disconnecting once removes the system and stops the worker.
+	sm.removeClientRealtimeSubscriptions(client.Id())
+	sm.realtimeMutex.Lock()
+	assert.Empty(t, sm.activeSubscriptions)
+	assert.False(t, sm.realtimeWorkerRun)
+	sm.realtimeMutex.Unlock()
+
+	// Subscribe completing after client.Discard() must not leak an active subscription.
+	discarded := subscriptions.NewDefaultClient()
+	discarded.Set(apis.RealtimeClientAuthKey, user)
+	e := &core.RealtimeSubscribeRequestEvent{
+		RequestEvent:  &core.RequestEvent{App: app, Auth: user},
+		Client:        discarded,
+		Subscriptions: []string{topic},
+	}
+	require.NoError(t, h.Trigger(e, func(e *core.RealtimeSubscribeRequestEvent) error {
+		discarded.Subscribe(e.Subscriptions...)
+		discarded.Discard()
+		return nil
+	}))
+	sm.realtimeMutex.Lock()
+	assert.Empty(t, sm.activeSubscriptions)
+	assert.False(t, sm.realtimeWorkerRun)
+	sm.realtimeMutex.Unlock()
 }
