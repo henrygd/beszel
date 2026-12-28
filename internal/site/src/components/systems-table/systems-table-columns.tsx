@@ -493,8 +493,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			key: "sv",
 			name: () => t`Services`,
 			Icon: TerminalSquareIcon,
-			label: (n) => plural(n, { one: "# service", other: "# services" }),
-			issueLabel: (n) => plural(n, { one: "# failed service", other: "# failed services" }),
+			label: (totalCount) => plural(totalCount, { one: "# service", other: "# services" }),
+			issueLabel: (numFailed) => plural(numFailed, { one: "# failed service", other: "# failed services" }),
 		}),
 		{
 			accessorFn: ({ info }) => info.pu?.[0],

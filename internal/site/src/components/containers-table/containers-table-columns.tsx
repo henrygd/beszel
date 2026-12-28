@@ -160,11 +160,8 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 				const [systemId] = systemIds
 				return <div className="ms-1 max-w-40 truncate">{allSystems[systemId]?.name ?? ""}</div>
 			}
-			return (
-				<div className="ms-1 text-muted-foreground">
-					{plural(systemIds.size, { one: "# system", other: "# systems" })}
-				</div>
-			)
+			const count = systemIds.size
+			return <div className="ms-1 text-muted-foreground">{plural(count, { one: "# system", other: "# systems" })}</div>
 		},
 	},
 	{

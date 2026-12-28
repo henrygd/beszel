@@ -175,7 +175,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     noDuration: true,
     noThreshold: true,
     valueOptions: {
-      label: () => t`Update type`,
+      label: () => t`Type`,
       options: [
         { value: 0, label: () => t`Normal and security` },
         { value: 1, label: () => t`Security only` },

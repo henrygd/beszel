@@ -82,7 +82,7 @@ function getColumns(securityKnown: boolean): ColumnDef<PackageUpdateRow>[] {
 							<TooltipTrigger asChild>
 								<ClockIcon
 									className="size-3.5 shrink-0 text-muted-foreground"
-									aria-label={t({ message: "Held back", comment: "Package update held back by a phased rollout" })}
+									aria-label={t`Held back by a phased rollout.`}
 								/>
 							</TooltipTrigger>
 							<TooltipContent>

@@ -1066,11 +1066,7 @@ function MonitorDialogContent({
 						</Select>
 						{protocol === "dns" && ipVersion !== 0 && (
 							<p className="text-xs text-muted-foreground">
-								{ipVersion === 4 ? (
-									<Trans>Checks that an A record exists.</Trans>
-								) : (
-									<Trans>Checks that an AAAA record exists.</Trans>
-								)}
+								<Trans>Checks that an {{ recordType: ipVersion === 4 ? "A" : "AAAA" }} record exists.</Trans>
 							</p>
 						)}
 					</div>
