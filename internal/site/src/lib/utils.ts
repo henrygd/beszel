@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core"
-import { plural, t } from "@lingui/core/macro"
+import { t } from "@lingui/core/macro"
 import { type ClassValue, clsx } from "clsx"
 import { listenKeys } from "nanostores"
 import { timeDay, timeHour, timeMinute } from "d3-time"
@@ -235,14 +235,23 @@ export function formatCompactCount(num: number) {
 	return formatter.format(num)
 }
 
+const timeUnitFormatters = new Map<string, Intl.NumberFormat>()
+
 /** Format an amount of a time unit in the app's selected language (e.g. "7 days", "7 Tage") */
 export function formatTimeUnit(num: number, unit: "minute" | "hour" | "day" | "week" | "month" | "year") {
-	return new Intl.NumberFormat(numberLocale(), {
-		style: "unit",
-		unit,
-		unitDisplay: "long",
-		numberingSystem: "latn",
-	}).format(num)
+	const locale = numberLocale()
+	const key = `${locale}:${unit}`
+	let formatter = timeUnitFormatters.get(key)
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			style: "unit",
+			unit,
+			unitDisplay: "long",
+			numberingSystem: "latn",
+		})
+		timeUnitFormatters.set(key, formatter)
+	}
+	return formatter.format(num)
 }
 
 const decimalFormatters: Map<string, Intl.NumberFormat> = new Map()
@@ -545,23 +554,9 @@ export function runOnce<T extends (...args: any[]) => any>(fn: T): T {
 
 export { matchesFilterGroups, matchesTableFilter, parseFilterGroups } from "./table-filter"
 
-/** Format seconds to hours, minutes, or seconds */
+/** Format seconds as whole minutes, hours, or days */
 export function secondsToString(seconds: number, unit: "hour" | "minute" | "day"): string {
-	const count = Math.floor(seconds / (unit === "hour" ? 3600 : unit === "minute" ? 60 : 86400))
-	const countString = formatNumber(count)
-	switch (unit) {
-		case "minute":
-			return plural(count, {
-				one: `${countString} minute`,
-				few: `${countString} minutes`,
-				many: `${countString} minutes`,
-				other: `${countString} minutes`,
-			})
-		case "hour":
-			return plural(count, { one: `${countString} hour`, other: `${countString} hours` })
-		case "day":
-			return plural(count, { one: `${countString} day`, other: `${countString} days` })
-	}
+	return formatTimeUnit(Math.floor(seconds / (unit === "hour" ? 3600 : unit === "minute" ? 60 : 86400)), unit)
 }
 
 /** Format seconds to uptime string - "X minutes", "X hours", "X days" */

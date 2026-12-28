@@ -12,6 +12,7 @@ const {
 	formatMicroseconds,
 	formatRelativeTime,
 	formatTimeUnit,
+	secondsToUptimeString,
 	supportsMonitorOptions,
 } = await import("../src/lib/utils")
 
@@ -50,6 +51,27 @@ describe("time formatting locale", () => {
 		i18n.loadAndActivate({ locale: "zh-CN", messages: {} })
 		expect(formatTimeUnit(1, "hour")).toContain("小时")
 		expect(formatRelativeTime(7200)).toContain("小时")
+	})
+})
+
+describe("secondsToUptimeString", () => {
+	test("rounds down to whole minutes, hours or days", () => {
+		const previousLocale = i18n.locale
+		i18n.loadAndActivate({ locale: "en", messages: {} })
+		try {
+			expect(secondsToUptimeString(59)).toBe("0 minutes")
+			expect(secondsToUptimeString(119)).toBe("1 minute")
+			expect(secondsToUptimeString(3600)).toBe("1 hour")
+			expect(secondsToUptimeString(359_999)).toBe("99 hours")
+			expect(secondsToUptimeString(360_000)).toBe("4 days")
+			expect(secondsToUptimeString(1234 * 86_400)).toBe("1,234 days")
+			i18n.loadAndActivate({ locale: "ru", messages: {} })
+			expect(secondsToUptimeString(7200)).toBe("2 часа")
+		} finally {
+			if (previousLocale) {
+				i18n.loadAndActivate({ locale: previousLocale, messages: {} })
+			}
+		}
 	})
 })
 
