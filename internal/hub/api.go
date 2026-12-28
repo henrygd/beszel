@@ -347,9 +347,17 @@ func (h *Hub) handleUniversalToken(e *core.RequestEvent) error {
 		return h.Save(newRec)
 	}
 
+	// helper for removing all ephemeral tokens of this user. Enabling a token doesn't
+	// replace earlier ones, so there can be more than one.
+	removeEphemeral := func() {
+		for removed := true; removed; {
+			_, removed = tokenMap.RemovebyValue(userID)
+		}
+	}
+
 	// Disable universal tokens (both ephemeral and permanent)
 	if req.Enable == 0 {
-		tokenMap.RemovebyValue(userID)
+		removeEphemeral()
 		_ = deletePermanent()
 		return e.JSON(http.StatusOK, map[string]any{"token": token, "active": false, "permanent": false})
 	}
@@ -362,7 +370,7 @@ func (h *Hub) handleUniversalToken(e *core.RequestEvent) error {
 
 		if req.Permanent == 1 {
 			// make token permanent (persist across restarts)
-			tokenMap.RemovebyValue(userID)
+			removeEphemeral()
 			if err := upsertPermanent(token); err != nil {
 				return err
 			}
