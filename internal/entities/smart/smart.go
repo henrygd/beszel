@@ -22,6 +22,8 @@ type SmartctlOutput struct {
 	ModelName       string       `json:"model_name"`
 	SerialNumber    string       `json:"serial_number"`
 	FirmwareVersion string       `json:"firmware_version"`
+	WWN             *SmartWWN    `json:"wwn"`
+	LogicalUnitID   string       `json:"logical_unit_id"`
 	UserCapacity    UserCapacity `json:"user_capacity"`
 	SmartStatus     struct {
 		Passed *bool `json:"passed"` // nil when smartctl could not read the health status
@@ -54,6 +56,13 @@ type DeviceInfo struct {
 	InfoName string `json:"info_name"`
 	Type     string `json:"type"`
 	Protocol string `json:"protocol"`
+}
+
+// SmartWWN holds the IEEE/WWN identifier reported by smartctl for ATA/SATA drives.
+type SmartWWN struct {
+	NAA uint64 `json:"naa"`
+	OUI uint64 `json:"oui"`
+	ID  uint64 `json:"id"`
 }
 
 type UserCapacity struct {
