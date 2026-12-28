@@ -8,7 +8,7 @@ msgstr ""
 "Language: pl\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-10-22 17:15\n"
+"PO-Revision-Date: 2026-12-28 15:34\n"
 "Last-Translator: \n"
 "Language-Team: Polish\n"
 "Plural-Forms: nplurals=4; plural=(n==1 ? 0 : (n%10>=2 && n%10<=4) && (n%100<12 || n%100>14) ? 1 : n!=1 && (n%10>=0 && n%10<=1) || (n%10>=5 && n%10<=9) || (n%100>=12 && n%100<=14) ? 2 : 3);\n"
@@ -22,18 +22,18 @@ msgstr ""
 #: src/components/footer-repo-link.tsx
 msgctxt "New version available"
 msgid "{0} available"
-msgstr "{0} jest dostępna"
+msgstr "Dostępna wersja {0}"
 
 #. placeholder {0}: table.getFilteredSelectedRowModel().rows.length
 #. placeholder {1}: table.getFilteredRowModel().rows.length
 #: src/components/ui/data-table-pagination.tsx
 msgid "{0} of {1} row(s) selected."
-msgstr "{0} z {1} wybranych wierszy."
+msgstr "Zaznaczone wiersze: {0} z {1}."
 
 #. placeholder {0}: table.getFilteredRowModel().rows.length
 #: src/components/ui/data-table-pagination.tsx
 msgid "{0} row(s)"
-msgstr "{0} wiersz(y)"
+msgstr "Liczba wierszy: {0}"
 
 #. placeholder {0}: selectedIds.size
 #: src/components/network-monitors-table/monitor-dialog.tsx
@@ -47,7 +47,7 @@ msgstr "{alertCount, plural, one {# aktywny alert} few {# aktywne alerty} many {
 
 #: src/components/active-alerts.tsx
 msgid "{alertCount, plural, one {# alert is currently triggered} other {# alerts are currently triggered}}"
-msgstr "{alertCount, plural, one {# alert jest obecnie wyzwolony} few {# alerty są obecnie wyzwolone} many {# alertów jest obecnie wyzwolonych} other {# alertu jest obecnie wyzwolonego}}"
+msgstr "{alertCount, plural, one {Obecnie aktywny jest # alert} few {Obecnie aktywne są # alerty} many {Obecnie aktywnych jest # alertów} other {Obecnie aktywne jest # alertu}}"
 
 #: src/components/routes/system/info-bar.tsx
 msgid "{cores, plural, one {# core} other {# cores}}"
@@ -55,15 +55,15 @@ msgstr "{cores, plural, one {# rdzeń} few {# rdzenie} many {# rdzeni} other {# 
 
 #: src/lib/utils.ts
 msgid "{count, plural, one {{countString} day} other {{countString} days}}"
-msgstr "{count, plural, one {{countString} dzień} few {{countString} dni} many {{countString} dni} other {{countString} dni}}"
+msgstr "{count, plural, one {{countString} dzień} few {{countString} dni} many {{countString} dni} other {{countString} dnia}}"
 
 #: src/lib/utils.ts
 msgid "{count, plural, one {{countString} hour} other {{countString} hours}}"
-msgstr "{count, plural, one {godzina} few {{countString} godziny} many {{countString} godzin} other {{countString} godziny}}"
+msgstr "{count, plural, one {{countString} godzina} few {{countString} godziny} many {{countString} godzin} other {{countString} godziny}}"
 
 #: src/lib/utils.ts
 msgid "{count, plural, one {{countString} minute} few {{countString} minutes} many {{countString} minutes} other {{countString} minutes}}"
-msgstr "{count, plural, one {{countString} minuta} few {{countString} minuty} many {{countString} minut} other {{countString} minut}}"
+msgstr "{count, plural, one {{countString} minuta} few {{countString} minuty} many {{countString} minut} other {{countString} minuty}}"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "{daysLeft, plural, one {# day} other {# days}}"
@@ -75,11 +75,11 @@ msgstr "I/O {diskName}"
 
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "{numFailed, plural, one {# failed service} other {# failed services}}"
-msgstr "{numFailed, plural, one {# usługa zakończona błędem} few {# usługi zakończone błędem} many {# usług zakończonych błędem} other {# usługi zakończonej błędem}}"
+msgstr "{numFailed, plural, one {# usługa w stanie awarii} few {# usługi w stanie awarii} many {# usług w stanie awarii} other {# usługi w stanie awarii}}"
 
 #: src/components/active-alerts.tsx
 msgid "{systemCount, plural, one {Across # system} other {Across # systems}}"
-msgstr "{systemCount, plural, one {Na # systemie} few {Na # systemach} many {Na # systemach} other {Na # systemach}}"
+msgstr "{systemCount, plural, one {W # systemie} few {W # systemach} many {W # systemach} other {Liczba systemów: #}}"
 
 #: src/components/routes/system/info-bar.tsx
 msgid "{threads, plural, one {# thread} other {# threads}}"
@@ -158,7 +158,7 @@ msgstr "Aktywne alerty"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Active state"
-msgstr "Status aktywny"
+msgstr "Stan aktywności"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Add"
@@ -178,7 +178,7 @@ msgstr "Dodaj {foo}"
 #: src/components/navbar.tsx
 #: src/components/navbar.tsx
 msgid "Add System"
-msgstr "Dodaj System"
+msgstr "Dodaj system"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Add URL"
@@ -204,7 +204,7 @@ msgstr "Po"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "After setting the environment variables, restart your Beszel hub for changes to take effect."
-msgstr "Po ustawieniu zmiennych środowiskowych zrestartuj Beszel hub, aby zmiany zostały zaaplikowane."
+msgstr "Po ustawieniu zmiennych środowiskowych uruchom ponownie hub Beszel, aby zmiany zaczęły obowiązywać."
 
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Agent"
@@ -246,7 +246,7 @@ msgstr "Czy na pewno chcesz usunąć {name}?"
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Are you sure?"
-msgstr "Czy jesteś pewien?"
+msgstr "Czy na pewno?"
 
 #: src/components/copy-to-clipboard.tsx
 msgid "Automatic copy requires a secure context."
@@ -284,12 +284,12 @@ msgstr "Średnia liczba operacji I/O oczekujących na obsłużenie"
 
 #: src/components/routes/system/charts/gpu-charts.tsx
 msgid "Average power consumption of GPUs"
-msgstr "Średnie zużycie energii przez GPU"
+msgstr "Średni pobór mocy przez GPU"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgctxt "Disk I/O average operation time (iostat await)"
 msgid "Average queue to completion time per operation"
-msgstr "Średni czas od kolejki do zakończenia operacji"
+msgstr "Średni czas od umieszczenia operacji w kolejce do jej zakończenia"
 
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Average response time"
@@ -330,7 +330,7 @@ msgstr "Przepustowość"
 #. Battery label in systems table header
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Bat"
-msgstr "Bateria"
+msgstr "Bat."
 
 #: src/components/routes/system/charts/sensor-charts.tsx
 #: src/components/routes/system/charts/sensor-charts.tsx
@@ -340,11 +340,11 @@ msgstr "Bateria"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Became active"
-msgstr "Stało się aktywnym"
+msgstr "Przejście w stan aktywny"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Became inactive"
-msgstr "Stało się nieaktywnym"
+msgstr "Przejście w stan nieaktywny"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Before"
@@ -355,7 +355,7 @@ msgstr "Przed"
 #. placeholder {2}: alert.min
 #: src/components/active-alerts.tsx
 msgid "Below {0}{1} in last {2, plural, one {# minute} other {# minutes}}"
-msgstr "Poniżej {0}{1} w ciągu ostatnich {2, plural, one {# minuty} other {# minut}}"
+msgstr "Poniżej {0}{1} {2, plural, one {w ciągu # minuty} few {w ciągu ostatnich # minut} many {w ciągu ostatnich # minut} other {w ciągu # minuty}}"
 
 #: src/components/login/auth-form.tsx
 msgid "Beszel supports OpenID Connect and many OAuth2 authentication providers."
@@ -376,7 +376,7 @@ msgstr "Bity (Kbps, Mbps, Gbps)"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Boot state"
-msgstr "Stan rozruchu"
+msgstr "Stan przy rozruchu"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
@@ -394,19 +394,19 @@ msgstr "Bajty (KB/s, MB/s, GB/s)"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Cache / Buffers"
-msgstr "Pamięć podręczna / Bufory"
+msgstr "Pamięć podręczna / bufory"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Can reload"
-msgstr "Może przeładować"
+msgstr "Można przeładować"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Can start"
-msgstr "Może uruchomić"
+msgstr "Można uruchomić"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Can stop"
-msgstr "Może zatrzymać"
+msgstr "Można zatrzymać"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
@@ -456,7 +456,7 @@ msgstr "Zmiana"
 
 #: src/components/routes/settings/general.tsx
 msgid "Change display units for metrics."
-msgstr "Zmień jednostki wyświetlania dla metryk."
+msgstr "Zmień jednostki wyświetlanych metryk."
 
 #: src/components/routes/settings/general.tsx
 msgid "Change general application options."
@@ -464,7 +464,7 @@ msgstr "Zmień ogólne ustawienia aplikacji."
 
 #: src/components/routes/system/charts/sensor-charts.tsx
 msgid "Charge"
-msgstr "Ładowanie"
+msgstr "Poziom naładowania"
 
 #. Context: Battery state
 #: src/lib/i18n.ts
@@ -473,7 +473,7 @@ msgstr "Ładuje się"
 
 #: src/components/routes/settings/general.tsx
 msgid "Chart options"
-msgstr "Wykresy"
+msgstr "Opcje wykresów"
 
 #: src/components/routes/system/info-bar.tsx
 msgid "Chart width"
@@ -481,7 +481,7 @@ msgstr "Szerokość wykresu"
 
 #: src/components/login/forgot-pass-form.tsx
 msgid "Check {email} for a reset link."
-msgstr "Sprawdź {email}, aby uzyskać link do resetowania."
+msgstr "Sprawdź pocztę pod adresem {email}, aby znaleźć link do resetowania hasła."
 
 #: src/components/routes/settings/layout.tsx
 msgid "Check logs for more details."
@@ -493,7 +493,7 @@ msgstr "Sprawdź usługę monitorowania"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Check your notification service"
-msgstr "Sprawdź swój serwis powiadomień"
+msgstr "Sprawdź usługę powiadomień"
 
 #. placeholder {0}: formatShortDate(new Date(data.checkedAt * 1000).toISOString())
 #: src/components/routes/system/package-updates-table.tsx
@@ -516,11 +516,11 @@ msgstr "Wyczyść"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Clear all"
-msgstr "Wyczyść wszystko"
+msgstr "Odznacz wszystko"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Clear matches"
-msgstr "Wyczyść dopasowania"
+msgstr "Odznacz pasujące"
 
 #: src/components/containers-table/containers-table.tsx
 msgid "Click on a container to view more information."
@@ -532,7 +532,7 @@ msgstr "Wybierz urządzenie, aby wyświetlić więcej informacji."
 
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "Click on a pool to view vdev and dataset details."
-msgstr "Kliknij pulę, aby wyświetlić szczegóły vdevów i zestawów danych."
+msgstr "Kliknij pulę, aby wyświetlić szczegóły urządzeń wirtualnych i zestawów danych."
 
 #: src/components/systems-table/systems-table.tsx
 msgid "Click on a system to view more information."
@@ -545,7 +545,7 @@ msgstr "Kliknij, aby skopiować"
 #: src/components/login/forgot-pass-form.tsx
 #: src/components/login/forgot-pass-form.tsx
 msgid "Command line instructions"
-msgstr "Instrukcje wiersza poleceń"
+msgstr "Instrukcje dotyczące wiersza poleceń"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Compare with other systems"
@@ -557,11 +557,11 @@ msgstr "Porównaj z innymi celami"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Configure how you receive alert notifications."
-msgstr "Skonfiguruj sposób otrzymywania powiadomień."
+msgstr "Skonfiguruj sposób otrzymywania powiadomień o alertach."
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Configure response monitoring from this agent."
-msgstr "Skonfiguruj monitorowanie czasu odpowiedzi z tego agenta."
+msgstr "Skonfiguruj monitorowanie odpowiedzi przez tego agenta."
 
 #: src/components/login/auth-form.tsx
 #: src/components/login/auth-form.tsx
@@ -606,18 +606,18 @@ msgstr "Kopiuj konfigurację zbiorczą"
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgctxt "Button to copy docker compose file content"
 msgid "Copy docker compose"
-msgstr "Skopiuj docker compose"
+msgstr "Kopiuj konfigurację Docker Compose"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgctxt "Button to copy docker run command"
 msgid "Copy docker run"
-msgstr "Skopiuj docker run"
+msgstr "Kopiuj polecenie docker run"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgctxt "Environment variables"
 msgid "Copy env"
-msgstr "Kopiuj env"
+msgstr "Kopiuj zmienne środowiskowe"
 
 #: src/components/alerts/alerts-sheet.tsx
 msgctxt "Copy alerts from another system"
@@ -626,12 +626,12 @@ msgstr "Kopiuj z"
 
 #: src/components/system-actions-button.tsx
 msgid "Copy host"
-msgstr "Kopiuj host"
+msgstr "Kopiuj adres hosta"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Copy Linux command"
-msgstr "Kopiuj polecenie Linux"
+msgstr "Kopiuj polecenie dla Linuksa"
 
 #: src/components/system-actions-button.tsx
 msgid "Copy name"
@@ -647,11 +647,11 @@ msgstr "Kopiuj tekst"
 
 #: src/components/add-system.tsx
 msgid "Copy the installation command for the agent below, or register agents automatically with a <0>universal token</0>."
-msgstr "Skopiuj poniżej polecenie instalacji agenta albo zarejestruj agentów automatycznie za pomocą <0>uniwersalnego tokenu</0>"
+msgstr "Skopiuj poniższe polecenie instalacji agenta lub zarejestruj agentów automatycznie za pomocą <0>uniwersalnego tokenu</0>."
 
 #: src/components/add-system.tsx
 msgid "Copy the<0>docker-compose.yml</0> content for the agent below, or register agents automatically with a <1>universal token</1>."
-msgstr "Skopiuj poniżej zawartość pliku <0>docker-compose.yml</0> dla agenta lub zarejestruj agentów automatycznie przy użyciu <1>uniwersalnego tokenu</1>."
+msgstr "Skopiuj poniższą zawartość pliku <0>docker-compose.yml</0> dla agenta lub zarejestruj agentów automatycznie za pomocą <1>uniwersalnego tokenu</1>."
 
 #: src/components/token-value.tsx
 #: src/components/token-value.tsx
@@ -665,13 +665,13 @@ msgstr "Kopiuj YAML"
 #: src/components/routes/system.tsx
 msgctxt "Core system metrics"
 msgid "Core"
-msgstr "Główne"
+msgstr "Rdzeń"
 
 #: src/components/containers-table/containers-table-columns.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "CPU"
-msgstr "Procesor"
+msgstr "CPU"
 
 #: src/components/routes/system/cpu-sheet.tsx
 msgid "CPU Cores"
@@ -679,15 +679,15 @@ msgstr "Rdzenie CPU"
 
 #: src/lib/alerts.ts
 msgid "CPU I/O Wait"
-msgstr "Czas oczekiwania CPU na I/O (IOWait)"
+msgstr "Czas oczekiwania CPU na I/O"
 
 #: src/components/systemd-table/systemd-table-columns.tsx
 msgid "CPU Peak"
-msgstr "Szczyt CPU"
+msgstr "Maks. użycie CPU"
 
 #: src/lib/alerts.ts
 msgid "CPU Steal Time"
-msgstr "Czas CPU odebrany przez hiperwizor (Steal)"
+msgstr "Czas CPU odebrany przez hiperwizor"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "CPU time"
@@ -702,7 +702,7 @@ msgstr "Podział czasu CPU"
 #: src/components/routes/system/cpu-sheet.tsx
 #: src/lib/alerts.ts
 msgid "CPU Usage"
-msgstr "Użycie procesora"
+msgstr "Użycie CPU"
 
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Create"
@@ -719,7 +719,7 @@ msgstr "Utworzono"
 
 #: src/components/routes/settings/general.tsx
 msgid "Critical (%)"
-msgstr "Krytyczny (%)"
+msgstr "Próg krytyczny (%)"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgid "Cumulative data read since boot"
@@ -731,7 +731,7 @@ msgstr "Łączna ilość danych zapisanych od uruchomienia"
 
 #: src/components/routes/system/network-sheet.tsx
 msgid "Cumulative Download"
-msgstr "Pobieranie łącznie"
+msgstr "Łącznie pobrano"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgid "Cumulative Read"
@@ -739,7 +739,7 @@ msgstr "Odczyt łączny"
 
 #: src/components/routes/system/network-sheet.tsx
 msgid "Cumulative Upload"
-msgstr "Wysyłanie łącznie"
+msgstr "Łącznie wysłano"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgid "Cumulative Write"
@@ -786,7 +786,7 @@ msgstr "Usuń"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Delete fingerprint"
-msgstr "Usuń odcisk palca"
+msgstr "Usuń odcisk cyfrowy"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Description"
@@ -794,7 +794,7 @@ msgstr "Opis"
 
 #: src/components/containers-table/containers-table.tsx
 msgid "Detail"
-msgstr "Szczegół"
+msgstr "Szczegóły"
 
 #: src/components/routes/system/smart-table.tsx
 msgid "Device"
@@ -826,7 +826,7 @@ msgstr "Wykorzystanie dysku {extraFsName}"
 #: src/components/alert-banner-sheet.tsx
 #: src/components/alert-banner-sheet.tsx
 msgid "Dismiss"
-msgstr "Odrzuć"
+msgstr "Zamknij"
 
 #: src/components/routes/system/info-bar.tsx
 msgctxt "Layout display options"
@@ -839,15 +839,15 @@ msgstr "Serwer DNS"
 
 #: src/components/routes/system/charts/cpu-charts.tsx
 msgid "Docker CPU Usage"
-msgstr "Użycie CPU przez Docker"
+msgstr "Użycie CPU przez kontenery Dockera"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Docker Memory Usage"
-msgstr "Użycie pamięci przez Docker"
+msgstr "Użycie pamięci przez kontenery Dockera"
 
 #: src/components/routes/system/charts/network-charts.tsx
 msgid "Docker Network I/O"
-msgstr "Sieć Docker I/O"
+msgstr "Ruch sieciowy kontenerów Dockera"
 
 #: src/components/command-palette.tsx
 #: src/components/systemd-table/systemd-table.tsx
@@ -860,11 +860,11 @@ msgstr "Dokumentacja"
 #: src/components/systems-table/systems-table-columns.tsx
 #: src/lib/alerts.ts
 msgid "Down"
-msgstr "Nie działa"
+msgstr "Niedostępny"
 
 #: src/components/systems-table/systems-table.tsx
 msgid "Down ({downSystemsLength})"
-msgstr "Nie działa ({downSystemsLength})"
+msgstr "Niedostępne ({downSystemsLength})"
 
 #: src/components/routes/system/network-sheet.tsx
 msgid "Download"
@@ -887,7 +887,7 @@ msgstr "Edytuj {foo}"
 
 #: src/components/add-system.tsx
 msgid "Edit System"
-msgstr "Edytuj System"
+msgstr "Edytuj system"
 
 #: src/components/login/auth-form.tsx
 #: src/components/login/forgot-pass-form.tsx
@@ -902,7 +902,7 @@ msgstr "Powiadomienia e-mail"
 #. Context: Battery state
 #: src/lib/i18n.ts
 msgid "Empty"
-msgstr "Pusta"
+msgstr "Rozładowana"
 
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
@@ -915,11 +915,11 @@ msgstr "Adres URL punktu końcowego"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Endpoint URL to ping (required)"
-msgstr "Adres URL punktu końcowego do pingowania (wymagany)"
+msgstr "Adres URL punktu końcowego do wysyłania sygnałów (wymagany)"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Enter a domain name to look up. Put the resolver's IP in DNS Server."
-msgstr "Wpisz nazwę domeny do sprawdzenia. Adres IP resolvera wpisz w polu Serwer DNS."
+msgstr "Wpisz nazwę domeny do sprawdzenia. W polu Serwer DNS podaj adres IP serwera rozpoznającego nazwy."
 
 #: src/components/login/login.tsx
 msgid "Enter email address to reset password"
@@ -963,24 +963,24 @@ msgstr "Przykład:"
 #. placeholder {2}: alert.min
 #: src/components/active-alerts.tsx
 msgid "Exceeds {0}{1} in last {2, plural, one {# minute} other {# minutes}}"
-msgstr "Przekracza {0}{1} w ciągu ostatnich {2, plural, one {# minuty} other {# minut}}"
+msgstr "Przekracza {0}{1} {2, plural, one {w ciągu # minuty} few {w ciągu ostatnich # minut} many {w ciągu ostatnich # minut} other {w ciągu # minuty}}"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Exec main PID"
-msgstr "Główny PID wykonania"
+msgstr "ExecMainPID"
 
 #: src/components/routes/settings/config-yaml.tsx
 msgid "Existing systems not defined in <0>config.yml</0> will be deleted. Please make regular backups."
-msgstr "Istniejące systemy, które nie są zdefiniowane w <0>config.yml</0>, zostaną usunięte. Pamiętaj aby regularnie tworzyć kopie zapasowe."
+msgstr "Istniejące systemy niezdefiniowane w pliku <0>config.yml</0> zostaną usunięte. Pamiętaj, aby regularnie tworzyć kopie zapasowe."
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Exited active"
-msgstr "Zakończono aktywnie"
+msgstr "Wyjście ze stanu aktywnego"
 
 #: src/components/alerts-history-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Expired"
-msgstr "Wygasły"
+msgstr "Wygasł"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Expires after one hour or on hub restart."
@@ -988,11 +988,11 @@ msgstr "Wygasa po godzinie lub przy ponownym uruchomieniu huba."
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "Expires within <0>{value, plural, one {# day} other {# days}}</0>"
-msgstr "Wygasa w ciągu <0>{value, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}</0>"
+msgstr "Wygasa w ciągu <0>{value, plural, one {# dnia} few {# dni} many {# dni} other {# dnia}}</0>"
 
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Export"
-msgstr "Eksport"
+msgstr "Eksportuj"
 
 #: src/components/routes/settings/config-yaml.tsx
 msgid "Export configuration"
@@ -1004,19 +1004,19 @@ msgstr "Eksportuj aktualną konfigurację systemów."
 
 #: src/components/routes/settings/general.tsx
 msgid "Fahrenheit (°F)"
-msgstr "Fahrenheit (°F)"
+msgstr "Fahrenheita (°F)"
 
 #: src/components/routes/system/smart-table.tsx
 msgid "Failed Attributes:"
-msgstr "Nieudane atrybuty:"
+msgstr "Atrybuty z błędami:"
 
 #: src/lib/alerts.ts
 msgid "Failed Services"
-msgstr "Usługi zakończone niepowodzeniem"
+msgstr "Usługi w stanie awarii"
 
 #: src/lib/api.ts
 msgid "Failed to authenticate"
-msgstr "Błąd autoryzacji"
+msgstr "Uwierzytelnianie nie powiodło się"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Failed to delete monitors."
@@ -1039,7 +1039,7 @@ msgstr "Nie udało się zapisać ustawień"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Failed to send heartbeat"
-msgstr "Nie udało się wysłać heartbeat"
+msgstr "Nie udało się wysłać sygnału aktywności"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Failed to send test notification"
@@ -1047,7 +1047,7 @@ msgstr "Nie udało się wysłać powiadomienia testowego"
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "Failed to update alert"
-msgstr "Nie udało się zaktualizować powiadomienia"
+msgstr "Nie udało się zaktualizować alertu"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Failed to update monitors."
@@ -1056,7 +1056,7 @@ msgstr "Nie udało się zaktualizować monitorów."
 #. placeholder {0}: statusTotals[ServiceStatus.Failed]
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Failed: {0}"
-msgstr "Nieudane: {0}"
+msgstr "W stanie awarii: {0}"
 
 #: src/components/routes/system/charts/sensor-charts.tsx
 msgid "Fans"
@@ -1077,7 +1077,7 @@ msgstr "Filtruj..."
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Fingerprint"
-msgstr "Odcisk palca"
+msgstr "Odcisk cyfrowy"
 
 #: src/components/routes/system/smart-table.tsx
 msgid "Firmware"
@@ -1085,11 +1085,11 @@ msgstr "Oprogramowanie sprzętowe"
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "For <0>{min}</0> {min, plural, one {minute} other {minutes}}"
-msgstr "Na <0>{min}</0> {min, plural, one {minutę} other {minut}}"
+msgstr "Przez <0>{min}</0> {min, plural, one {minutę} few {minuty} many {minut} other {minuty}}"
 
 #: src/components/login/auth-form.tsx
 msgid "Forgot password?"
-msgstr "Zapomniałeś hasła?"
+msgstr "Nie pamiętasz hasła?"
 
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1134,7 +1134,7 @@ msgstr "Silniki GPU"
 
 #: src/components/routes/system/charts/gpu-charts.tsx
 msgid "GPU Power Draw"
-msgstr "Moc GPU"
+msgstr "Pobór mocy GPU"
 
 #: src/lib/alerts.ts
 msgid "GPU Usage"
@@ -1152,15 +1152,15 @@ msgstr "Kondycja"
 
 #: src/components/routes/settings/layout.tsx
 msgid "Heartbeat"
-msgstr "Heartbeat"
+msgstr "Sygnał aktywności"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Heartbeat Monitoring"
-msgstr "Monitorowanie Heartbeat"
+msgstr "Monitorowanie aktywności"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Heartbeat sent successfully"
-msgstr "Heartbeat wysłany pomyślnie"
+msgstr "Wysłano sygnał aktywności"
 
 #: src/components/logs-display.tsx
 msgid "Hide timestamps"
@@ -1192,7 +1192,7 @@ msgstr "Metoda HTTP: POST, GET lub HEAD (domyślnie: POST)"
 #: src/components/routes/system/disk-io-sheet.tsx
 msgctxt "Disk I/O average operation time (iostat await)"
 msgid "I/O Await"
-msgstr "Oczekiwanie I/O"
+msgstr "Średni czas operacji I/O"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgctxt "Disk I/O total time spent on read/write"
@@ -1202,7 +1202,7 @@ msgstr "Czas I/O"
 #: src/components/routes/system/charts/disk-charts.tsx
 msgctxt "Percent of time the disk is busy with I/O"
 msgid "I/O Utilization"
-msgstr "Użycie I/O"
+msgstr "Zajętość dysku przez I/O"
 
 #. Context: Battery state
 #: src/lib/i18n.ts
@@ -1211,7 +1211,7 @@ msgstr "Bezczynna"
 
 #: src/components/login/forgot-pass-form.tsx
 msgid "If you've lost the password to your admin account, you may reset it using the following command."
-msgstr "Jeśli utraciłeś hasło do swojego konta administratora, możesz je zresetować, używając następującego polecenia."
+msgstr "Aby zresetować zapomniane hasło do konta administratora, użyj poniższego polecenia."
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Ignore TLS certificate errors"
@@ -1290,7 +1290,7 @@ msgstr "Śr. obciążenie"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Load state"
-msgstr "Stan obciążenia"
+msgstr "Stan wczytania"
 
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
@@ -1321,17 +1321,17 @@ msgstr "Logi"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Looking instead for where to create alerts? Click the bell <0/> icons in the systems table."
-msgstr "Szukasz, gdzie utworzyć powiadomienia? Kliknij ikonę dzwonka <0/> w tabeli systemów."
+msgstr "Chcesz utworzyć alerty? Kliknij ikony dzwonka <0/> w tabeli systemów."
 
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgctxt "Packet loss"
 msgid "Loss"
-msgstr "Strata"
+msgstr "Utrata pakietów"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Loss 1h"
-msgstr "Strata 1 h"
+msgstr "Straty 1 godz."
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Main PID"
@@ -1340,7 +1340,7 @@ msgstr "Główny PID"
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Major"
-msgstr "Główna"
+msgstr "Poważny"
 
 #: src/components/routes/settings/layout.tsx
 msgid "Manage display and notification preferences."
@@ -1376,7 +1376,7 @@ msgstr "Limit pamięci"
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Memory Peak"
-msgstr "Szczyt pamięci"
+msgstr "Maks. użycie pamięci"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 #: src/lib/alerts.ts
@@ -1395,7 +1395,7 @@ msgstr "Min. 1 godz."
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Minor"
-msgstr "Pomniejsza"
+msgstr "Poboczna"
 
 #. Device model
 #: src/components/routes/system/smart-table.tsx
@@ -1440,7 +1440,7 @@ msgstr "Monitor sieci"
 
 #: src/lib/alerts.ts
 msgid "Network Monitor Loss"
-msgstr "Utrata pakietów monitora sieciowego"
+msgstr "Utrata pakietów w monitorze sieci"
 
 #: src/components/command-palette.tsx
 #: src/components/navbar.tsx
@@ -1466,7 +1466,7 @@ msgstr "Ruch sieciowy interfejsów publicznych"
 #. Context: Bytes or bits
 #: src/components/routes/settings/general.tsx
 msgid "Network unit"
-msgstr "Jednostka sieciowa"
+msgstr "Jednostka transferu"
 
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
@@ -1528,7 +1528,7 @@ msgstr "Powiadomienia mogą zawierać fragmenty ostatnich logów kontenera."
 
 #: src/components/login/auth-form.tsx
 msgid "OAuth 2 / OIDC support"
-msgstr "Wsparcie OAuth 2 / OIDC"
+msgstr "Obsługa OAuth 2 / OIDC"
 
 #: src/components/routes/settings/config-yaml.tsx
 msgid "On each restart, systems in the database will be updated to match the systems defined in the file."
@@ -1537,7 +1537,7 @@ msgstr "Przy każdym ponownym uruchomieniu systemy w bazie danych będą aktuali
 #. placeholder {0}: alert.value
 #: src/components/active-alerts.tsx
 msgid "One or more certificates expire within {0, plural, one {# day} other {# days}}"
-msgstr "Jeden lub więcej certyfikatów wygasa w ciągu {0, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}"
+msgstr "Co najmniej jeden certyfikat wygasa w ciągu {0, plural, one {# dnia} few {# dni} many {# dni} other {# dnia}}"
 
 #: src/lib/alerts.ts
 msgid "One or more containers are unhealthy"
@@ -1546,7 +1546,7 @@ msgstr "Co najmniej jeden kontener jest w złym stanie"
 #. placeholder {0}: alert.value
 #: src/components/active-alerts.tsx
 msgid "One or more monitors exceed {0}% loss"
-msgstr "Co najmniej jeden monitor przekracza {0}% utraty pakietów"
+msgstr "W co najmniej jednym monitorze utrata pakietów przekracza {0}%"
 
 #: src/lib/alerts.ts
 msgid "One or more services are in a failed state"
@@ -1555,7 +1555,7 @@ msgstr "Co najmniej jedna usługa jest w stanie awarii"
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "One-time"
-msgstr "Jednorazowy"
+msgstr "Jednorazowo"
 
 #: src/components/login/auth-form.tsx
 msgid "One-time password"
@@ -1573,7 +1573,7 @@ msgstr "Otwórz menu"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Optional. Defaults to the agent's system resolver."
-msgstr "Opcjonalne. Domyślnie używany jest systemowy resolver agenta."
+msgstr "Opcjonalne. Domyślnie agent korzysta z systemowej konfiguracji DNS."
 
 #: src/components/login/auth-form.tsx
 msgid "Or continue with"
@@ -1634,7 +1634,7 @@ msgstr "Hasło może mieć maksymalnie 71 znaków."
 
 #: src/components/login/auth-form.tsx
 msgid "Password must be less than 72 bytes."
-msgstr "Hasło musi być mniejsze niż 72 bajty."
+msgstr "Hasło musi zajmować mniej niż 72 bajty."
 
 #: src/components/login/forgot-pass-form.tsx
 msgid "Password reset request received"
@@ -1642,7 +1642,7 @@ msgstr "Otrzymano żądanie resetowania hasła"
 
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Past"
-msgstr "Poprzednie"
+msgstr "Zakończone"
 
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
@@ -1652,11 +1652,11 @@ msgstr "Poprawka"
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/system-actions-button.tsx
 msgid "Pause"
-msgstr "Pauza"
+msgstr "Wstrzymaj"
 
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Paused"
-msgstr "Wstrzymane"
+msgstr "Wstrzymany"
 
 #: src/components/systems-table/systems-table.tsx
 msgid "Paused ({pausedSystemsLength})"
@@ -1664,7 +1664,7 @@ msgstr "Wstrzymane ({pausedSystemsLength})"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Payload format"
-msgstr "Format payload'u"
+msgstr "Format danych"
 
 #: src/components/routes/system/cpu-sheet.tsx
 #: src/components/routes/system/cpu-sheet.tsx
@@ -1689,11 +1689,11 @@ msgstr "Trwałość"
 
 #: src/components/routes/system/raw-capacity-label.tsx
 msgid "Physical device space. True usable capacity is unknown. Pool disk usage alerts are disabled."
-msgstr "Fizyczne miejsce na urządzeniu. Rzeczywista pojemność użytkowa jest nieznana. Alerty użycia dysków puli są wyłączone."
+msgstr "Fizyczna pojemność urządzeń. Rzeczywista pojemność użytkowa jest nieznana. Alerty dotyczące użycia dysków w puli są wyłączone."
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Please <0>configure an SMTP server</0> to ensure alerts are delivered."
-msgstr "Proszę <0>skonfigurować serwer SMTP</0>, aby zapewnić dostarczanie powiadomień."
+msgstr "<0>Skonfiguruj serwer SMTP</0>, aby zapewnić dostarczanie alertów."
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "Please check logs for more details."
@@ -1718,7 +1718,7 @@ msgstr "Zaloguj się ponownie"
 
 #: src/components/login/auth-form.tsx
 msgid "Please see <0>the documentation</0> for instructions."
-msgstr "Proszę zapoznać się z <0>dokumentacją</0>."
+msgstr "Instrukcje znajdziesz w <0>dokumentacji</0>."
 
 #: src/components/login/login.tsx
 msgid "Please sign in to your account"
@@ -1749,7 +1749,7 @@ msgstr "Porty"
 #. Power On Time
 #: src/components/routes/system/smart-table.tsx
 msgid "Power On"
-msgstr "Włączony"
+msgstr "Czas pracy"
 
 #: src/components/routes/system/charts/gpu-charts.tsx
 #: src/components/routes/system/charts/memory-charts.tsx
@@ -1794,11 +1794,11 @@ msgstr "Godziny ciszy"
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "Raw"
-msgstr "Surowe"
+msgstr "Pojemność fizyczna"
 
 #: src/components/routes/system/charts/storage-pool-charts.tsx
 msgid "Raw usage of storage pool {displayName}"
-msgstr "Surowe użycie puli magazynu {displayName}"
+msgstr "Wykorzystanie fizycznej przestrzeni puli {displayName}"
 
 #. Disk read
 #. Disk read
@@ -1834,15 +1834,15 @@ msgstr "Relacje"
 
 #: src/components/login/login.tsx
 msgid "Request a one-time password"
-msgstr "Zażądaj jednorazowego hasła"
+msgstr "Poproś o hasło jednorazowe"
 
 #: src/components/login/otp-forms.tsx
 msgid "Request OTP"
-msgstr "Zażądaj OTP"
+msgstr "Poproś o OTP"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Required by"
-msgstr "Wymagane przez"
+msgstr "Wymagana przez"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Requires"
@@ -1863,7 +1863,7 @@ msgstr "Rozwiązany"
 #: src/components/routes/system/charts/monitors-charts.tsx
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Response"
-msgstr "Odpowiedź"
+msgstr "Czas odpowiedzi"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Response time monitoring from agents."
@@ -1905,7 +1905,7 @@ msgstr "Wiersze na stronę"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Runtime Metrics"
-msgstr "Metryki czasu wykonania"
+msgstr "Metryki pracy usługi"
 
 #: src/components/routes/system/smart-table.tsx
 msgid "S.M.A.R.T. Details"
@@ -1921,7 +1921,7 @@ msgstr "Zapisz {foo}"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Save address using enter key or comma. Leave blank to disable email notifications."
-msgstr "Zapisz adres, używając klawisza enter lub przecinka. Pozostaw puste, aby wyłączyć powiadomienia e-mail."
+msgstr "Aby zapisać adres, naciśnij Enter lub wpisz przecinek. Pozostaw pole puste, aby wyłączyć powiadomienia e-mail."
 
 #: src/components/routes/settings/general.tsx
 #: src/components/routes/settings/notifications.tsx
@@ -1930,7 +1930,7 @@ msgstr "Zapisz ustawienia"
 
 #: src/components/add-system.tsx
 msgid "Save System"
-msgstr "Zapisz System"
+msgstr "Zapisz system"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Saved in the database and does not expire until you disable it."
@@ -1966,7 +1966,7 @@ msgstr "Szukaj celów"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Seconds between pings (default: 60)"
-msgstr "Sekundy między pingami (domyślnie: 60)"
+msgstr "Odstęp między sygnałami w sekundach (domyślnie: 60)"
 
 #. Security update
 #: src/components/routes/system/package-updates-table.tsx
@@ -1980,7 +1980,7 @@ msgstr "Bezpieczeństwo: {securityCount}"
 
 #: src/components/alerts/alerts-sheet.tsx
 msgid "See <0>notification settings</0> to configure how you receive alerts."
-msgstr "Zobacz <0>ustawienia powiadomień</0>, aby skonfigurować sposób, w jaki otrzymujesz powiadomienia."
+msgstr "W <0>ustawieniach powiadomień</0> wybierz sposób otrzymywania alertów."
 
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Select {foo}"
@@ -1997,7 +1997,7 @@ msgstr "Zaznacz wszystko"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Select matches"
-msgstr "Zaznacz dopasowania"
+msgstr "Zaznacz pasujące"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Select row"
@@ -2013,15 +2013,15 @@ msgstr "Wybierz cele"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Send a single heartbeat ping to verify your endpoint is working."
-msgstr "Wyślij pojedynczy ping heartbeat, aby sprawdzić, czy punkt końcowy działa."
+msgstr "Wyślij jeden sygnał aktywności, aby sprawdzić, czy punkt końcowy działa."
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Send periodic outbound pings to an external monitoring service so you can monitor Beszel without exposing it to the internet."
-msgstr "Wysyłaj cyklicznie pingi wychodzące do zewnętrznej usługi monitorowania, co pozwala monitorować Beszel bez potrzeby udostępniania go publicznie w sieci."
+msgstr "Wysyłaj okresowo sygnały aktywności do zewnętrznej usługi monitorowania, aby monitorować Beszel bez udostępniania go w internecie."
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Send test heartbeat"
-msgstr "Wyślij testowy heartbeat"
+msgstr "Wyślij sygnał testowy"
 
 #: src/components/routes/system/charts/network-charts.tsx
 msgid "Sent"
@@ -2046,7 +2046,7 @@ msgstr "Ustaw progi procentowe dla kolorów mierników."
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Set the following environment variables on your Beszel hub to enable heartbeat monitoring:"
-msgstr "Ustaw następujące zmienne środowiskowe w hubie Beszel, aby włączyć monitorowanie heartbeat:"
+msgstr "Aby włączyć monitorowanie aktywności, ustaw w hubie Beszel następujące zmienne środowiskowe:"
 
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
@@ -2157,7 +2157,7 @@ msgstr "Systemy"
 
 #: src/components/routes/settings/config-yaml.tsx
 msgid "Systems may be managed in a <0>config.yml</0> file inside your data directory."
-msgstr "Systemy mogą być zarządzane w pliku <0>config.yml</0> znajdującym się w Twoim katalogu danych."
+msgstr "Systemami można zarządzać za pomocą pliku <0>config.yml</0> w katalogu danych."
 
 #: src/components/systems-table/systems-table.tsx
 msgid "Table"
@@ -2177,7 +2177,7 @@ msgstr "Cel"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "target[,protocol[,port[,interval[,server]]]]"
-msgstr ""
+msgstr "target[,protocol[,port[,interval[,server]]]]"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Tasks"
@@ -2187,7 +2187,7 @@ msgstr "Zadania"
 #: src/components/routes/system/smart-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Temp"
-msgstr "Temperatura"
+msgstr "Temp."
 
 #: src/components/routes/system/charts/sensor-charts.tsx
 #: src/lib/alerts.ts
@@ -2200,27 +2200,27 @@ msgstr "Jednostka temperatury"
 
 #: src/components/routes/system/charts/sensor-charts.tsx
 msgid "Temperatures of system sensors"
-msgstr "Temperatury czujników systemowych."
+msgstr "Temperatury z czujników systemowych"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Test <0>URL</0>"
-msgstr "Test <0>URL</0>"
+msgstr "Testuj <0>URL</0>"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Test heartbeat"
-msgstr "Testuj heartbeat"
+msgstr "Test sygnału aktywności"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Test notification sent"
-msgstr "Testowe powiadomienie wysłane."
+msgstr "Wysłano powiadomienie testowe"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "The overall status is <0>ok</0> when all systems are up, <1>warn</1> when alerts are triggered, and <2>error</2> when any system is down."
-msgstr "Ogólny status to <0>ok</0>, gdy wszystkie systemy działają, <1>ostrzeżenie</1>, gdy wyzwalane są alerty, oraz <2>błąd</2>, gdy którykolwiek z systemów nie działa."
+msgstr "Ogólny status to <0>ok</0>, gdy wszystkie systemy są dostępne, <1>warn</1>, gdy są aktywne alerty, oraz <2>error</2>, gdy którykolwiek system jest niedostępny."
 
 #: src/components/login/forgot-pass-form.tsx
 msgid "Then log into the backend and reset your user account password in the users table."
-msgstr "Następnie zaloguj się do panelu administracyjnego i  zresetuj hasło do konta użytkownika w tabeli użytkowników."
+msgstr "Następnie zaloguj się do panelu administracyjnego i zresetuj hasło do swojego konta w tabeli użytkowników."
 
 #: src/components/system-actions-button.tsx
 msgid "This action cannot be undone. This will permanently delete all current records for {name} from the database."
@@ -2237,7 +2237,7 @@ msgstr "Przepustowość {extraFsName}"
 
 #: src/components/routes/system/charts/storage-pool-charts.tsx
 msgid "Throughput of storage pool {displayName}"
-msgstr "Przepustowość puli magazynu {displayName}"
+msgstr "Przepustowość puli pamięci masowej {displayName}"
 
 #: src/components/routes/settings/general.tsx
 msgid "Time format"
@@ -2245,7 +2245,7 @@ msgstr "Format czasu"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "To email(s)"
-msgstr "Do e-mail(ów)"
+msgstr "Adresy e-mail odbiorców"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -2265,15 +2265,15 @@ msgstr "Token ukryty"
 #: src/components/routes/settings/layout.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Tokens & Fingerprints"
-msgstr "Tokeny & odciski palców"
+msgstr "Tokeny i odciski cyfrowe"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Tokens allow agents to connect and register. Fingerprints are stable identifiers unique to each system, set on first connection."
-msgstr "Tokeny umożliwiają agentom łączenie się i rejestrację. Odciski palców (fingerprinty) to stałe, unikalne identyfikatory przypisane do każdego systemu przy pierwszym połączeniu."
+msgstr "Tokeny umożliwiają agentom łączenie się i rejestrację. Odciski cyfrowe to stałe identyfikatory unikalne dla każdego systemu, przypisywane przy pierwszym połączeniu."
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Tokens and fingerprints are used to authenticate WebSocket connections to the hub."
-msgstr "Tokeny i odciski palców (fingerprinty) służą do uwierzytelniania połączeń WebSocket z hubem."
+msgstr "Tokeny i odciski cyfrowe służą do uwierzytelniania połączeń WebSocket z hubem."
 
 #: src/components/login/auth-form.tsx
 msgid "Too many login attempts"
@@ -2306,11 +2306,11 @@ msgstr "Łącznie: {0}"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Triggered by"
-msgstr "Wyzwalane przez"
+msgstr "Wyzwalana przez"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Triggers"
-msgstr "Wyzwalacze"
+msgstr "Wyzwala"
 
 #: src/lib/alerts.ts
 msgid "Triggers when 1 minute load average exceeds a threshold"
@@ -2326,7 +2326,7 @@ msgstr "Uruchamia się, gdy 5-minutowe średnie obciążenie systemu przekroczy 
 
 #: src/lib/alerts.ts
 msgid "Triggers when a container's health check reports unhealthy"
-msgstr "Wyzwala alert, gdy kontrola stanu kontenera zgłosi nieprawidłowy stan"
+msgstr "Uruchamia się, gdy kontrola kondycji kontenera wykryje problem"
 
 #: src/lib/alerts.ts
 msgid "Triggers when an HTTPS certificate nears expiration"
@@ -2334,11 +2334,11 @@ msgstr "Uruchamia się, gdy certyfikat HTTPS zbliża się do wygaśnięcia"
 
 #: src/lib/alerts.ts
 msgid "Triggers when any sensor exceeds a threshold"
-msgstr "Wyzwalane, gdy jakikolwiek czujnik przekroczy ustalony próg."
+msgstr "Uruchamia się, gdy odczyt z dowolnego czujnika przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when any systemd service enters the failed state"
-msgstr "Wyzwala alert, gdy dowolna usługa systemd przejdzie w stan awarii"
+msgstr "Uruchamia się, gdy dowolna usługa systemd przejdzie w stan awarii"
 
 #: src/lib/alerts.ts
 msgid "Triggers when battery charge drops below a threshold"
@@ -2346,39 +2346,39 @@ msgstr "Uruchamia się, gdy poziom baterii spadnie poniżej wybranej wartości"
 
 #: src/lib/alerts.ts
 msgid "Triggers when combined up/down exceeds a threshold"
-msgstr "Wyzwalane, gdy łączna wartość w górę/w dół przekroczy próg"
+msgstr "Uruchamia się, gdy suma prędkości wysyłania i pobierania przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when CPU I/O wait exceeds a threshold"
-msgstr "Wyzwala się, gdy czas oczekiwania CPU na I/O przekroczy próg"
+msgstr "Uruchamia się, gdy czas oczekiwania CPU na I/O przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when CPU steal time exceeds a threshold"
-msgstr "Wyzwala się, gdy czas skradziony CPU przekroczy próg"
+msgstr "Uruchamia się, gdy czas CPU odebrany przez hiperwizor przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when CPU usage exceeds a threshold"
-msgstr "Wyzwalane, gdy użycie procesora przekracza próg"
+msgstr "Uruchamia się, gdy użycie CPU przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when GPU usage exceeds a threshold"
-msgstr "Wyzwalane, gdy użycie GPU przekroczy próg"
+msgstr "Uruchamia się, gdy użycie GPU przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when memory usage exceeds a threshold"
-msgstr "Wyzwalane, wykorzystanie pamięci przekroczy ustalony próg"
+msgstr "Uruchamia się, gdy użycie pamięci przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when one hour loss exceeds a threshold"
-msgstr "Wyzwalany, gdy utrata pakietów w ciągu godziny przekroczy próg"
+msgstr "Uruchamia się, gdy utrata pakietów w ciągu ostatniej godziny przekroczy próg"
 
 #: src/lib/alerts.ts
 msgid "Triggers when status switches between up and down"
-msgstr "Wyzwalane, gdy status przełącza się między stanem aktywnym a nieaktywnym"
+msgstr "Uruchamia się, gdy zmienia się dostępność systemu"
 
 #: src/lib/alerts.ts
 msgid "Triggers when usage of any disk exceeds a threshold"
-msgstr "Wyzwalane, gdy wykorzystanie któregokolwiek dysku przekroczy ustalony próg"
+msgstr "Uruchamia się, gdy użycie dowolnego dysku przekroczy próg"
 
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
@@ -2411,7 +2411,7 @@ msgstr "Uniwersalny token"
 #: src/components/systems-table/systems-table-columns.tsx
 #: src/lib/i18n.ts
 msgid "Unknown"
-msgstr "Nieznana"
+msgstr "Brak danych"
 
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
@@ -2422,11 +2422,11 @@ msgstr "Bez limitu"
 #: src/components/routes/system/info-bar.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Up"
-msgstr "Działa"
+msgstr "Dostępny"
 
 #: src/components/systems-table/systems-table.tsx
 msgid "Up ({upSystemsLength})"
-msgstr "Działa ({upSystemsLength})"
+msgstr "Dostępne ({upSystemsLength})"
 
 #: src/components/routes/system/package-updates-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
@@ -2476,7 +2476,7 @@ msgstr "Wykorzystanie"
 
 #: src/components/routes/system/charts/storage-pool-charts.tsx
 msgid "Usage of storage pool {displayName}"
-msgstr "Użycie puli magazynu {displayName}"
+msgstr "Użycie puli pamięci masowej {displayName}"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Use for self-signed certificates."
@@ -2540,15 +2540,15 @@ msgstr "Oczekiwanie na wystarczającą liczbę rekordów do wyświetlenia"
 
 #: src/components/routes/settings/general.tsx
 msgid "Want to help improve our translations? Check <0>Crowdin</0> for details."
-msgstr "Chcesz pomóc ulepszyć nasze tłumaczenie? Sprawdź <0>Crowdin</0> po szczegóły."
+msgstr "Chcesz pomóc ulepszyć nasze tłumaczenia? Szczegóły znajdziesz w serwisie <0>Crowdin</0>."
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Wants"
-msgstr "Wymaga"
+msgstr "Zależności opcjonalne"
 
 #: src/components/routes/settings/general.tsx
 msgid "Warning (%)"
-msgstr "Ostrzeżenie (%)"
+msgstr "Próg ostrzegawczy (%)"
 
 #: src/components/routes/settings/general.tsx
 msgid "Warning thresholds"
@@ -2556,7 +2556,7 @@ msgstr "Progi ostrzegawcze"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Webhook / Push notifications"
-msgstr "Webhook / Powiadomienia push"
+msgstr "Webhook / powiadomienia push"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "When enabled, this token allows agents to self-register without prior system creation."
@@ -2564,7 +2564,7 @@ msgstr "Gdy jest włączony, ten token pozwala agentom na samodzielną rejestrac
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "When using POST, each heartbeat includes a JSON payload with system status summary, list of down systems, and triggered alerts."
-msgstr "Przy użyciu metody POST każdy heartbeat zawiera payload JSON z podsumowaniem statusu systemu, listą niedostępnych systemów i wywołanymi alertami."
+msgstr "Przy metodzie POST każdy sygnał aktywności zawiera dane JSON z podsumowaniem stanu systemów, listą niedostępnych systemów i aktywnymi alertami."
 
 #: src/components/routes/system/charts/wifi-chart.tsx
 msgid "Wi-Fi signal"
@@ -2608,3 +2608,4 @@ msgstr "Tak"
 #: src/components/routes/settings/layout.tsx
 msgid "Your user settings have been updated."
 msgstr "Twoje ustawienia użytkownika zostały zaktualizowane."
+
