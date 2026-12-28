@@ -293,7 +293,7 @@ const ChartTooltipContent = React.forwardRef<
 						className={cn(
 							"grid gap-1.5",
 							payload.length > TOOLTIP_LIMIT &&
-								"pointer-fine:max-h-[min(50vh,16.5rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
+								"-me-2.5 pe-2.5 pointer-fine:max-h-[min(50vh,16.5rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
 						)}
 					>
 						{payload.map((item, index) => {
