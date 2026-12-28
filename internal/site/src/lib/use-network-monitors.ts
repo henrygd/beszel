@@ -90,76 +90,90 @@ interface UseNetworkMonitorsProps {
 
 export function useNetworkMonitors(props: UseNetworkMonitorsProps) {
 	const { systemId } = props
-
 	const [monitors, setMonitors] = useState<NetworkMonitorRecord[]>([])
 	const [isLoading, setIsLoading] = useState(true)
-	const pendingMonitorEvents = useRef(new Map<string, RecordSubscription<NetworkMonitorRecord>>())
-	const monitorBatchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-	// initial load
 	useEffect(() => {
 		let cancelled = false
+		let requestId = 0
+		let unsubscribeConnection: (() => void) | undefined
+		let unsubscribeMonitors: (() => void) | undefined
+		let monitorBatchTimeout: ReturnType<typeof setTimeout> | undefined
+		let snapshotEvents: Map<string, RecordSubscription<NetworkMonitorRecord>> | undefined
+		const pendingMonitorEvents = new Map<string, RecordSubscription<NetworkMonitorRecord>>()
 		setIsLoading(true)
 		setMonitors([])
-		fetchMonitors(systemId).then((monitors) => {
-			if (cancelled) return
-			setMonitors(monitors)
-			setIsLoading(false)
-		})
-		return () => {
-			cancelled = true
-		}
-	}, [systemId])
-
-	// subscribe to updates
-	useEffect(() => {
-		let cancelled = false
-		let unsubscribe: (() => void) | undefined
 
 		function flushPendingMonitorEvents() {
-			monitorBatchTimeout.current = null
-			if (!pendingMonitorEvents.current.size) {
-				return
-			}
-			const events = pendingMonitorEvents.current
-			pendingMonitorEvents.current = new Map()
-			setMonitors((currentMonitors) => {
-				return applyMonitorEvents(currentMonitors ?? [], events.values(), systemId)
-			})
+			monitorBatchTimeout = undefined
+			if (!pendingMonitorEvents.size) return
+
+			const events = Array.from(pendingMonitorEvents.values())
+			pendingMonitorEvents.clear()
+			setMonitors((current) => applyMonitorEvents(current, events, systemId))
 		}
+
+		async function loadMonitors() {
+			// Apply queued events before reading the new snapshot.
+			clearTimeout(monitorBatchTimeout)
+			flushPendingMonitorEvents()
+			const currentRequest = ++requestId
+			const events = new Map<string, RecordSubscription<NetworkMonitorRecord>>()
+			snapshotEvents = events
+			const monitors = await fetchMonitors(systemId)
+			if (cancelled || currentRequest !== requestId) return
+			snapshotEvents = undefined
+			if (monitors) setMonitors(applyMonitorEvents(monitors, events.values(), systemId))
+			setIsLoading(false)
+		}
+
+		pb.realtime
+			.subscribe("PB_CONNECT", () => {
+				// The monitor subscription starts the first load once it is ready.
+				if (!cancelled && requestId > 0) loadMonitors()
+			})
+			.then((unsub) => {
+				if (cancelled) return unsub()
+				unsubscribeConnection = unsub
+			})
+			.catch((error) => console.error("Failed to subscribe to monitor connection updates", error))
 
 		const pbOptions: RecordListOptions = { fields: NETWORK_MONITOR_FIELDS }
 		if (systemId) {
 			pbOptions.filter = pb.filter("system = {:system}", { system: systemId })
 		}
 
-		;(async () => {
-			try {
-				unsubscribe = await pb.collection<NetworkMonitorRecord>("network_monitors").subscribe(
-					"*",
-					(event) => {
-						if (cancelled) return
-						pendingMonitorEvents.current.set(event.record.id, event)
-						if (!monitorBatchTimeout.current) {
-							monitorBatchTimeout.current = setTimeout(flushPendingMonitorEvents, 50)
-						}
-					},
-					pbOptions
-				)
-				if (cancelled) unsubscribe()
-			} catch (error) {
-				console.error("Failed to subscribe to monitors", error)
-			}
-		})()
+		pb.collection<NetworkMonitorRecord>("network_monitors")
+			.subscribe(
+				"*",
+				(event) => {
+					if (cancelled) return
+					const id = event.record.id
+					snapshotEvents?.set(id, event)
+					pendingMonitorEvents.set(id, event)
+					if (!monitorBatchTimeout) {
+						monitorBatchTimeout = setTimeout(flushPendingMonitorEvents, 50)
+					}
+				},
+				pbOptions
+			)
+			.then((unsub) => {
+				if (cancelled) return unsub()
+				unsubscribeMonitors = unsub
+			})
+			.catch((error) => console.error("Failed to subscribe to monitors", error))
+			.finally(() => {
+				// Fetch even if realtime setup failed so the list is still usable.
+				if (!cancelled) loadMonitors()
+			})
 
 		return () => {
 			cancelled = true
-			if (monitorBatchTimeout.current !== null) {
-				clearTimeout(monitorBatchTimeout.current)
-				monitorBatchTimeout.current = null
-			}
-			pendingMonitorEvents.current.clear()
-			unsubscribe?.()
+			clearTimeout(monitorBatchTimeout)
+			pendingMonitorEvents.clear()
+			snapshotEvents = undefined
+			unsubscribeMonitors?.()
+			unsubscribeConnection?.()
 		}
 	}, [systemId])
 
@@ -364,6 +378,7 @@ export function useCompareMonitors(system: string, protocol: string, enabled = t
 async function fetchMonitors(system?: string) {
 	try {
 		return await pb.collection<NetworkMonitorRecord>("network_monitors").getFullList({
+			requestKey: null,
 			fields: NETWORK_MONITOR_FIELDS,
 			filter: system ? pb.filter("system={:system}", { system }) : undefined,
 		})
@@ -373,7 +388,7 @@ async function fetchMonitors(system?: string) {
 			description: (error as Error)?.message,
 			variant: "destructive",
 		})
-		return []
+		return null
 	}
 }
 
