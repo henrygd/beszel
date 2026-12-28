@@ -184,7 +184,8 @@ export function toFixedFloat(num: number, digits: number) {
 
 /** Locale used for number formatting: the app's selected language, not the browser's */
 function numberLocale() {
-	return i18n.locale || undefined
+	// our "zh" is Traditional Chinese, but Intl treats plain "zh" as Simplified
+	return i18n.locale === "zh" ? "zh-TW" : i18n.locale || undefined
 }
 
 const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>()

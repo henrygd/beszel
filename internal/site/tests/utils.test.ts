@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test"
+import { afterAll, describe, expect, mock, test } from "bun:test"
 
 mock.module("@lingui/core/macro", () => ({
 	t: (strings: any) => (typeof strings === "string" ? strings : strings?.[0] ?? ""),
@@ -6,9 +6,14 @@ mock.module("@lingui/core/macro", () => ({
 }))
 
 const { i18n } = await import("@lingui/core")
-const { debounceByKey, formatCompactCount, formatMicroseconds, supportsMonitorOptions } = await import(
-	"../src/lib/utils"
-)
+const {
+	debounceByKey,
+	formatCompactCount,
+	formatMicroseconds,
+	formatRelativeTime,
+	formatTimeUnit,
+	supportsMonitorOptions,
+} = await import("../src/lib/utils")
 
 describe("formatCompactCount", () => {
 	test("rounds to the nearest value instead of up", () => {
@@ -27,6 +32,24 @@ describe("formatCompactCount", () => {
 				i18n.loadAndActivate({ locale: previousLocale, messages: {} })
 			}
 		}
+	})
+})
+
+describe("time formatting locale", () => {
+	const previousLocale = i18n.locale
+	afterAll(() => {
+		if (previousLocale) {
+			i18n.loadAndActivate({ locale: previousLocale, messages: {} })
+		}
+	})
+
+	test("uses Traditional Chinese for zh and Simplified for zh-CN", () => {
+		i18n.loadAndActivate({ locale: "zh", messages: {} })
+		expect(formatTimeUnit(1, "hour")).toContain("小時")
+		expect(formatRelativeTime(7200)).toContain("小時")
+		i18n.loadAndActivate({ locale: "zh-CN", messages: {} })
+		expect(formatTimeUnit(1, "hour")).toContain("小时")
+		expect(formatRelativeTime(7200)).toContain("小时")
 	})
 })
 
