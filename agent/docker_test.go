@@ -1543,6 +1543,38 @@ func TestGetLogsDoesNotMisclassifyRawStreamAsMultiplexed(t *testing.T) {
 	assert.Equal(t, raw, []byte(logs))
 }
 
+func TestGetLogsReplacesInvalidUTF8(t *testing.T) {
+	frame := func(payload string) string {
+		return string([]byte{1, 0, 0, 0, 0, 0, 0, byte(len(payload))}) + payload
+	}
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "Latin-1 file name",
+			body: "starting backup\ncopied caf\xe9.txt\nfinished 界\n",
+			want: "starting backup\ncopied caf\uFFFD.txt\nfinished 界\n",
+		},
+		{
+			name: "character split between two frames of a long line",
+			body: frame("2026-01-01T00:00:00Z 界\xe7") + frame("2026-01-01T00:00:00Z \x95\x8c界\n"),
+			want: "2026-01-01T00:00:00Z 界\uFFFD2026-01-01T00:00:00Z \uFFFD界\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dm := &dockerManager{
+				client: &http.Client{Transport: &recordingRoundTripper{statusCode: 200, body: tt.body}},
+			}
+			logs, err := dm.getLogs(context.Background(), "abcdef123456")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, logs)
+		})
+	}
+}
+
 func TestEdgeCasesWithRealData(t *testing.T) {
 	// Test with minimal container stats
 	minimalStats := &container.ApiStats{
