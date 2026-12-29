@@ -71,11 +71,11 @@ type dockerManager struct {
 	usingPodman          bool                        // Whether the Docker Engine API is running on Podman
 	includeStopped       bool                        // Whether to report stopped containers (DOCKER_STOPPED_CONTAINERS=true)
 
-	registryClient       *http.Client                  // Client for registry requests; nil uses a client with a 10-second timeout
-	imageUpdatesDisabled bool                          // Whether image update checks are disabled by configuration
-	imageUpdatesMutex    sync.RWMutex                  // Protects imageUpdates, its entries, and imageUpdatesRunning
-	imageUpdates         map[string]*imageUpdateStatus // Shared update status keyed by normalized image reference
-	imageUpdatesRunning  bool                          // Whether a background image-update batch is in progress
+	registryClient       *http.Client                          // Client for registry requests; nil uses a client with a 10-second timeout
+	imageUpdatesDisabled bool                                  // Whether image update checks are disabled by configuration
+	imageUpdatesMutex    sync.RWMutex                          // Protects imageUpdates, its entries, and imageUpdatesRunning
+	imageUpdates         map[imageUpdateKey]*imageUpdateStatus // Shared update status keyed by normalized image reference and image ID
+	imageUpdatesRunning  bool                                  // Whether a background image-update batch is in progress
 
 	// Cache-time-aware tracking for CPU stats (similar to cpu.go)
 	// Maps cache time intervals to container-specific CPU usage tracking
@@ -212,7 +212,7 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 		// Non-running containers: populate basic info without fetching stats
 		if dm.includeStopped && ctr.State != "running" {
 			statusText, _ := parseDockerStatus(ctr.Status)
-			updateAvailable := dm.cachedImageUpdate(ctr.Image)
+			updateAvailable := dm.cachedImageUpdate(ctr)
 			displayName := ctr.DisplayName
 			if displayName == "" {
 				displayName = name
@@ -643,7 +643,7 @@ func (dm *dockerManager) updateContainerStats(ctr *container.ApiInfo, cacheTimeM
 	if err := json.NewDecoder(resp.Body).Decode(res); err != nil {
 		return err
 	}
-	updateAvailable := dm.cachedImageUpdate(ctr.Image)
+	updateAvailable := dm.cachedImageUpdate(ctr)
 
 	dm.containerStatsMutex.Lock()
 	defer dm.containerStatsMutex.Unlock()

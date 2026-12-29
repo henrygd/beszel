@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fix the image update indicator staying on for up to an hour after a container is updated (#3118)
+
 ## 0.22.0
 
 - Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)

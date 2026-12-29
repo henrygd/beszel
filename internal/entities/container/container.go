@@ -23,7 +23,7 @@ type ApiInfo struct {
 		IP         string
 		// Type        string
 	}
-	// ImageID string
+	ImageID string
 	// Command string
 	// Created int64
 	// SizeRw     int64 `json:",omitempty"`
