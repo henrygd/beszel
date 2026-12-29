@@ -23,7 +23,7 @@ export function TcpConnectionsChart({
 			empty={dataEmpty}
 			grid={grid}
 			title={t`TCP Connections`}
-			description={t`TCP sockets by state. Established includes close wait.`}
+			description={t`TCP sockets on the host by state. Connections inside containers aren't included.`}
 		>
 			<LineChartDefault
 				chartData={chartData}

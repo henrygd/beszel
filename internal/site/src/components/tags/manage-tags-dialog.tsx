@@ -99,7 +99,13 @@ function TagRow({ tag, onEdit }: { tag: TagInfo; onEdit: () => void }) {
 					</>
 				) : (
 					<>
-						<Button size="icon" variant="ghost" className="size-8" aria-label={t`Edit ${tag.name}`} onClick={onEdit}>
+						<Button
+							size="icon"
+							variant="ghost"
+							className="size-8"
+							aria-label={t`Edit ${{ foo: tag.name }}`}
+							onClick={onEdit}
+						>
 							<PencilIcon className="size-4" />
 						</Button>
 						<Button

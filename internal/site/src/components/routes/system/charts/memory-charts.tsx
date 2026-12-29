@@ -3,13 +3,12 @@ import { useStore } from "@nanostores/react"
 import { useState } from "react"
 import AreaChartDefault from "@/components/charts/area-chart"
 import { useContainerDataPoints } from "@/components/charts/hooks"
-import { Unit } from "@/lib/enums"
 import { $containerFilter, $userSettings } from "@/lib/stores"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartData, SystemStatsRecord } from "@/types"
 import { ChartCard, ContainerFilterBar, SelectAvgMax } from "../chart-card"
 import { dockerOrPodman } from "../chart-data"
-import { decimalString, formatBytes, toFixedFloat } from "@/lib/utils"
+import { decimalString, formatMemory, toFixedFloat } from "@/lib/utils"
 import SwapSheet from "../swap-sheet"
 import type { SystemData } from "../use-system-data"
 import { percentContentFormatter, percentTickFormatter, toPercent, usePercentUsage } from "./usage-percent"
@@ -25,12 +24,12 @@ const memTotal = (stats?: SystemStatsRecord["stats"]) => stats?.mem?.[0] ?? gbTo
 const swapTotal = (stats?: SystemStatsRecord["stats"]) => stats?.swap?.[0] ?? gbToBytes(stats?.s)
 
 const tickFormatter = (value: number) => {
-	const { value: convertedValue, unit } = formatBytes(value, false, Unit.Bytes)
+	const { value: convertedValue, unit } = formatMemory(value)
 	return `${toFixedFloat(convertedValue, convertedValue >= 10 ? 0 : 1)} ${unit}`
 }
 
 const contentFormatter = ({ value }: { value: number }) => {
-	const { value: convertedValue, unit } = formatBytes(value, false, Unit.Bytes)
+	const { value: convertedValue, unit } = formatMemory(value)
 	return `${decimalString(convertedValue, convertedValue >= 100 ? 1 : 2)} ${unit}`
 }
 
@@ -155,11 +154,11 @@ export function ContainerMemoryChart({
 				customData={customData}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => {
-					const { value, unit } = formatBytes(val, false, Unit.Bytes, true)
+					const { value, unit } = formatMemory(val, true)
 					return `${toFixedFloat(value, value >= 10 ? 0 : 1)} ${unit}`
 				}}
 				contentFormatter={(item) => {
-					const { value, unit } = formatBytes(item.value, false, Unit.Bytes, true)
+					const { value, unit } = formatMemory(item.value, true)
 					return `${decimalString(value)} ${unit}`
 				}}
 				showTotal={true}

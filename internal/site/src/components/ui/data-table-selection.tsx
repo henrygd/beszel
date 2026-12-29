@@ -42,15 +42,8 @@ export const selectionDeleteClassName =
 	"border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:text-red-400 dark:hover:bg-destructive/15 dark:hover:text-red-400"
 
 /** Bulk action bar shown while rows are selected. Fixed to the bottom on small screens. */
-export function SelectionToolbar({
-	count,
-	onClear,
-	children,
-}: {
-	count: number
-	onClear: () => void
-	children: ReactNode
-}) {
+export function SelectionToolbar(props: { count: number; onClear: () => void; children: ReactNode }) {
+	const { onClear, children } = props
 	// Pad the page while the bar is fixed to the bottom, so it never covers the last content (pagination).
 	useEffect(() => {
 		document.body.classList.add("max-md-lg:pb-18")
@@ -62,7 +55,8 @@ export function SelectionToolbar({
 				<XIcon className="size-4" />
 			</Button>
 			<span className="me-auto whitespace-nowrap text-sm tabular-nums text-muted-foreground md-lg:me-1">
-				<Trans>{count} selected</Trans>
+				{/* props.count, not a variable, to share the "{0} selected" message */}
+				<Trans>{props.count} selected</Trans>
 			</span>
 			{children}
 		</div>

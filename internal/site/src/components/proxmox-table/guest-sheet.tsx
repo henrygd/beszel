@@ -11,7 +11,7 @@ import type { PveGuestRecord } from "@/types"
 import { $router, Link } from "../router"
 import { Separator } from "../ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet"
-import { formatGuestBytes, GuestStatusBadge, guestTypeLabel } from "./proxmox-table-columns"
+import { formatGuestBytes, formatGuestMemory, GuestStatusBadge, guestTypeLabel } from "./proxmox-table-columns"
 
 /** Proxmox VE API responses for a guest, from /api/beszel/proxmox/guest */
 interface GuestDetails {
@@ -168,21 +168,21 @@ export function GuestSheet({
 									</span>
 								)}
 								{running && renderRow("uptime", t`Uptime`, secondsToUptimeString(guest.uptime))}
-								{renderRow("ostype", t`OS type`, displayValue(config.ostype))}
+								{renderRow("ostype", t`OS`, displayValue(config.ostype))}
 								{renderRow("hostname", t`Hostname`, displayValue(config.hostname))}
 								{renderRow("vcpus", t`vCPUs`, vcpus ? decimalString(vcpus, vcpus % 1 ? 2 : 0) : undefined)}
 								{renderRow(
 									"memory",
 									t`Memory`,
 									running && guest.maxmem
-										? `${formatGuestBytes(guest.mem)} / ${formatGuestBytes(guest.maxmem)}`
+										? `${formatGuestMemory(guest.mem)} / ${formatGuestMemory(guest.maxmem)}`
 										: memoryMb
-											? formatGuestBytes(memoryMb * 1024 * 1024)
+											? formatGuestMemory(memoryMb * 1024 * 1024)
 											: undefined
 								)}
-								{balloonMb > 0 && renderRow("balloon", t`Balloon minimum`, formatGuestBytes(balloonMb * 1024 * 1024))}
+								{balloonMb > 0 && renderRow("balloon", t`Balloon minimum`, formatGuestMemory(balloonMb * 1024 * 1024))}
 								{maxswap > 0 &&
-									renderRow("swap", t`Swap`, `${formatGuestBytes(swap || 0)} / ${formatGuestBytes(maxswap)}`)}
+									renderRow("swap", t`Swap`, `${formatGuestMemory(swap || 0)} / ${formatGuestMemory(maxswap)}`)}
 								{renderRow(
 									"disk",
 									t`Disk`,

@@ -137,6 +137,10 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 						/>
 					)}
 
+					<LoadAverageChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
+
+					<TemperatureChart {...coreProps} />
+
 					<RootDiskCharts systemData={systemData} />
 
 					<BandwidthChart {...coreProps} systemStats={systemStats} />
@@ -169,10 +173,6 @@ export default memo(function SystemDetail({ id }: { id: string }) {
 					<TcpConnectionsChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
 
 					<SwapChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} systemData={systemData} />
-
-					<LoadAverageChart chartData={chartData} grid={grid} dataEmpty={dataEmpty} />
-
-					<TemperatureChart {...coreProps} />
 
 					<FanChart {...coreProps} />
 
