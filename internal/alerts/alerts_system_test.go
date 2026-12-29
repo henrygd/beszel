@@ -190,7 +190,7 @@ func setBandwidthAlertValue(info *system.Info, stats *system.Stats, value [2]uin
 }
 
 func megabytesToBytes(mb uint64) uint64 {
-	return mb * 1024 * 1024
+	return mb * 1000 * 1000
 }
 
 func setGPUAlertValue(info *system.Info, stats *system.Stats, value float64) {

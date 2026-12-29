@@ -27,7 +27,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { pb } from "@/lib/api"
 import { ServiceStatus, ServiceStatusLabels, type ServiceSubState, ServiceSubStateLabels } from "@/lib/enums"
 import { $allSystemsById } from "@/lib/stores"
-import { cn, decimalString, formatBytes, matchesTableFilter } from "@/lib/utils"
+import { cn, decimalString, formatMemory, matchesTableFilter } from "@/lib/utils"
 import type { SystemdRecord, SystemdServiceDetails } from "@/types"
 import { Separator } from "../ui/separator"
 
@@ -389,11 +389,11 @@ function SystemdSheet({
 
 	const notAvailable = <span className="text-muted-foreground">N/A</span>
 
-	const formatMemory = (value?: number | null) => {
+	const formatMemoryValue = (value?: number | null) => {
 		if (value === undefined || value === null) {
 			return value === null ? t`Unlimited` : undefined
 		}
-		const { value: convertedValue, unit } = formatBytes(value, false, undefined, false)
+		const { value: convertedValue, unit } = formatMemory(value)
 		const digits = convertedValue >= 10 ? 1 : 2
 		return `${decimalString(convertedValue, digits)} ${unit}`
 	}
@@ -492,9 +492,9 @@ function SystemdSheet({
 
 	const cpuTime = formatCpuTime(details?.CPUUsageNSec)
 	const tasks = formatTasks(details?.TasksCurrent, details?.TasksMax)
-	const memoryCurrent = formatMemory(details?.MemoryCurrent)
-	const memoryPeak = formatMemory(details?.MemoryPeak)
-	const memoryLimit = formatMemory(details?.MemoryLimit)
+	const memoryCurrent = formatMemoryValue(details?.MemoryCurrent)
+	const memoryPeak = formatMemoryValue(details?.MemoryPeak)
+	const memoryLimit = formatMemoryValue(details?.MemoryLimit)
 	const restartsValue = typeof details?.NRestarts === "number" ? details.NRestarts : undefined
 	const mainPidValue = typeof details?.MainPID === "number" && details.MainPID > 0 ? details.MainPID : undefined
 	const execMainPidValue =

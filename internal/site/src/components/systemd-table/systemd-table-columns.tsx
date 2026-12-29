@@ -1,6 +1,6 @@
 import type { ColumnDef } from "@tanstack/react-table"
 import { sortableHeader } from "@/components/ui/data-table-settings"
-import { cn, decimalString, formatBytes, hourWithSeconds } from "@/lib/utils"
+import { cn, decimalString, formatMemory, hourWithSeconds } from "@/lib/utils"
 import type { SystemdRecord } from "@/types"
 import { ServiceStatus, ServiceStatusLabels, ServiceSubState, ServiceSubStateLabels } from "@/lib/enums"
 import {
@@ -138,7 +138,7 @@ export const systemdTableCols: ColumnDef<SystemdRecord>[] = [
 			if (!val) {
 				return <span className="ms-1.5 text-muted-foreground">N/A</span>
 			}
-			const formatted = formatBytes(val, false, undefined, false)
+			const formatted = formatMemory(val)
 			return (
 				<span className="ms-1.5 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</span>
 			)
@@ -155,7 +155,7 @@ export const systemdTableCols: ColumnDef<SystemdRecord>[] = [
 			if (!val) {
 				return <span className="ms-1.5 text-muted-foreground">N/A</span>
 			}
-			const formatted = formatBytes(val, false, undefined, false)
+			const formatted = formatMemory(val)
 			return (
 				<span className="ms-1.5 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</span>
 			)

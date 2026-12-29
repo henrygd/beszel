@@ -8,13 +8,16 @@ mock.module("@lingui/core/macro", () => ({
 const { i18n } = await import("@lingui/core")
 const {
 	debounceByKey,
+	formatBytes,
 	formatCompactCount,
+	formatMemory,
 	formatMicroseconds,
 	formatRelativeTime,
 	formatTimeUnit,
 	secondsToUptimeString,
 	supportsMonitorOptions,
 } = await import("../src/lib/utils")
+const { Unit } = await import("../src/lib/enums")
 
 describe("formatCompactCount", () => {
 	test("rounds to the nearest value instead of up", () => {
@@ -162,5 +165,36 @@ describe("debounceByKey", () => {
 		send("CPU", 90)
 		await wait(60)
 		expect(calls).toEqual([90])
+	})
+})
+
+describe("formatBytes", () => {
+	test("bytes use decimal divisors and labels", () => {
+		expect(formatBytes(50)).toEqual({ value: 50, unit: "B" })
+		expect(formatBytes(1000)).toEqual({ value: 1, unit: "KB" })
+		expect(formatBytes(1000 ** 2)).toEqual({ value: 1, unit: "MB" })
+		expect(formatBytes(1000 ** 3)).toEqual({ value: 1, unit: "GB" })
+		expect(formatBytes(2 * 1000 ** 4)).toEqual({ value: 2, unit: "TB" })
+		expect(formatBytes(125_000_000, true)).toEqual({ value: 125, unit: "MB/s" })
+	})
+
+	test("stored megabytes are converted from binary", () => {
+		expect(formatBytes(1, false, Unit.Bytes, true)).toEqual({ value: 1.048576, unit: "MB" })
+	})
+
+	test("bits use decimal divisors and labels", () => {
+		expect(formatBytes(125, true, Unit.Bits)).toEqual({ value: 1, unit: "Kbps" })
+		expect(formatBytes(125_000_000, false, Unit.Bits)).toEqual({ value: 1, unit: "Gb" })
+	})
+})
+
+describe("formatMemory", () => {
+	test("uses binary divisors and labels", () => {
+		expect(formatMemory(50)).toEqual({ value: 50, unit: "B" })
+		expect(formatMemory(1024)).toEqual({ value: 1, unit: "KiB" })
+		expect(formatMemory(1024 ** 2)).toEqual({ value: 1, unit: "MiB" })
+		expect(formatMemory(16 * 1024 ** 3)).toEqual({ value: 16, unit: "GiB" })
+		expect(formatMemory(1024 ** 4)).toEqual({ value: 1, unit: "TiB" })
+		expect(formatMemory(512, true)).toEqual({ value: 512, unit: "MiB" })
 	})
 })

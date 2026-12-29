@@ -19,7 +19,7 @@ import { Separator } from "@/components/ui/separator"
 import { SystemTags } from "@/components/tags/tag-badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ConnectionType, connectionTypeLabels, Os, SystemStatus } from "@/lib/enums"
-import { cn, formatBytes, getHostDisplayValue, secondsToUptimeString, toFixedFloat } from "@/lib/utils"
+import { cn, formatMemory, getHostDisplayValue, secondsToUptimeString, toFixedFloat } from "@/lib/utils"
 import type { ChartData, ChartSync, SystemDetailsRecord, SystemRecord } from "@/types"
 import { ViewMenu } from "./view-menu"
 
@@ -118,7 +118,7 @@ export default function InfoBar({
 		}[]
 
 		if (memory) {
-			const memValue = formatBytes(memory, false, undefined, false)
+			const memValue = formatMemory(memory)
 			info.push({
 				value: `${toFixedFloat(memValue.value, memValue.value >= 10 ? 1 : 2)} ${memValue.unit}`,
 				Icon: MemoryStickIcon,
