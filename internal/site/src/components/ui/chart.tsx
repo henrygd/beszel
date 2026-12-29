@@ -124,9 +124,9 @@ const ChartTooltip = RechartsPrimitive.Tooltip
 
 /**
  * Max number of items listed in a chart tooltip before the list scrolls. The list's max height
- * (10.875rem) fits this many rows. Touch devices show every item, since they have no mouse wheel.
+ * (16.5rem) fits this many rows. Touch devices show every item, since they have no mouse wheel.
  */
-const TOOLTIP_LIMIT = 10
+const TOOLTIP_LIMIT = 15
 
 const ChartTooltipContent = React.forwardRef<
 	HTMLDivElement,
@@ -293,7 +293,7 @@ const ChartTooltipContent = React.forwardRef<
 						className={cn(
 							"grid gap-1.5",
 							payload.length > TOOLTIP_LIMIT &&
-								"pointer-fine:max-h-[min(50vh,10.875rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
+								"-me-2.5 pe-2.5 pointer-fine:max-h-[min(50vh,16.5rem)] pointer-fine:overflow-y-auto [scrollbar-width:thin]"
 						)}
 					>
 						{payload.map((item, index) => {
@@ -381,6 +381,9 @@ const ChartLegend = RechartsPrimitive.Legend
 
 /** Max number of items listed in a chart legend; the rest are shown in a "+N" tooltip */
 const LEGEND_LIMIT = 10
+/** Limit for narrow charts, such as two per row, so the legend doesn't take up much of the chart */
+const LEGEND_LIMIT_NARROW = 5
+const LEGEND_NARROW_WIDTH = 900
 
 const ChartLegendContent = React.forwardRef<
 	HTMLDivElement,
@@ -391,13 +394,16 @@ const ChartLegendContent = React.forwardRef<
 			reverse?: boolean
 			/** Item names to leave out of the legend */
 			exclude?: Set<string>
+			/** Width of the chart, passed in by recharts */
+			chartWidth?: number
 		}
->(({ className, payload, verticalAlign = "bottom", reverse = false, exclude }, ref) => {
+>(({ className, payload, verticalAlign = "bottom", reverse = false, exclude, chartWidth }, ref) => {
 	const items = (reverse ? [...(payload ?? [])].reverse() : (payload ?? [])).filter((item) => !exclude?.has(item.value))
 	if (!items.length) {
 		return null
 	}
-	const overflow = items.slice(LEGEND_LIMIT)
+	const limit = chartWidth && chartWidth < LEGEND_NARROW_WIDTH ? LEGEND_LIMIT_NARROW : LEGEND_LIMIT
+	const overflow = items.slice(limit)
 
 	return (
 		<div
@@ -408,7 +414,7 @@ const ChartLegendContent = React.forwardRef<
 				className
 			)}
 		>
-			{items.slice(0, LEGEND_LIMIT).map((item) => (
+			{items.slice(0, limit).map((item) => (
 				<ChartLegendItem key={item.value} item={item} />
 			))}
 			{overflow.length > 0 && <ChartLegendOverflow items={overflow} />}

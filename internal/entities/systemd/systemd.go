@@ -27,6 +27,8 @@ const (
 	SubStateExited
 	SubStateFailed
 	SubStateUnknown
+	SubStateWaiting // timers only
+	SubStateElapsed // timers only
 )
 
 // ParseServiceStatus converts a string status to a ServiceStatus enum value
@@ -60,6 +62,10 @@ func ParseServiceSubState(subState string) ServiceSubState {
 		return SubStateExited
 	case "failed":
 		return SubStateFailed
+	case "waiting":
+		return SubStateWaiting
+	case "elapsed":
+		return SubStateElapsed
 	default:
 		return SubStateUnknown
 	}

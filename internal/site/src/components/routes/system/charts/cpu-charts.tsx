@@ -102,17 +102,16 @@ export function ContainerCpuChart({
 			title={title ?? dockerOrPodman(t`Docker CPU Usage`, isPodman)}
 			description={description ?? t`Average CPU utilization of containers`}
 			cornerEl={<ContainerFilterBar chartConfig={cpuConfig} store={filterStore} />}
-			legend={true}
 		>
 			<AreaChartDefault
 				chartData={chartData}
 				customData={customData}
-				legend={true}
 				dataPoints={dataPoints}
 				tickFormatter={(val) => `${toFixedFloat(val, 2)}%`}
 				contentFormatter={({ value }) => `${decimalString(value)}%`}
 				showTotal={true}
 				reverseStackOrder={true}
+				reverseLegend={true}
 				hiddenKeys={filteredKeys}
 				truncate={true}
 				itemSorter={(a, b) => b.value - a.value}

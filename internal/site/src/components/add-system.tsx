@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { isReadOnlyUser, pb } from "@/lib/api"
 import { SystemStatus } from "@/lib/enums"
 import { $publicKey } from "@/lib/stores"
+import { $tags, addTags } from "@/lib/tags"
 import { cn, generateToken, tokenMap, useBrowserStorage } from "@/lib/utils"
 import type { SystemRecord } from "@/types"
 import {
@@ -32,6 +33,7 @@ import { $router, basePath, Link, navigate } from "./router"
 import { DropdownMenu, DropdownMenuTrigger } from "./ui/dropdown-menu"
 import { AppleIcon, DockerIcon, FreeBsdIcon, TuxIcon, WindowsIcon } from "./ui/icons"
 import { InputCopy } from "./ui/input-copy"
+import { TagInput } from "./tags/tag-input"
 
 // To avoid a refactor of the dialog, we will just keep this function as a "skeleton" for the actual dialog
 export function AddSystemDialog({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
@@ -71,6 +73,7 @@ export const SystemDialog = ({ setOpen, system }: { setOpen: (open: boolean) => 
 	const isUnixSocket = hostValue.startsWith("/")
 	const [tab, setTab] = useBrowserStorage("as-tab", "docker")
 	const [token, setToken] = useState(system?.token ?? "")
+	const [tags, setTags] = useState<string[]>(system?.tags ?? [])
 
 	useEffect(() => {
 		;(async () => {
@@ -95,11 +98,19 @@ export const SystemDialog = ({ setOpen, system }: { setOpen: (open: boolean) => 
 		e.preventDefault()
 		const formData = new FormData(e.target as HTMLFormElement)
 		const data = Object.fromEntries(formData) as Record<string, any>
+		// text left in the tag input counts as a tag
+		data.tags = addTags(tags, [data.newTag ?? ""], $tags.get())
+		delete data.newTag
 		try {
 			setOpen(false)
 			if (system) {
 				// Don't send users on update, or other users of a shared system would be removed
-				await pb.collection("systems").update(system.id, { ...data, status: SystemStatus.Pending })
+				// Reconnect only if the address changed. It resets alerts and resumes paused systems.
+				const addressChanged = data.host !== system.host || (!isUnixSocket && data.port !== String(system.port))
+				if (addressChanged) {
+					data.status = SystemStatus.Pending
+				}
+				await pb.collection("systems").update(system.id, data)
 			} else {
 				const createdSystem = await pb.collection("systems").create({
 					...data,
@@ -122,6 +133,10 @@ export const SystemDialog = ({ setOpen, system }: { setOpen: (open: boolean) => 
 	return (
 		<DialogContent
 			className="w-[90%] sm:w-auto sm:ns-dialog max-w-full rounded-lg"
+			onOpenAutoFocus={() => {
+				// the dialog stays mounted, so pick up tag changes made since it was last open
+				setTags(system?.tags ?? [])
+			}}
 			onCloseAutoFocus={() => {
 				setHostValue(system?.host ?? "")
 			}}
@@ -224,6 +239,10 @@ export const SystemDialog = ({ setOpen, system }: { setOpen: (open: boolean) => 
 							<Trans>Token</Trans>
 						</Label>
 						<InputCopy value={token} id="tkn" name="tkn" />
+						<Label htmlFor="tags" className="xs:text-end self-start xs:pt-3">
+							<Trans>Tags</Trans>
+						</Label>
+						<TagInput id="tags" name="newTag" value={tags} onChange={setTags} />
 					</div>
 					<DialogFooter className="flex justify-end gap-x-2 gap-y-3 flex-col mt-5">
 						<div className="grid">

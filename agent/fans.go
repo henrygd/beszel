@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,7 +148,7 @@ func readFanSensors(sensors []fanSensor) map[string]uint16 {
 	fans := make(map[string]uint16, len(sensors))
 	for _, sensor := range sensors {
 		if rpm, ok := utils.ReadUintFile(sensor.path); ok {
-			fans[sensor.key] = uint16(rpm)
+			fans[sensor.key] = uint16(min(rpm, math.MaxUint16))
 		}
 	}
 	return fans

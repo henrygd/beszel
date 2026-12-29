@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/henrygd/beszel/internal/entities/system"
+	"github.com/henrygd/beszel/internal/hub/systems"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -26,6 +27,26 @@ type systemConfig struct {
 	Port  uint16   `yaml:"port,omitempty"`
 	Token string   `yaml:"token,omitempty"`
 	Users []string `yaml:"users"`
+	// Tags replace the system's tags if set. Left out, tags set in the web UI are kept.
+	Tags []string `yaml:"tags,omitempty"`
+}
+
+// normalizeTags normalizes a system's tags, logging and skipping invalid ones so
+// that a bad tag doesn't keep the hub from starting. It returns nil only for nil tags.
+func normalizeTags(systemName string, tags []string) []string {
+	if tags == nil {
+		return nil
+	}
+	normalized := []string{}
+	for _, tag := range tags {
+		next, err := systems.NormalizeTags(append(normalized, tag))
+		if err != nil {
+			log.Printf("Skipping tag %q of system %s in config.yml: %v", tag, systemName, err)
+			continue
+		}
+		normalized = next
+	}
+	return normalized
 }
 
 // Syncs systems with the config.yml file
@@ -86,6 +107,11 @@ func SyncSystems(e *core.ServeEvent) error {
 		}
 	}
 
+	// This runs before the system manager binds its validation hook, so tags are normalized here
+	for i := range config.Systems {
+		config.Systems[i].Tags = normalizeTags(config.Systems[i].Name, config.Systems[i].Tags)
+	}
+
 	// Get existing systems
 	existingSystems, err := h.FindAllRecords("systems", dbx.NewExp("id != ''"))
 	if err != nil {
@@ -107,6 +133,9 @@ func SyncSystems(e *core.ServeEvent) error {
 			existingSystem.Set("name", sysConfig.Name)
 			existingSystem.Set("users", sysConfig.Users)
 			existingSystem.Set("port", sysConfig.Port)
+			if sysConfig.Tags != nil {
+				existingSystem.Set("tags", sysConfig.Tags)
+			}
 			if err := h.Save(existingSystem); err != nil {
 				return err
 			}
@@ -130,6 +159,7 @@ func SyncSystems(e *core.ServeEvent) error {
 			newSystem.Set("host", sysConfig.Host)
 			newSystem.Set("port", sysConfig.Port)
 			newSystem.Set("users", sysConfig.Users)
+			newSystem.Set("tags", sysConfig.Tags)
 			newSystem.Set("info", system.Info{})
 			newSystem.Set("status", "pending")
 			if err := h.Save(newSystem); err != nil {
@@ -217,6 +247,10 @@ func generateYAML(h core.App) (string, error) {
 			Port:  cast.ToUint16(system.Get("port")),
 			Users: userEmails,
 			Token: systemTokenMap[system.Id],
+			Tags:  system.GetStringSlice("tags"),
+		}
+		if len(sysConfig.Tags) == 0 {
+			sysConfig.Tags = nil
 		}
 		config.Systems = append(config.Systems, sysConfig)
 	}
@@ -228,7 +262,7 @@ func generateYAML(h core.App) (string, error) {
 	}
 
 	// Add a header to the YAML
-	yamlData = append([]byte("# Values for port, users, and token are optional.\n# Defaults are port 45876, the first created user, and a generated UUID token.\n\n"), yamlData...)
+	yamlData = append([]byte("# Values for port, users, token, and tags are optional.\n# Defaults are port 45876, the first created user, and a generated UUID token.\n\n"), yamlData...)
 
 	return string(yamlData), nil
 }

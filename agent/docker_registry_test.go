@@ -234,6 +234,116 @@ func TestCheckImageUpdateSupportsAnonymousAndLSCRRegistries(t *testing.T) {
 	})
 }
 
+func TestParseBearerChallenge(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		header string
+		want   map[string]string
+		ok     bool
+	}{
+		{
+			name:   "quoted parameters",
+			header: `Bearer realm="https://codeberg.org/v2/token",service="container_registry",scope="repository:forgejo/forgejo:pull"`,
+			want:   map[string]string{"realm": "https://codeberg.org/v2/token", "service": "container_registry", "scope": "repository:forgejo/forgejo:pull"},
+			ok:     true,
+		},
+		{
+			name:   "unquoted parameters, spaces and mixed case",
+			header: `bearer Realm=https://example.com/token , service=registry`,
+			want:   map[string]string{"realm": "https://example.com/token", "service": "registry"},
+			ok:     true,
+		},
+		{
+			name:   "comma inside quoted value",
+			header: `Bearer realm="https://example.com/token",scope="repository:a:pull,push"`,
+			want:   map[string]string{"realm": "https://example.com/token", "scope": "repository:a:pull,push"},
+			ok:     true,
+		},
+		{name: "basic challenge", header: `Basic realm="registry"`},
+		{name: "bearer without parameters", header: `Bearer`},
+		{name: "empty", header: ``},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, ok := parseBearerChallenge(test.header)
+			require.Equal(t, test.ok, ok)
+			if test.ok {
+				require.Equal(t, test.want, got)
+			}
+		})
+	}
+}
+
+func TestCheckImageUpdateUsesBearerChallengeToken(t *testing.T) {
+	for _, tokenField := range []string{"token", "access_token"} {
+		t.Run(tokenField, func(t *testing.T) {
+			local := registryDigest('a')
+			remote := registryDigest('b')
+			var authCalls, manifestCalls atomic.Int32
+			dm := newRegistryChecker(t, fmt.Sprintf(`{"RepoDigests":["codeberg.org/forgejo/forgejo@%s"]}`, local), registryTransportFunc(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.Method == http.MethodGet:
+					authCalls.Add(1)
+					require.Equal(t, "https://codeberg.org/v2/token?scope=repository%3Aforgejo%2Fforgejo%3Apull&service=container_registry", req.URL.String())
+					return registryResponse(http.StatusOK, fmt.Sprintf(`{%q:"anonymous-token"}`, tokenField)), nil
+				case req.Method == http.MethodHead && req.Header.Get("Authorization") == "":
+					manifestCalls.Add(1)
+					resp := registryResponse(http.StatusUnauthorized, "")
+					resp.Header.Set("Www-Authenticate", `Bearer realm="https://codeberg.org/v2/token",service="container_registry",scope="repository:forgejo/forgejo:pull"`)
+					return resp, nil
+				default:
+					manifestCalls.Add(1)
+					require.Equal(t, http.MethodHead, req.Method)
+					require.Equal(t, "Bearer anonymous-token", req.Header.Get("Authorization"))
+					resp := registryResponse(http.StatusOK, "")
+					resp.Header.Set("Docker-Content-Digest", remote)
+					return resp, nil
+				}
+			}))
+
+			available, err := dm.checkImageUpdate("codeberg.org/forgejo/forgejo")
+			require.NoError(t, err)
+			require.True(t, available)
+			require.EqualValues(t, 1, authCalls.Load())
+			require.EqualValues(t, 2, manifestCalls.Load())
+		})
+	}
+}
+
+func TestCheckImageUpdateIgnoresUnusableBearerChallenges(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		challenge string
+		authCalls int32
+	}{
+		{name: "http realm", challenge: `Bearer realm="http://169.254.169.254/latest/meta-data/",service="registry"`},
+		{name: "relative realm", challenge: `Bearer realm="/v2/token"`},
+		{name: "missing realm", challenge: `Bearer service="registry"`},
+		{name: "basic challenge", challenge: `Basic realm="registry"`},
+		{name: "token request fails", challenge: `Bearer realm="https://example.com/token"`, authCalls: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var authCalls, manifestCalls atomic.Int32
+			dm := newRegistryChecker(t, fmt.Sprintf(`{"RepoDigests":["example.com/app@%s"]}`, registryDigest('a')), registryTransportFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet {
+					authCalls.Add(1)
+					require.Equal(t, "example.com", req.URL.Host)
+					return registryResponse(http.StatusForbidden, ""), nil
+				}
+				manifestCalls.Add(1)
+				resp := registryResponse(http.StatusUnauthorized, "")
+				resp.Header.Set("Www-Authenticate", test.challenge)
+				return resp, nil
+			}))
+
+			available, err := dm.checkImageUpdate("example.com/app")
+			require.ErrorContains(t, err, "401")
+			require.False(t, available)
+			require.Equal(t, test.authCalls, authCalls.Load())
+			require.EqualValues(t, 1, manifestCalls.Load(), "the manifest must not be retried without a token")
+		})
+	}
+}
+
 func TestCheckImageUpdateSkipsPinnedDigest(t *testing.T) {
 	image := "docker.io/library/alpine@" + registryDigest('a')
 	dm := &dockerManager{}

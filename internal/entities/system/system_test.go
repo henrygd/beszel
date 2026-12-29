@@ -75,6 +75,26 @@ func TestStatsDiskIOTotalAndFansTransport(t *testing.T) {
 	assert.Equal(t, stats.Fans, decoded.Fans)
 }
 
+func TestStatsSwapUsedPct(t *testing.T) {
+	const gb = 1024 * 1024 * 1024
+	for _, tt := range []struct {
+		name  string
+		stats Stats
+		want  *float64
+	}{
+		{name: "no swap", stats: Stats{}},
+		{name: "unused", stats: Stats{SwapBytes: [2]uint64{8 * gb, 0}}, want: new(0.0)},
+		{name: "in use", stats: Stats{SwapBytes: [2]uint64{8 * gb, 2 * gb}}, want: new(25.0)},
+		{name: "rounded", stats: Stats{SwapBytes: [2]uint64{3, 1}}, want: new(33.33)},
+		// records from agents before 0.21.1 only have the GB fields
+		{name: "deprecated fields", stats: Stats{Swap: 4, SwapUsed: 1}, want: new(25.0)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.stats.SwapUsedPct())
+		})
+	}
+}
+
 func TestStatsBatteryNumericArrayUnmarshal(t *testing.T) {
 	for name, unmarshal := range map[string]func([]byte, any) error{
 		"json_v1": json.Unmarshal,

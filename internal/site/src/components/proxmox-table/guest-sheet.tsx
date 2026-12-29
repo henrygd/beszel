@@ -168,7 +168,7 @@ export function GuestSheet({
 									</span>
 								)}
 								{running && renderRow("uptime", t`Uptime`, secondsToUptimeString(guest.uptime))}
-								{renderRow("ostype", t`OS type`, displayValue(config.ostype))}
+								{renderRow("ostype", t`OS`, displayValue(config.ostype))}
 								{renderRow("hostname", t`Hostname`, displayValue(config.hostname))}
 								{renderRow("vcpus", t`vCPUs`, vcpus ? decimalString(vcpus, vcpus % 1 ? 2 : 0) : undefined)}
 								{renderRow(

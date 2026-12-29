@@ -297,8 +297,14 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	tempCounts := make(map[string]float64)
 	var fanSums map[string]uint64
 	fanCounts := make(map[string]uint64)
+	// inode data is missing from older agents and some filesystems, so count only records that have it
+	inodeCount := 0.0
+	fsInodeCounts := make(map[string]float64)
 	zfsPoolCounts := make(map[string]uint64)
 	zfsCapacityCounts := make(map[string]uint64)
+	// swap I/O is averaged over the records that have it, and stays nil if none do
+	var swapIOSum [2]uint64
+	swapIOCount := uint64(0)
 	// uint32 could overflow when summing many records
 	var tcpSums [3]uint64
 	tcpCount := uint64(0)
@@ -328,9 +334,19 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 		sum.SwapBytes[0] += swapBytes[0]
 		sum.SwapBytes[1] += swapBytes[1]
 		sum.MemPct += stats.MemPct
+		if v := stats.SwapIO; v != nil {
+			swapIOSum[0] += v[0]
+			swapIOSum[1] += v[1]
+			swapIOCount++
+		}
 		sum.DiskTotal += stats.DiskTotal
 		sum.DiskUsed += stats.DiskUsed
 		sum.DiskPct += stats.DiskPct
+		if stats.InodesTotal > 0 {
+			sum.InodesTotal += stats.InodesTotal
+			sum.InodesUsed += stats.InodesUsed
+			inodeCount++
+		}
 		sum.NetworkSent += stats.NetworkSent
 		sum.NetworkRecv += stats.NetworkRecv
 		sum.LoadAvg[0] += stats.LoadAvg[0]
@@ -447,6 +463,11 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 				fs := sum.ExtraFs[key]
 				fs.DiskTotal += value.DiskTotal
 				fs.DiskUsed += value.DiskUsed
+				if value.InodesTotal > 0 {
+					fs.InodesTotal += value.InodesTotal
+					fs.InodesUsed += value.InodesUsed
+					fsInodeCounts[key]++
+				}
 				fs.DiskReadBytes += value.DiskReadBytes
 				fs.DiskWriteBytes += value.DiskWriteBytes
 				fs.MaxDiskReadBytes = max(fs.MaxDiskReadBytes, value.MaxDiskReadBytes, value.DiskReadBytes)
@@ -543,9 +564,16 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	sum.MaxMem = bytesToGigabytes(sum.MaxMemBytes)
 	sum.Swap = bytesToGigabytes(sum.SwapBytes[0])
 	sum.SwapUsed = bytesToGigabytes(sum.SwapBytes[1])
+	if swapIOCount > 0 {
+		sum.SwapIO = &[2]uint64{swapIOSum[0] / swapIOCount, swapIOSum[1] / swapIOCount}
+	}
 	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
 	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)
+	if inodeCount > 0 {
+		sum.InodesTotal = twoDecimals(sum.InodesTotal / inodeCount)
+		sum.InodesUsed = twoDecimals(sum.InodesUsed / inodeCount)
+	}
 	sum.DiskIO[0] = sum.DiskIO[0] / uint64(count)
 	sum.DiskIO[1] = sum.DiskIO[1] / uint64(count)
 	for i := range sum.DiskIoStats {
@@ -604,6 +632,10 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			fs := sum.ExtraFs[key]
 			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
 			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
+			if inodeCount := fsInodeCounts[key]; inodeCount > 0 {
+				fs.InodesTotal = twoDecimals(fs.InodesTotal / inodeCount)
+				fs.InodesUsed = twoDecimals(fs.InodesUsed / inodeCount)
+			}
 			fs.DiskReadBytes = fs.DiskReadBytes / uint64(count)
 			fs.DiskWriteBytes = fs.DiskWriteBytes / uint64(count)
 			for i := range fs.DiskIoStats {
@@ -696,6 +728,7 @@ func AverageContainerStatsSlice(records [][]container.Stats) []container.Stats {
 		return []container.Stats{}
 	}
 	sums := make(map[string]*container.Stats)
+	noDiskIO := make(map[string]int) // records that have the container without disk I/O data
 	count := float64(len(records))
 
 	for _, containerStats := range records {
@@ -714,16 +747,33 @@ func AverageContainerStatsSlice(records [][]container.Stats) []container.Stats {
 			}
 			sums[stat.Name].Bandwidth[0] += sentBytes
 			sums[stat.Name].Bandwidth[1] += recvBytes
+			if stat.DiskIO == nil {
+				noDiskIO[stat.Name]++
+				continue
+			}
+			if sums[stat.Name].DiskIO == nil {
+				sums[stat.Name].DiskIO = &[2]uint64{}
+			}
+			sums[stat.Name].DiskIO[0] += stat.DiskIO[0]
+			sums[stat.Name].DiskIO[1] += stat.DiskIO[1]
 		}
 	}
 
 	result := make([]container.Stats, 0, len(sums))
 	for _, value := range sums {
+		// A container missing from a record was not running and counts as zero, like the other metrics.
+		// Records without disk I/O data, e.g. from an older agent, are left out of the average.
+		if value.DiskIO != nil {
+			diskIOCount := float64(len(records) - noDiskIO[value.Name])
+			value.DiskIO[0] = uint64(float64(value.DiskIO[0]) / diskIOCount)
+			value.DiskIO[1] = uint64(float64(value.DiskIO[1]) / diskIOCount)
+		}
 		result = append(result, container.Stats{
 			Name:      value.Name,
 			Cpu:       twoDecimals(value.Cpu / count),
 			Mem:       twoDecimals(value.Mem / count),
 			Bandwidth: [2]uint64{uint64(float64(value.Bandwidth[0]) / count), uint64(float64(value.Bandwidth[1]) / count)},
+			DiskIO:    value.DiskIO,
 		})
 	}
 	return result

@@ -3,6 +3,7 @@
 package records_test
 
 import (
+	"encoding/json"
 	"sort"
 	"testing"
 
@@ -58,6 +59,27 @@ func TestAverageSystemStatsSlice_SingleRecord(t *testing.T) {
 	assert.Equal(t, [2]uint64{500, 600}, result.DiskIO)
 	assert.Equal(t, uint8(80), result.Battery[0])
 	assert.Equal(t, uint8(1), result.Battery[1])
+}
+
+// Records without inode data (older agents, unsupported filesystems) must not be averaged as zero.
+func TestAverageSystemStatsSlice_Inodes(t *testing.T) {
+	input := []system.Stats{
+		{ExtraFs: map[string]*system.FsStats{"/data": {DiskTotal: 100}, "/boot": {DiskTotal: 1}}},
+		{InodesTotal: 1000, InodesUsed: 600},
+		{
+			InodesTotal: 1000, InodesUsed: 800,
+			ExtraFs: map[string]*system.FsStats{"/data": {DiskTotal: 100, InodesTotal: 2000, InodesUsed: 500}, "/boot": {DiskTotal: 1}},
+		},
+	}
+
+	result := records.AverageSystemStatsSlice(input)
+
+	assert.Equal(t, 1000.0, result.InodesTotal)
+	assert.Equal(t, 700.0, result.InodesUsed)
+	assert.Equal(t, 2000.0, result.ExtraFs["/data"].InodesTotal)
+	assert.Equal(t, 500.0, result.ExtraFs["/data"].InodesUsed)
+	assert.Zero(t, result.ExtraFs["/boot"].InodesTotal)
+	assert.Zero(t, result.ExtraFs["/boot"].InodesUsed)
 }
 
 func TestAverageSystemStatsSlice_BasicAveraging(t *testing.T) {
@@ -408,6 +430,8 @@ func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 				"/data": {
 					DiskTotal:         1000.0,
 					DiskUsed:          400.0,
+					InodesTotal:       10000.0,
+					InodesUsed:        4000.0,
 					DiskReadBytes:     5000,
 					DiskWriteBytes:    10000,
 					MaxDiskReadBytes:  6000,
@@ -423,6 +447,8 @@ func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 				"/data": {
 					DiskTotal:         1000.0,
 					DiskUsed:          600.0,
+					InodesTotal:       10000.0,
+					InodesUsed:        6000.0,
 					DiskReadBytes:     15000,
 					DiskWriteBytes:    20000,
 					MaxDiskReadBytes:  16000,
@@ -441,6 +467,8 @@ func TestAverageSystemStatsSlice_ExtraFs(t *testing.T) {
 	fs := result.ExtraFs["/data"]
 	assert.Equal(t, 1000.0, fs.DiskTotal)
 	assert.Equal(t, 500.0, fs.DiskUsed)
+	assert.Equal(t, 10000.0, fs.InodesTotal)
+	assert.Equal(t, 5000.0, fs.InodesUsed)
 	assert.Equal(t, uint64(10000), fs.DiskReadBytes)
 	assert.Equal(t, uint64(15000), fs.DiskWriteBytes)
 	assert.Equal(t, uint64(16000), fs.MaxDiskReadBytes)
@@ -650,6 +678,26 @@ func TestAverageSystemStatsSlice_CpuBreakdown(t *testing.T) {
 	assert.Equal(t, []float64{10.0, 5.0, 2.0, 1.0, 82.0}, result.CpuBreakdown)
 }
 
+func TestAverageSystemStatsSlice_SwapIO(t *testing.T) {
+	result := records.AverageSystemStatsSlice([]system.Stats{
+		{SwapIO: &[2]uint64{100, 300}},
+		{SwapIO: &[2]uint64{0, 500}},
+		{Cpu: 10}, // reported by an older agent
+	})
+	// records without swap I/O don't count toward the average
+	assert.Equal(t, &[2]uint64{50, 400}, result.SwapIO)
+
+	result = records.AverageSystemStatsSlice([]system.Stats{{Cpu: 10}, {Cpu: 20}})
+	assert.Nil(t, result.SwapIO)
+}
+
+func TestAverageSystemStatsSlice_SwapIOZeroIsNotMissing(t *testing.T) {
+	result := records.AverageSystemStatsSlice([]system.Stats{{SwapIO: &[2]uint64{}}})
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"swio":[0,0]`)
+}
+
 // Tests that Battery[1] (charge state) uses the last record's value.
 func TestAverageSystemStatsSlice_BatteryLastChargeState(t *testing.T) {
 	input := []system.Stats{
@@ -791,6 +839,10 @@ func TestAverageSystemStatsSlice_TenRecords(t *testing.T) {
 
 // --- Container Stats Tests ---
 
+func containerDiskIO(readBytes, writeBytes uint64) *[2]uint64 {
+	return &[2]uint64{readBytes, writeBytes}
+}
+
 func TestAverageContainerStatsSlice_Empty(t *testing.T) {
 	result := records.AverageContainerStatsSlice(nil)
 	assert.Equal(t, []container.Stats{}, result)
@@ -802,7 +854,7 @@ func TestAverageContainerStatsSlice_Empty(t *testing.T) {
 func TestAverageContainerStatsSlice_SingleRecord(t *testing.T) {
 	input := [][]container.Stats{
 		{
-			{Name: "nginx", Cpu: 5.0, Mem: 128.0, Bandwidth: [2]uint64{1000, 2000}},
+			{Name: "nginx", Cpu: 5.0, Mem: 128.0, Bandwidth: [2]uint64{1000, 2000}, DiskIO: containerDiskIO(3000, 4000)},
 		},
 	}
 
@@ -813,6 +865,92 @@ func TestAverageContainerStatsSlice_SingleRecord(t *testing.T) {
 	assert.Equal(t, 5.0, result[0].Cpu)
 	assert.Equal(t, 128.0, result[0].Mem)
 	assert.Equal(t, [2]uint64{1000, 2000}, result[0].Bandwidth)
+	require.NotNil(t, result[0].DiskIO)
+	assert.Equal(t, [2]uint64{3000, 4000}, *result[0].DiskIO)
+}
+
+func TestAverageContainerStatsSlice_DiskIOPresentSamplesOnly(t *testing.T) {
+	input := [][]container.Stats{
+		{{Name: "nginx"}},
+		{{Name: "nginx"}},
+		{{Name: "nginx", DiskIO: containerDiskIO(100, 200)}},
+		{{Name: "nginx", DiskIO: containerDiskIO(300, 400)}},
+	}
+
+	result := records.AverageContainerStatsSlice(input)
+	require.Len(t, result, 1)
+	require.NotNil(t, result[0].DiskIO)
+	assert.Equal(t, [2]uint64{200, 300}, *result[0].DiskIO)
+}
+
+func TestAverageContainerStatsSlice_DiskIOExplicitZeroParticipates(t *testing.T) {
+	input := [][]container.Stats{
+		{{Name: "nginx", DiskIO: containerDiskIO(0, 0)}},
+		{{Name: "nginx", DiskIO: containerDiskIO(100, 200)}},
+	}
+
+	result := records.AverageContainerStatsSlice(input)
+	require.Len(t, result, 1)
+	require.NotNil(t, result[0].DiskIO)
+	assert.Equal(t, [2]uint64{50, 100}, *result[0].DiskIO)
+}
+
+func TestAverageContainerStatsSlice_DiskIOAllMissingRemainsNil(t *testing.T) {
+	result := records.AverageContainerStatsSlice([][]container.Stats{
+		{{Name: "nginx"}},
+		{{Name: "nginx"}},
+	})
+
+	require.Len(t, result, 1)
+	assert.Nil(t, result[0].DiskIO)
+}
+
+func TestAverageContainerStatsSlice_DiskIOCountsArePerContainer(t *testing.T) {
+	input := [][]container.Stats{
+		{
+			{Name: "nginx", DiskIO: containerDiskIO(100, 1000)},
+			{Name: "redis"},
+		},
+		{
+			{Name: "nginx", DiskIO: containerDiskIO(300, 3000)},
+			{Name: "redis", DiskIO: containerDiskIO(900, 90)},
+		},
+		{
+			{Name: "nginx"},
+		},
+	}
+
+	result := records.AverageContainerStatsSlice(input)
+	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
+	require.Len(t, result, 2)
+	require.NotNil(t, result[0].DiskIO)
+	require.NotNil(t, result[1].DiskIO)
+	assert.Equal(t, [2]uint64{200, 2000}, *result[0].DiskIO)
+	assert.Equal(t, [2]uint64{450, 45}, *result[1].DiskIO)
+}
+
+func TestAverageContainerStatsSlice_DiskIOAbsentContainerCountsAsZero(t *testing.T) {
+	result := records.AverageContainerStatsSlice([][]container.Stats{
+		{{Name: "job", Cpu: 100, Bandwidth: [2]uint64{400, 800}, DiskIO: containerDiskIO(400, 800)}},
+		{}, {}, {},
+	})
+	require.Len(t, result, 1)
+	assert.Equal(t, 25.0, result[0].Cpu)
+	assert.Equal(t, [2]uint64{100, 200}, result[0].Bandwidth)
+	require.NotNil(t, result[0].DiskIO)
+	assert.Equal(t, [2]uint64{100, 200}, *result[0].DiskIO)
+}
+
+func TestAverageContainerStatsSlice_DiskIOSurvivesRepeatedRollup(t *testing.T) {
+	firstRollup := records.AverageContainerStatsSlice([][]container.Stats{
+		{{Name: "nginx", DiskIO: containerDiskIO(100, 200)}},
+		{{Name: "nginx", DiskIO: containerDiskIO(300, 400)}},
+	})
+	secondRollup := records.AverageContainerStatsSlice([][]container.Stats{firstRollup, firstRollup})
+
+	require.Len(t, secondRollup, 1)
+	require.NotNil(t, secondRollup[0].DiskIO)
+	assert.Equal(t, [2]uint64{200, 300}, *secondRollup[0].DiskIO)
 }
 
 func TestAverageContainerStatsSlice_BasicAveraging(t *testing.T) {

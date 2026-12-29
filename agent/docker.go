@@ -88,6 +88,15 @@ type dockerManager struct {
 	networkSentTrackers map[uint16]*deltatracker.DeltaTracker[string, uint64]
 	networkRecvTrackers map[uint16]*deltatracker.DeltaTracker[string, uint64]
 	lastNetworkReadTime map[uint16]map[string]time.Time // cacheTimeMs -> containerId -> last network read time
+
+	lastBlockIO map[uint16]map[string]blockIOSample // cacheTimeMs -> containerId -> last block I/O counters
+	hasBlockIO  bool                                // Whether any container has reported block I/O counters
+}
+
+// blockIOSample holds the cumulative block I/O bytes of a container at the time Docker read them
+type blockIOSample struct {
+	bytes [2]uint64 // [read, write]
+	time  time.Time
 }
 
 // userAgentRoundTripper is a custom http.RoundTripper that adds a User-Agent header to all requests
@@ -223,6 +232,7 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 			stats.Cpu = 0
 			stats.Mem = 0
 			stats.Bandwidth = [2]uint64{0, 0}
+			stats.DiskIO = nil
 			stats.NetworkSent = 0
 			stats.NetworkRecv = 0
 			dm.containerStatsMutex.Unlock()
@@ -268,6 +278,13 @@ func (dm *dockerManager) getDockerStats(cacheTimeMs uint16) ([]*container.Stats,
 			delete(dm.containerStatsMap, id)
 		} else {
 			stats = append(stats, v)
+		}
+	}
+	for _, samples := range dm.lastBlockIO {
+		for id := range samples {
+			if _, exists := dm.validIds[id]; !exists {
+				delete(samples, id)
+			}
 		}
 	}
 
@@ -323,6 +340,54 @@ func calculateMemoryUsage(apiStats *container.ApiStats, isWindows bool) (uint64,
 	}
 
 	return usedDelta, nil
+}
+
+// calculateBlockIORates returns the [read, write] bytes per second of a container since its last
+// sample, or nil if the engine doesn't report block I/O. The caller must hold containerStatsMutex.
+func (dm *dockerManager) calculateBlockIORates(containerID string, blkioStats *container.BlkioStats, cacheTimeMs uint16, readTime time.Time) *[2]uint64 {
+	if blkioStats == nil {
+		return nil
+	}
+	samples := dm.lastBlockIO[cacheTimeMs]
+	if samples == nil {
+		samples = make(map[string]blockIOSample)
+		dm.lastBlockIO[cacheTimeMs] = samples
+	}
+	previous, hasPrevious := samples[containerID]
+
+	// On cgroup v2, Docker reports null until the first I/O of a container. Use zero as its baseline,
+	// so that first I/O is counted. Without data from any container, block I/O may not be supported.
+	if blkioStats.IoServiceBytesRecursive == nil {
+		if previous.bytes == [2]uint64{} {
+			samples[containerID] = blockIOSample{time: readTime}
+		}
+		if !dm.hasBlockIO {
+			return nil
+		}
+		return &[2]uint64{}
+	}
+
+	dm.hasBlockIO = true
+	current := blockIOSample{time: readTime}
+	for _, entry := range blkioStats.IoServiceBytesRecursive { // one read and one write entry per device
+		if strings.EqualFold(entry.Op, "read") {
+			current.bytes[0] += entry.Value
+		} else if strings.EqualFold(entry.Op, "write") {
+			current.bytes[1] += entry.Value
+		}
+	}
+	samples[containerID] = current
+
+	rates := &[2]uint64{}
+	if elapsed := readTime.Sub(previous.time).Seconds(); hasPrevious && elapsed > 0 {
+		for i := range rates {
+			// counters start over when a container restarts
+			if current.bytes[i] > previous.bytes[i] {
+				rates[i] = uint64(float64(current.bytes[i]-previous.bytes[i]) / elapsed)
+			}
+		}
+	}
+	return rates
 }
 
 // getNetworkTracker returns the DeltaTracker for a specific cache time, creating it if needed
@@ -607,6 +672,7 @@ func (dm *dockerManager) updateContainerStats(ctr *container.ApiInfo, cacheTimeM
 	stats.Cpu = 0
 	stats.Mem = 0
 	stats.Bandwidth = [2]uint64{0, 0}
+	stats.DiskIO = nil
 
 	// Initialize CPU tracking for this cache time interval
 	dm.initializeCpuTracking(cacheTimeMs)
@@ -648,6 +714,7 @@ func (dm *dockerManager) updateContainerStats(ctr *container.ApiInfo, cacheTimeM
 
 	// Calculate network stats using DeltaTracker
 	sent_delta, recv_delta := dm.calculateNetworkStats(ctr, res, name, cacheTimeMs)
+	stats.DiskIO = dm.calculateBlockIORates(ctr.IdShort, res.BlkioStats, cacheTimeMs, res.Read)
 
 	// Store per-cache-time network read time for next rate calculation
 	if dm.lastNetworkReadTime[cacheTimeMs] == nil {
@@ -687,6 +754,9 @@ func (dm *dockerManager) deleteContainerStatsSync(id string) {
 	}
 	for ct := range dm.lastNetworkReadTime {
 		delete(dm.lastNetworkReadTime[ct], id)
+	}
+	for ct := range dm.lastBlockIO {
+		delete(dm.lastBlockIO[ct], id)
 	}
 }
 
@@ -795,6 +865,7 @@ func newDockerManager(agent *Agent) *dockerManager {
 		networkSentTrackers: make(map[uint16]*deltatracker.DeltaTracker[string, uint64]),
 		networkRecvTrackers: make(map[uint16]*deltatracker.DeltaTracker[string, uint64]),
 		lastNetworkReadTime: make(map[uint16]map[string]time.Time),
+		lastBlockIO:         make(map[uint16]map[string]blockIOSample),
 	}
 
 	// Best-effort startup probe. If the engine is not ready yet, getDockerStats will

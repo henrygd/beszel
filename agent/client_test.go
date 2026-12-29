@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -211,6 +212,139 @@ func TestWebSocketClient_GetOptions(t *testing.T) {
 			assert.Same(t, options, options2, "Options should be cached")
 		})
 	}
+}
+
+func TestExplainRedirect(t *testing.T) {
+	const (
+		wsAddr  = "ws://hub.example.com/api/beszel/agent-connect"
+		wssAddr = "wss://hub.example.com/api/beszel/agent-connect"
+		check   = "; check HUB_URL and that your proxy allows /api/beszel/agent-connect"
+	)
+	testCases := []struct {
+		name       string
+		addr       string
+		statusCode int
+		location   string
+		expected   string // text added to the handshake error, empty if unchanged
+	}{
+		{
+			name:       "http to https",
+			addr:       wsAddr,
+			statusCode: http.StatusPermanentRedirect,
+			location:   "https://hub.example.com/api/beszel/agent-connect",
+			expected:   "hub redirected to https://hub.example.com/api/beszel/agent-connect; set HUB_URL to https://hub.example.com",
+		},
+		{
+			name:       "http to wss",
+			addr:       wsAddr,
+			statusCode: http.StatusMovedPermanently,
+			location:   "wss://hub.example.com/api/beszel/agent-connect",
+			expected:   "hub redirected to wss://hub.example.com/api/beszel/agent-connect; set HUB_URL to wss://hub.example.com",
+		},
+		{
+			name:       "http to https with base path",
+			addr:       "ws://hub.example.com/beszel/api/beszel/agent-connect",
+			statusCode: http.StatusFound,
+			location:   "https://hub.example.com/beszel/api/beszel/agent-connect?x=1",
+			expected:   "hub redirected to https://hub.example.com/beszel/api/beszel/agent-connect; set HUB_URL to https://hub.example.com/beszel",
+		},
+		{
+			name:       "https to http is not suggested",
+			addr:       wssAddr,
+			statusCode: http.StatusFound,
+			location:   "http://hub.example.com/api/beszel/agent-connect",
+			expected:   "hub redirected to http://hub.example.com/api/beszel/agent-connect" + check,
+		},
+		{
+			name:       "login page is not suggested and query is not logged",
+			addr:       wsAddr,
+			statusCode: http.StatusFound,
+			location:   "https://auth.example.com/login?state=secret",
+			expected:   "hub redirected to https://auth.example.com/login" + check,
+		},
+		{
+			name:       "trailing slash",
+			addr:       wssAddr,
+			statusCode: http.StatusMovedPermanently,
+			location:   "https://hub.example.com/api/beszel/agent-connect/",
+			expected:   "hub redirected to https://hub.example.com/api/beszel/agent-connect/" + check,
+		},
+		{
+			name:       "relative redirect does not log userinfo",
+			addr:       "wss://user:secret@hub.example.com/api/beszel/agent-connect",
+			statusCode: http.StatusTemporaryRedirect,
+			location:   "/login",
+			expected:   "hub redirected to wss://hub.example.com/login" + check,
+		},
+		{
+			name:       "not a redirect",
+			addr:       wsAddr,
+			statusCode: http.StatusBadGateway,
+			location:   "https://hub.example.com/api/beszel/agent-connect",
+		},
+		{
+			name:       "missing location",
+			addr:       wsAddr,
+			statusCode: http.StatusPermanentRedirect,
+		},
+		{
+			name:       "invalid location",
+			addr:       wsAddr,
+			statusCode: http.StatusPermanentRedirect,
+			location:   "http://[::1",
+		},
+	}
+
+	handshakeErr := errors.New("handshake failed")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := &http.Response{StatusCode: tc.statusCode, Header: http.Header{}}
+			if tc.location != "" {
+				resp.Header.Set("Location", tc.location)
+			}
+
+			err := explainRedirect(handshakeErr, tc.addr, resp)
+
+			if tc.expected == "" {
+				assert.Equal(t, handshakeErr, err)
+				return
+			}
+			assert.ErrorIs(t, err, handshakeErr)
+			assert.EqualError(t, err, "handshake failed: "+tc.expected)
+		})
+	}
+
+	// no response, for example when the dial fails
+	assert.Equal(t, handshakeErr, explainRedirect(handshakeErr, wsAddr, nil))
+}
+
+// TestWebSocketClient_ConnectRedirect tests that a redirect during the handshake
+// is reported without sending the token to the redirect target.
+func TestWebSocketClient_ConnectRedirect(t *testing.T) {
+	agent := createTestAgent(t)
+
+	var targetHits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits.Add(1)
+	}))
+	defer target.Close()
+
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/login", http.StatusFound)
+	}))
+	defer hub.Close()
+
+	t.Setenv("BESZEL_AGENT_HUB_URL", hub.URL)
+	t.Setenv("BESZEL_AGENT_TOKEN", "test-token")
+
+	client, err := newWebSocketClient(agent)
+	require.NoError(t, err)
+
+	err = client.Connect()
+	require.ErrorContains(t, err, "302")
+	assert.ErrorContains(t, err, "hub redirected to "+target.URL+"/login; check HUB_URL")
+	assert.Nil(t, client.getConn())
+	assert.Zero(t, targetHits.Load(), "redirect target must not receive the token")
 }
 
 func TestWebSocketClient_TLSVerification(t *testing.T) {

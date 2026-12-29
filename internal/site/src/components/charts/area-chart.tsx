@@ -38,10 +38,10 @@ export default function AreaChartDefault({
 	contentFormatter,
 	dataPoints,
 	domain,
-	legend,
 	itemSorter,
 	showTotal = false,
 	reverseStackOrder = false,
+	reverseLegend = false,
 	hideYAxis = false,
 	filter,
 	hiddenKeys,
@@ -59,14 +59,15 @@ export default function AreaChartDefault({
 	// biome-ignore lint/suspicious/noExplicitAny: accepts DataPoint with different generic types
 	dataPoints?: DataPoint<any>[]
 	domain?: AxisDomain
-	legend?: boolean
 	showTotal?: boolean
 	// biome-ignore lint/suspicious/noExplicitAny: recharts tooltip item interop
 	itemSorter?: (a: any, b: any) => number
 	reverseStackOrder?: boolean
+	/** Flips the legend. Recharts also reverses it with `reverseStackOrder`, so use both to keep the original order. */
+	reverseLegend?: boolean
 	hideYAxis?: boolean
 	filter?: string
-	/** Series names to leave out of the tooltip, used instead of `filter` when given */
+	/** Series names to leave out of the tooltip and legend, used instead of `filter` when given */
 	hiddenKeys?: Set<string>
 	truncate?: boolean
 	chartProps?: Omit<React.ComponentProps<typeof AreaChart>, "data" | "margin">
@@ -180,7 +181,7 @@ export default function AreaChartDefault({
 						}
 					/>
 					{Areas}
-					{legend && <ChartLegend content={<ChartLegendContent exclude={hiddenKeys} />} />}
+					<ChartLegend content={<ChartLegendContent exclude={hiddenKeys} reverse={reverseLegend} />} />
 				</AreaChart>
 			</ChartContainer>
 		)

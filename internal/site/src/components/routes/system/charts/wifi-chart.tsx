@@ -40,7 +40,6 @@ export function WiFiChart({
 				chartData={chartData}
 				dataPoints={dataPoints}
 				domain={["auto", "auto"]}
-				legend={true}
 				tickFormatter={(value) => `${value} dBm`}
 				contentFormatter={({ value }) => `${value} dBm`}
 			/>

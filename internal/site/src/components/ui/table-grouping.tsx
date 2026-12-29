@@ -52,14 +52,16 @@ export function GroupRow<T>({
 	row,
 	cellClassName = "py-0 ps-4.5",
 	height = 54,
+	className,
 }: {
 	row: Row<T>
+	className?: string
 	cellClassName?: string
 	height?: number
 }) {
 	return (
 		<TableRow
-			className="cursor-pointer bg-muted/30"
+			className={cn("cursor-pointer bg-muted/30", className)}
 			aria-expanded={row.getIsExpanded()}
 			onClick={row.getToggleExpandedHandler()}
 		>
