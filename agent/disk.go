@@ -411,7 +411,7 @@ func (a *Agent) initializeDiskInfo() {
 		agent:          a,
 		rootMountPoint: a.getRootMountPoint(),
 		partitions:     partitions,
-		usageFn:        disk.Usage,
+		usageFn:        diskUsage,
 		ctx:            ctx,
 	}
 
@@ -463,7 +463,7 @@ func (a *Agent) pruneDuplicateRootExtraFilesystems() {
 	if rootMountpoint == "" {
 		return
 	}
-	rootUsage, err := disk.Usage(rootMountpoint)
+	rootUsage, err := diskUsage(rootMountpoint)
 	if err != nil {
 		return
 	}
@@ -471,7 +471,7 @@ func (a *Agent) pruneDuplicateRootExtraFilesystems() {
 		if stats == nil || stats.Root {
 			continue
 		}
-		extraUsage, err := disk.Usage(stats.Mountpoint)
+		extraUsage, err := diskUsage(stats.Mountpoint)
 		if err != nil {
 			continue
 		}
@@ -698,7 +698,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 			if total > 0 {
 				usedPct = float64(used) / float64(total) * 100
 			}
-		} else if d, err := disk.Usage(stats.Mountpoint); err == nil {
+		} else if d, err := diskUsage(stats.Mountpoint); err == nil {
 			total = d.Total
 			used = d.Used
 			usedPct = d.UsedPercent
