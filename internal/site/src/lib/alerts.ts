@@ -70,10 +70,10 @@ export const alertInfo: Record<string, AlertInfo> = {
     icon: EthernetIcon,
     desc: () => t`Triggers when combined up/down exceeds a threshold`,
     max: 250,
-    // 1024 to match the hub, which converts bandwidth with 1024 * 1024
+    // 1000 to match the hub, which converts bandwidth with 1000 * 1000
     units: [
       { unit: " MB/s", factor: 1, min: 1, max: 250, step: 1, inputStep: 0.1 },
-      { unit: " GB/s", factor: 1024, min: 0.1, max: 5, step: 0.1 },
+      { unit: " GB/s", factor: 1000, min: 0.1, max: 5, step: 0.1 },
     ],
   },
   NetworkMonitorLoss: {
@@ -175,7 +175,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     noDuration: true,
     noThreshold: true,
     valueOptions: {
-      label: () => t`Update type`,
+      label: () => t`Type`,
       options: [
         { value: 0, label: () => t`Normal and security` },
         { value: 1, label: () => t`Security only` },

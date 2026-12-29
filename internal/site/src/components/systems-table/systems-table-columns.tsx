@@ -318,17 +318,33 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 					const { value, unit } = formatBytes(bytes, true, userSettings.unitNet, false)
 					return `${decimalString(value, value >= 100 ? 1 : 2)} ${unit}`
 				}
+				// one-letter unit (5.8K) so both directions fit in the width of the header
+				const formatCompact = (bytes: number) => {
+					const { value, unit } = formatBytes(bytes, true, userSettings.unitNet, false)
+					return (
+						<>
+							{value >= 100 ? Math.round(value) : decimalString(value, 1)}
+							<span className="text-muted-foreground">{unit[0]}</span>
+						</>
+					)
+				}
 				// the hub always sets both (zero included), so they are only missing on records saved by older hubs
 				if (bs !== undefined && br !== undefined) {
 					return (
-						<div className="flex flex-col gap-0.5 tabular-nums whitespace-nowrap">
-							<span>
-								<span className="text-chart-5">↑</span> {format(bs)}
+						<Link
+							tabIndex={-1}
+							href={getPagePath($router, "system", { id: row.id })}
+							className="relative z-10 flex w-fit gap-1 tabular-nums whitespace-nowrap"
+							title={`↑ ${format(bs)}  ↓ ${format(br)}`}
+						>
+							{/* min width keeps the download arrows aligned between rows */}
+							<span className="min-w-[3.75em]">
+								<span className="text-muted-foreground">↑</span> {formatCompact(bs)}
 							</span>
 							<span>
-								<span className="text-chart-2">↓</span> {format(br)}
+								<span className="text-muted-foreground">↓</span> {formatCompact(br)}
 							</span>
-						</div>
+						</Link>
 					)
 				}
 				if (bb === undefined) {
@@ -477,8 +493,8 @@ export function SystemsTableColumns(viewMode: "table" | "grid"): ColumnDef<Syste
 			key: "sv",
 			name: () => t`Services`,
 			Icon: TerminalSquareIcon,
-			label: (n) => plural(n, { one: "# service", other: "# services" }),
-			issueLabel: (n) => plural(n, { one: "# failed service", other: "# failed services" }),
+			label: (totalCount) => plural(totalCount, { one: "# service", other: "# services" }),
+			issueLabel: (numFailed) => plural(numFailed, { one: "# failed service", other: "# failed services" }),
 		}),
 		{
 			accessorFn: ({ info }) => info.pu?.[0],
@@ -743,10 +759,13 @@ const meanOfUpSystems: AggregationFn<SystemRecord> = (columnId, leafRows) => {
 	return count ? sum / count : null
 }
 
-/** Meter for a tag group's average, empty if no system in the group reports the value */
+/**
+ * Meter for a tag group's average, empty if no system in the group reports the value. Only shown
+ * while the group is collapsed, so an expanded group's row reads as a header for its systems.
+ */
 function AggregatedMeterCell(info: CellContext<SystemRecord, unknown>) {
 	// rendered as an element so its hooks don't depend on whether the value is set
-	return info.getValue() == null ? null : <TableCellWithMeter {...info} />
+	return info.row.getIsExpanded() || info.getValue() == null ? null : <TableCellWithMeter {...info} />
 }
 
 function TableCellWithMeter(info: CellContext<SystemRecord, unknown>) {

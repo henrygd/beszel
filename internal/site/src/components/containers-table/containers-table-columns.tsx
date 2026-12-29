@@ -1,6 +1,6 @@
 import type { AggregationFn, ColumnDef, Row } from "@tanstack/react-table"
 import { sortableHeader } from "@/components/ui/data-table-settings"
-import { cn, decimalString, formatBytes, hourWithSeconds } from "@/lib/utils"
+import { cn, decimalString, formatBytes, formatMemory, hourWithSeconds } from "@/lib/utils"
 import type { ContainerRecord } from "@/types"
 import { ContainerHealth, ContainerHealthLabels } from "@/lib/enums"
 import {
@@ -160,11 +160,8 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 				const [systemId] = systemIds
 				return <div className="ms-1 max-w-40 truncate">{allSystems[systemId]?.name ?? ""}</div>
 			}
-			return (
-				<div className="ms-1 text-muted-foreground">
-					{plural(systemIds.size, { one: "# system", other: "# systems" })}
-				</div>
-			)
+			const count = systemIds.size
+			return <div className="ms-1 text-muted-foreground">{plural(count, { one: "# system", other: "# systems" })}</div>
 		},
 	},
 	{
@@ -223,7 +220,7 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		header: sortableHeader,
 		cell: ({ getValue }) => {
 			const val = getValue() as number
-			const formatted = formatBytes(val, false, undefined, true)
+			const formatted = formatMemory(val, true)
 			return (
 				<span className="ms-1 tabular-nums">{`${decimalString(formatted.value, formatted.value >= 10 ? 1 : 2)} ${formatted.unit}`}</span>
 			)

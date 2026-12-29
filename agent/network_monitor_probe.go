@@ -135,6 +135,8 @@ func monitorTCP(ctx context.Context, target string, port uint16, ipVersion uint8
 	}
 	network := monitor.Network("tcp", ipVersion)
 	portString := fmt.Sprintf("%d", port)
+	// LookupIP drops the zone of link-local targets such as fe80::1%eth0.
+	_, zone, _ := strings.Cut(target, "%")
 	deadline, _ := ctx.Deadline()
 
 	// Share the remaining probe budget across addresses so an unresponsive
@@ -146,7 +148,8 @@ func monitorTCP(ctx context.Context, target string, port uint16, ipVersion uint8
 		}
 		dialer := net.Dialer{Timeout: time.Until(deadline) / time.Duration(len(ips)-i)}
 		var conn net.Conn
-		conn, err = dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portString))
+		addr := net.IPAddr{IP: ip, Zone: zone}
+		conn, err = dialer.DialContext(ctx, network, net.JoinHostPort(addr.String(), portString))
 		if err != nil {
 			continue
 		}

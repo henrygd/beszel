@@ -1,3 +1,5 @@
+import type { ReactElement } from "react"
+
 type IsolatedDotProps = {
 	key: string
 	cx: number
@@ -17,7 +19,8 @@ const hasValue = (point?: { y?: number | null }) => typeof point?.y === "number"
  */
 export function isolatedDot({ key, cx, cy, stroke, index, points }: IsolatedDotProps) {
 	if (!hasValue(points[index]) || hasValue(points[index - 1]) || hasValue(points[index + 1])) {
-		return <g key={key} />
+		// recharts renders null fine, but its types require an element
+		return null as unknown as ReactElement<SVGElement>
 	}
 	return <circle key={key} cx={cx} cy={cy} r={2} fill={stroke} />
 }

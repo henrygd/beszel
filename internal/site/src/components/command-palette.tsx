@@ -103,7 +103,7 @@ export default memo(function CommandPalette({ open, setOpen }: { open: boolean; 
 									>
 										<TagIcon className="me-2 size-4" />
 										<span className="max-w-60 truncate">
-											<Trans>Show systems tagged {name}</Trans>
+											<Trans>Show systems tagged {{ tag: name }}</Trans>
 										</span>
 										<CommandShortcut>{systemIds.length}</CommandShortcut>
 									</CommandItem>
