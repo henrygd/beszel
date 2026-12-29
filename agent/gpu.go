@@ -35,8 +35,7 @@ const (
 	maxFailureRetries int           = 5
 
 	// Unit Conversions
-	mebibytesInAMegabyte float64 = 1.024  // nvidia-smi reports memory in MiB
-	milliwattsInAWatt    float64 = 1000.0 // tegrastats reports power in mW
+	milliwattsInAWatt float64 = 1000.0 // tegrastats reports power in mW
 )
 
 // GPUManager manages data collection for GPUs (either Nvidia or AMD)
@@ -310,7 +309,8 @@ func (gm *GPUManager) getJetsonParser() func(output []byte) bool {
 	}
 }
 
-// parseNvidiaData parses the output of nvidia-smi and updates the GPUData map
+// parseNvidiaData parses the output of nvidia-smi and updates the GPUData map.
+// nvidia-smi reports memory in MiB, which is the unit GPUData uses.
 func (gm *GPUManager) parseNvidiaData(output []byte) bool {
 	gm.Lock()
 	defer gm.Unlock()
@@ -337,8 +337,8 @@ func (gm *GPUManager) parseNvidiaData(output []byte) bool {
 		// update gpu data
 		gpu := gm.GpuDataMap[id]
 		gpu.Temperature = temp
-		gpu.MemoryUsed = memoryUsage / mebibytesInAMegabyte
-		gpu.MemoryTotal = totalMemory / mebibytesInAMegabyte
+		gpu.MemoryUsed = memoryUsage
+		gpu.MemoryTotal = totalMemory
 		gpu.Usage += usage
 		gpu.Power += power
 		gpu.Count++

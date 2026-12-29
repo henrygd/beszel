@@ -36,8 +36,8 @@ func TestParseNvidiaData(t *testing.T) {
 				"0": {
 					Name:        "GeForce RTX 3050 Ti",
 					Temperature: 48.0,
-					MemoryUsed:  12.0 / 1.024,
-					MemoryTotal: 4096.0 / 1.024,
+					MemoryUsed:  12.0,
+					MemoryTotal: 4096.0,
 					Usage:       26.3,
 					Power:       12.73,
 					Count:       1,
@@ -45,8 +45,8 @@ func TestParseNvidiaData(t *testing.T) {
 				"1": {
 					Name:        "A100-PCIE-40GB",
 					Temperature: 38.0,
-					MemoryUsed:  74.0 / 1.024,
-					MemoryTotal: 40960.0 / 1.024,
+					MemoryUsed:  74.0,
+					MemoryTotal: 40960.0,
 					Usage:       0.0,
 					Power:       36.79,
 					Count:       1,
@@ -64,8 +64,8 @@ func TestParseNvidiaData(t *testing.T) {
 				"0": {
 					Name:        "A10",
 					Temperature: 45.0,
-					MemoryUsed:  19676.0 / 1.024,
-					MemoryTotal: 23028.0 / 1.024,
+					MemoryUsed:  19676.0,
+					MemoryTotal: 23028.0,
 					Usage:       0.0,
 					Power:       58.98,
 					Count:       1,
@@ -73,8 +73,8 @@ func TestParseNvidiaData(t *testing.T) {
 				"1": {
 					Name:        "A10",
 					Temperature: 45.0,
-					MemoryUsed:  19638.0 / 1.024,
-					MemoryTotal: 23028.0 / 1.024,
+					MemoryUsed:  19638.0,
+					MemoryTotal: 23028.0,
 					Usage:       0.0,
 					Power:       62.35,
 					Count:       1,
@@ -82,8 +82,8 @@ func TestParseNvidiaData(t *testing.T) {
 				"2": {
 					Name:        "A10",
 					Temperature: 44.0,
-					MemoryUsed:  21700.0 / 1.024,
-					MemoryTotal: 23028.0 / 1.024,
+					MemoryUsed:  21700.0,
+					MemoryTotal: 23028.0,
 					Usage:       0.0,
 					Power:       59.57,
 					Count:       1,
@@ -91,8 +91,8 @@ func TestParseNvidiaData(t *testing.T) {
 				"3": {
 					Name:        "A10",
 					Temperature: 45.0,
-					MemoryUsed:  18222.0 / 1.024,
-					MemoryTotal: 23028.0 / 1.024,
+					MemoryUsed:  18222.0,
+					MemoryTotal: 23028.0,
 					Usage:       0.0,
 					Power:       61.76,
 					Count:       1,
@@ -1547,11 +1547,11 @@ func TestAccumulation(t *testing.T) {
 			},
 			expectedValues: map[string]expectedGPUValues{
 				"0": {
-					temperature: 70.0,            // Last value
-					memoryUsed:  7000.0 / 1.024,  // Last value
-					memoryTotal: 10000.0 / 1.024, // Last value
-					usage:       120.0,           // Accumulated: 30 + 40 + 50
-					power:       750.0,           // Accumulated: 200 + 250 + 300
+					temperature: 70.0,    // Last value
+					memoryUsed:  7000.0,  // Last value
+					memoryTotal: 10000.0, // Last value
+					usage:       120.0,   // Accumulated: 30 + 40 + 50
+					power:       750.0,   // Accumulated: 200 + 250 + 300
 					count:       3,
 					avgUsage:    40.0,  // 120 / 3
 					avgPower:    250.0, // 750 / 3
