@@ -114,18 +114,22 @@ func detectRestarter() restarter {
 	return nil
 }
 
+func getUpdateDataDir() string {
+	dataDir, err := GetDataDir()
+	if err != nil || !isSafeUpdateDataDir(dataDir) {
+		return os.TempDir()
+	}
+	return dataDir
+}
+
 // Update checks GitHub for a newer release of beszel-agent, applies it,
 // fixes SELinux context if needed, and restarts the service.
 func Update(useMirror bool) error {
 	exePath, _ := os.Executable()
 
-	dataDir, err := GetDataDir()
-	if err != nil {
-		dataDir = os.TempDir()
-	}
 	updated, err := ghupdate.Update(ghupdate.Config{
 		ArchiveExecutable: "beszel-agent",
-		DataDir:           dataDir,
+		DataDir:           getUpdateDataDir(),
 		UseMirror:         useMirror,
 	})
 	if err != nil {
@@ -140,14 +144,6 @@ func Update(useMirror bool) error {
 		ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set executable permissions: %v", err)
 	}
 	r := detectRestarter()
-	// Entware runs as root, so its replacement binary is already root-owned.
-	if _, entware := r.(*entwareRestarter); !entware {
-		if chownPath, err := exec.LookPath("chown"); err == nil {
-			if err := exec.Command(chownPath, "beszel:beszel", exePath).Run(); err != nil {
-				ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set file ownership: %v", err)
-			}
-		}
-	}
 
 	// Fix SELinux context if necessary
 	if err := ghupdate.HandleSELinuxContext(exePath); err != nil {

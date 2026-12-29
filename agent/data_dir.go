@@ -108,12 +108,18 @@ func directoryExists(path string) (bool, error) {
 
 // directoryIsWritable tests if a directory is writable by creating and removing a temporary file
 func directoryIsWritable(path string) (bool, error) {
-	testFile := filepath.Join(path, ".write-test")
-	file, err := os.Create(testFile)
+	file, err := os.CreateTemp(path, ".write-test-*")
 	if err != nil {
 		return false, err
 	}
-	defer file.Close()
-	defer os.Remove(testFile)
+	name := file.Name()
+	closeErr := file.Close()
+	removeErr := os.Remove(name)
+	if closeErr != nil {
+		return false, closeErr
+	}
+	if removeErr != nil {
+		return false, removeErr
+	}
 	return true, nil
 }
