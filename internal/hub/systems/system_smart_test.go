@@ -220,6 +220,52 @@ func TestSaveSmartDevices_IncompleteDataDoesNotRemoveDevices(t *testing.T) {
 	assert.EqualValues(t, 42, recordA.GetInt("temp"))
 }
 
+func TestSaveSmartDevices_UnchangedDataSkipsSave(t *testing.T) {
+	sys, testApp := newTestSystemWithHub(t)
+
+	device := smart.SmartData{
+		SerialNumber: "AAA",
+		DiskName:     "sda",
+		ModelName:    "Disk A",
+		Temperature:  42,
+		Attributes:   []*smart.SmartAttribute{{Name: "temperature", RawValue: 42}},
+	}
+
+	require.NoError(t, sys.saveSmartDevices(map[string]smart.SmartData{"AAA": device}, true))
+
+	recordA, err := testApp.FindRecordById("smart_devices", MakeStableHashId(sys.Id, "AAA"))
+	require.NoError(t, err)
+	firstUpdated := recordA.GetDateTime("updated")
+
+	updateEvents := 0
+	testApp.OnRecordAfterUpdateSuccess("smart_devices").BindFunc(func(e *core.RecordEvent) error {
+		updateEvents++
+		return e.Next()
+	})
+
+	// A spun-down disk replays its last reading: an identical save must not
+	// bump `updated`, which the UI shows as data freshness (#3102).
+	time.Sleep(10 * time.Millisecond)
+	require.NoError(t, sys.saveSmartDevices(map[string]smart.SmartData{"AAA": device}, true))
+	assert.Equal(t, 0, updateEvents, "unchanged data should not trigger a save")
+
+	recordA, err = testApp.FindRecordById("smart_devices", MakeStableHashId(sys.Id, "AAA"))
+	require.NoError(t, err)
+	assert.Equal(t, firstUpdated, recordA.GetDateTime("updated"), "unchanged data must not bump updated")
+
+	// A real change still saves and refreshes `updated`.
+	changed := device
+	changed.Temperature = 43
+	time.Sleep(10 * time.Millisecond)
+	require.NoError(t, sys.saveSmartDevices(map[string]smart.SmartData{"AAA": changed}, true))
+	assert.Equal(t, 1, updateEvents, "changed data should still save")
+
+	recordA, err = testApp.FindRecordById("smart_devices", MakeStableHashId(sys.Id, "AAA"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 43, recordA.GetInt("temp"))
+	assert.True(t, recordA.GetDateTime("updated").Time().After(firstUpdated.Time()), "changed data must bump updated")
+}
+
 func TestSaveSmartDevices_EmptyDataIsNoop(t *testing.T) {
 	sys, testApp := newTestSystemWithHub(t)
 

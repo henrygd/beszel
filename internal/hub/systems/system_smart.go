@@ -150,6 +150,19 @@ func (sys *System) upsertSmartDeviceRecord(app core.App, collection *core.Collec
 	record.Set("cycles", powerCycles)
 	record.Set("attributes", device.Attributes)
 
+	if !record.IsNew() {
+		// The `updated` timestamp is shown in the UI as data freshness, so only
+		// save when the stored data actually changed (#3102).
+		record.IgnoreUnchangedFields(true)
+		diff, err := record.DBExport(app)
+		if err != nil {
+			return err
+		}
+		if len(diff) <= 1 { // only the id remains when every field is unchanged
+			return nil
+		}
+	}
+
 	return app.SaveNoValidate(record)
 }
 
