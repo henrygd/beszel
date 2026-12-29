@@ -6,7 +6,7 @@ import "github.com/blang/semver"
 
 const (
 	// Version is the current version of the application.
-	Version = "0.21.2"
+	Version = "0.22.0"
 	// AppName is the name of the application.
 	AppName = "beszel"
 )
