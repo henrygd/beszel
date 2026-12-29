@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 import { sortableHeader } from "@/components/ui/data-table-settings"
 import { $allSystemsById } from "@/lib/stores"
-import { cn, decimalString, formatBytes, hourWithSeconds, secondsToUptimeString } from "@/lib/utils"
+import { cn, decimalString, formatBytes, formatMemory, hourWithSeconds, secondsToUptimeString } from "@/lib/utils"
 import type { PveGuestRecord } from "@/types"
 import { Badge } from "../ui/badge"
 import { EthernetIcon, ProxmoxIcon } from "../ui/icons"
@@ -61,6 +61,12 @@ export function GuestStatusBadge({ status }: { status: string }) {
 /** Formats bytes (or bytes per second) with one decimal at 10 and above */
 export function formatGuestBytes(bytes: number, perSecond = false) {
 	const { value, unit } = formatBytes(bytes, perSecond)
+	return `${decimalString(value, value >= 10 ? 1 : 2)} ${unit}`
+}
+
+/** Formats memory bytes with one decimal at 10 and above */
+export function formatGuestMemory(bytes: number) {
+	const { value, unit } = formatMemory(bytes)
 	return `${decimalString(value, value >= 10 ? 1 : 2)} ${unit}`
 }
 
@@ -138,11 +144,11 @@ export const proxmoxGuestCols: ColumnDef<PveGuestRecord>[] = [
 			const { mem, maxmem, status } = row.original
 			return (
 				<span className="ms-1 tabular-nums">
-					{status === "running" && formatGuestBytes(mem)}
+					{status === "running" && formatGuestMemory(mem)}
 					{maxmem > 0 && (
 						<span className="text-muted-foreground">
 							{status === "running" ? " / " : ""}
-							{formatGuestBytes(maxmem)}
+							{formatGuestMemory(maxmem)}
 						</span>
 					)}
 				</span>

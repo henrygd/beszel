@@ -333,14 +333,17 @@ export function formatTemperature(celsius: number, unit?: Unit): { value: number
 	}
 }
 
-/** Format bytes to user's preferred unit */
+/**
+ * Format storage or network bytes to user's preferred unit, using decimal units (1 KB = 1000 bytes).
+ * Use formatMemory for memory sizes.
+ */
 export function formatBytes(
 	size: number,
 	perSecond = false,
 	unit = Unit.Bytes,
 	isMegabytes = false
 ): { value: number; unit: string } {
-	// Convert MB to bytes if isMegabytes is true
+	// stored "megabytes" are 1024 * 1024 bytes, regardless of the unit displayed
 	if (isMegabytes) size *= 1024 * 1024
 
 	// biome-ignore lint/suspicious/noDoubleEquals: need loose equality check due to form data being strings
@@ -367,21 +370,21 @@ export function formatBytes(
 	// bytes
 	const suffix = perSecond ? "/s" : ""
 	if (size < 100) return { value: size, unit: `B${suffix}` }
-	if (size < 1000 * 1024) return { value: size / 1024, unit: `KB${suffix}` }
-	if (size < 1000 * 1024 ** 2)
-		return {
-			value: size / 1024 ** 2,
-			unit: `MB${suffix}`,
-		}
-	if (size < 1000 * 1024 ** 3)
-		return {
-			value: size / 1024 ** 3,
-			unit: `GB${suffix}`,
-		}
-	return {
-		value: size / 1024 ** 4,
-		unit: `TB${suffix}`,
-	}
+	if (size < 1000 ** 2) return { value: size / 1000, unit: `KB${suffix}` }
+	if (size < 1000 ** 3) return { value: size / 1000 ** 2, unit: `MB${suffix}` }
+	if (size < 1000 ** 4) return { value: size / 1000 ** 3, unit: `GB${suffix}` }
+	return { value: size / 1000 ** 4, unit: `TB${suffix}` }
+}
+
+/** Format memory bytes (RAM, swap, VRAM) using binary units (1 KiB = 1024 bytes) */
+export function formatMemory(size: number, isMegabytes = false): { value: number; unit: string } {
+	if (isMegabytes) size *= 1024 * 1024
+
+	if (size < 100) return { value: size, unit: "B" }
+	if (size < 1000 * 1024) return { value: size / 1024, unit: "KiB" }
+	if (size < 1000 * 1024 ** 2) return { value: size / 1024 ** 2, unit: "MiB" }
+	if (size < 1000 * 1024 ** 3) return { value: size / 1024 ** 3, unit: "GiB" }
+	return { value: size / 1024 ** 4, unit: "TiB" }
 }
 
 export const chartMargin = { top: 12, right: 5 }
