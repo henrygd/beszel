@@ -38,8 +38,11 @@ const roundToStep = (val: number, step: number) => Number((Math.round(val / step
 /** Number input step and minimum for a unit, which may be finer than the slider */
 const getInputRange = ({ min, step, inputStep = step }: AlertUnit) => ({ step: inputStep, min: Math.min(min, inputStep) })
 
-/** Index of the unit to display a stored value in: the largest unit whose input range and step fit it */
+/** Index of the unit to display a stored value in: the largest unit that fits it, or the first unit if in its range */
 function getUnitIndex(units: AlertUnit[], value: number) {
+	if (value <= units[0].max) {
+		return 0
+	}
 	for (let i = units.length - 1; i > 0; i--) {
 		const { min, step } = getInputRange(units[i])
 		const val = value / units[i].factor

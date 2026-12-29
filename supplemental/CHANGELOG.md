@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Show memory in binary units (MiB, GiB) and storage and network in decimal units (MB, GB). Only the display changes, but bandwidth alert thresholds now use decimal units too, so they trigger at about 5% less traffic (#2612)
+- Show memory in binary units (MiB, GiB) and storage and network in decimal units (MB, GB). Only the display changes, but bandwidth alert thresholds now use decimal units too, so they trigger at about 5% less traffic. Thresholds set in GB/s keep the same number (#2612)
 
 - Move the load average and temperature charts above the root disk usage chart in the default system view
 
