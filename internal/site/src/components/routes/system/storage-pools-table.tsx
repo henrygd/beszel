@@ -19,7 +19,8 @@ import { cn, formatBytes, formatShortDate, hourWithSeconds, matchesTableFilter, 
 import type { ZfsDataset, ZfsPoolRecord, ZfsVdev } from "@/types"
 import { plural, t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
-import { applyRaidDevices, getRaidStatus, type RaidDevice, type RaidHealth, type RaidStatus } from "./raid-status"
+import { getRaidStatus, type RaidDevice, type RaidHealth, type RaidStatus } from "./raid-status"
+import { watchRaidDevices } from "./raid-devices"
 import type { ColumnDef } from "@tanstack/react-table"
 import {
 	flexRender,
@@ -550,8 +551,6 @@ function PoolSheet({
 	)
 }
 
-const raidFields = "id,system,name,state,type,attributes,capacity,updated"
-
 export default function ZfsTable({ systemId }: { systemId?: string }) {
 	const [zfsPools, setZfsPools] = useState<ZfsPoolRecord[]>()
 	const [raidDevices, setRaidDevices] = useState<RaidDevice[]>()
@@ -628,58 +627,7 @@ export default function ZfsTable({ systemId }: { systemId?: string }) {
 		}
 	}, [systemId])
 
-	useEffect(() => {
-		const controller = new AbortController()
-		let active = true
-		let unsubscribe: (() => Promise<void>) | undefined
-		pb.collection<RaidDevice>("smart_devices")
-			.getFullList({
-				filter: systemId
-					? pb.filter("system = {:system} && type = {:type}", { system: systemId, type: "mdraid" })
-					: pb.filter("type = {:type}", { type: "mdraid" }),
-				fields: raidFields,
-				sort: "name",
-				signal: controller.signal,
-				// the SMART table fetches smart_devices at the same time; without this the
-				// SDK auto-cancels one of the two requests and the RAID rows never load
-				requestKey: null,
-			})
-			.then((rows) => {
-				if (active) setRaidDevices(rows)
-			})
-			.catch((error: { isAbort?: boolean }) => {
-				if (active && !error.isAbort) setRaidDevices([])
-			})
-		;(async () => {
-			try {
-				const unsubscribeThis = await pb.collection<RaidDevice>("smart_devices").subscribe(
-					"*",
-					(event) => {
-						setRaidDevices((current) =>
-							applyRaidDevices(current ?? [], event.action, event.record, systemId ?? event.record.system)
-						)
-					},
-					{
-						filter: systemId
-							? pb.filter("system = {:system} && type = {:type}", { system: systemId, type: "mdraid" })
-							: pb.filter("type = {:type}", { type: "mdraid" }),
-					}
-				)
-				if (!active) {
-					await unsubscribeThis()
-					return
-				}
-				unsubscribe = unsubscribeThis
-			} catch (error) {
-				console.error("Failed to subscribe to RAID updates:", error)
-			}
-		})()
-		return () => {
-			active = false
-			controller.abort()
-			unsubscribe?.()
-		}
-	}, [systemId])
+	useEffect(() => watchRaidDevices(pb, systemId, setRaidDevices), [systemId])
 
 	const refreshSystem = useCallback(async (systemId: string) => {
 		try {
