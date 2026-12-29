@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix root disk usage on macOS counting only the sealed system volume
+- Fix root disk usage on macOS counting only the sealed system volume (#3142)
 
 ## 0.22.0
 
