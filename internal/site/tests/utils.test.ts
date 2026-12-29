@@ -1,12 +1,79 @@
-import { describe, expect, mock, test } from "bun:test"
+import { afterAll, describe, expect, mock, test } from "bun:test"
 
 mock.module("@lingui/core/macro", () => ({
 	t: (strings: any) => (typeof strings === "string" ? strings : strings?.[0] ?? ""),
 	plural: (count: number, forms: any) => forms.other ?? "",
 }))
 
-const { debounceByKey, formatBytes, formatMicroseconds } = await import("../src/lib/utils")
-const { Unit } = await import("../src/lib/enums")
+const { i18n } = await import("@lingui/core")
+const {
+	debounceByKey,
+	formatCompactCount,
+	formatMicroseconds,
+	formatRelativeTime,
+	formatTimeUnit,
+	secondsToUptimeString,
+	supportsMonitorOptions,
+} = await import("../src/lib/utils")
+
+describe("formatCompactCount", () => {
+	test("rounds to the nearest value instead of up", () => {
+		const previousLocale = i18n.locale
+		i18n.loadAndActivate({ locale: "en", messages: {} })
+		try {
+			expect(formatCompactCount(0)).toBe("0")
+			expect(formatCompactCount(850)).toBe("850")
+			expect(formatCompactCount(10_001)).toBe("10K")
+			expect(formatCompactCount(999_999)).toBe("1M")
+			expect(formatCompactCount(10_020_000)).toBe("10M")
+			expect(formatCompactCount(1_234_567_890)).toBe("1.2B")
+			expect(formatCompactCount(Number.NaN)).toBe("-")
+		} finally {
+			if (previousLocale) {
+				i18n.loadAndActivate({ locale: previousLocale, messages: {} })
+			}
+		}
+	})
+})
+
+describe("time formatting locale", () => {
+	const previousLocale = i18n.locale
+	afterAll(() => {
+		if (previousLocale) {
+			i18n.loadAndActivate({ locale: previousLocale, messages: {} })
+		}
+	})
+
+	test("uses Traditional Chinese for zh and Simplified for zh-CN", () => {
+		i18n.loadAndActivate({ locale: "zh", messages: {} })
+		expect(formatTimeUnit(1, "hour")).toContain("小時")
+		expect(formatRelativeTime(7200)).toContain("小時")
+		i18n.loadAndActivate({ locale: "zh-CN", messages: {} })
+		expect(formatTimeUnit(1, "hour")).toContain("小时")
+		expect(formatRelativeTime(7200)).toContain("小时")
+	})
+})
+
+describe("secondsToUptimeString", () => {
+	test("rounds down to whole minutes, hours or days", () => {
+		const previousLocale = i18n.locale
+		i18n.loadAndActivate({ locale: "en", messages: {} })
+		try {
+			expect(secondsToUptimeString(59)).toBe("0 minutes")
+			expect(secondsToUptimeString(119)).toBe("1 minute")
+			expect(secondsToUptimeString(3600)).toBe("1 hour")
+			expect(secondsToUptimeString(359_999)).toBe("99 hours")
+			expect(secondsToUptimeString(360_000)).toBe("4 days")
+			expect(secondsToUptimeString(1234 * 86_400)).toBe("1,234 days")
+			i18n.loadAndActivate({ locale: "ru", messages: {} })
+			expect(secondsToUptimeString(7200)).toBe("2 часа")
+		} finally {
+			if (previousLocale) {
+				i18n.loadAndActivate({ locale: previousLocale, messages: {} })
+			}
+		}
+	})
+})
 
 describe("formatMicroseconds", () => {
 	test("formats with fixedDigits = true (default)", () => {
@@ -65,6 +132,17 @@ describe("formatMicroseconds", () => {
 	})
 })
 
+describe("supportsMonitorOptions", () => {
+	test("requires agent 0.22.0", () => {
+		const supports = (v?: string) =>
+			supportsMonitorOptions({ info: { v } } as Parameters<typeof supportsMonitorOptions>[0])
+		expect(supports("0.21.2")).toBe(false)
+		expect(supports("0.22.0")).toBe(true)
+		expect(supports("0.22.0-beta.1")).toBe(true)
+		expect(supports(undefined)).toBe(false)
+	})
+})
+
 describe("debounceByKey", () => {
 	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -84,23 +162,5 @@ describe("debounceByKey", () => {
 		send("CPU", 90)
 		await wait(60)
 		expect(calls).toEqual([90])
-	})
-})
-
-describe("formatBytes", () => {
-	test("bytes use binary divisors with IEC labels", () => {
-		expect(formatBytes(50)).toEqual({ value: 50, unit: "B" })
-		expect(formatBytes(1024)).toEqual({ value: 1, unit: "KiB" })
-		expect(formatBytes(1024 ** 2)).toEqual({ value: 1, unit: "MiB" })
-		expect(formatBytes(1024 ** 3)).toEqual({ value: 1, unit: "GiB" })
-		expect(formatBytes(1024 ** 4)).toEqual({ value: 1, unit: "TiB" })
-		expect(formatBytes(1024 ** 2, true)).toEqual({ value: 1, unit: "MiB/s" })
-		expect(formatBytes(1, false, Unit.Bytes, true)).toEqual({ value: 1, unit: "MiB" })
-	})
-
-	test("bits keep decimal divisors and labels", () => {
-		expect(formatBytes(125, true, Unit.Bits)).toEqual({ value: 1, unit: "Kbps" })
-		expect(formatBytes(125_000, true, Unit.Bits)).toEqual({ value: 1, unit: "Mbps" })
-		expect(formatBytes(125_000_000, false, Unit.Bits)).toEqual({ value: 1, unit: "Gb" })
 	})
 })

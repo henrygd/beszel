@@ -8,7 +8,7 @@ msgstr ""
 "Language: id\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-10-22 17:15\n"
+"PO-Revision-Date: 2026-11-12 19:12\n"
 "Last-Translator: \n"
 "Language-Team: Indonesian\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
@@ -35,9 +35,11 @@ msgstr "{0} dari {1} baris terpilih."
 msgid "{0} row(s)"
 msgstr "{0} baris"
 
+#. placeholder {0}: props.count
 #. placeholder {0}: selectedIds.size
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/ui/data-table-selection.tsx
 msgid "{0} selected"
 msgstr "{0} dipilih"
 
@@ -53,17 +55,10 @@ msgstr "{alertCount, plural, other {# peringatan sedang terpicu}}"
 msgid "{cores, plural, one {# core} other {# cores}}"
 msgstr "{cores, plural, one {# inti} other {# inti}}"
 
-#: src/lib/utils.ts
-msgid "{count, plural, one {{countString} day} other {{countString} days}}"
-msgstr "{count, plural, one {{countString} hari} other {{countString} hari}}"
-
-#: src/lib/utils.ts
-msgid "{count, plural, one {{countString} hour} other {{countString} hours}}"
-msgstr "{count, plural, one {{countString} jam} other {{countString} jam}}"
-
-#: src/lib/utils.ts
-msgid "{count, plural, one {{countString} minute} few {{countString} minutes} many {{countString} minutes} other {{countString} minutes}}"
-msgstr "{count, plural, one {{countString} menit} few {{countString} menit} many {{countString} menit} other {{countString} menit}}"
+#: src/components/containers-table/containers-table-columns.tsx
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "{count, plural, one {# system} other {# systems}}"
+msgstr "{count, plural, other {# sistem}}"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "{daysLeft, plural, one {# day} other {# days}}"
@@ -73,9 +68,25 @@ msgstr "{daysLeft, plural, other {# hari}}"
 msgid "{diskName} I/O"
 msgstr "I/O {diskName}"
 
+#: src/components/tags/tag-group-label.tsx
+msgid "{down} down"
+msgstr "{down} mati"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "{n, plural, one {# container with issues} other {# containers with issues}}"
+msgstr "{n, plural, other {# kontainer bermasalah}}"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "{n, plural, one {# container} other {# containers}}"
+msgstr "{n, plural, other {# kontainer}}"
+
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "{numFailed, plural, one {# failed service} other {# failed services}}"
 msgstr "{numFailed, plural, other {# layanan gagal}}"
+
+#: src/components/tags/tag-group-label.tsx
+msgid "{paused} paused"
+msgstr "{paused} dijeda"
 
 #: src/components/active-alerts.tsx
 msgid "{systemCount, plural, one {Across # system} other {Across # systems}}"
@@ -93,48 +104,36 @@ msgstr "{total, plural, other {# pembaruan}}"
 msgid "{totalCount, plural, one {# service} other {# services}}"
 msgstr "{totalCount, plural, other {# layanan}}"
 
+#: src/components/tags/tag-group-label.tsx
+msgid "{up} up"
+msgstr "{up} aktif"
+
 #: src/components/alerts-history-columns.tsx
 msgid "{value, plural, one {# day} other {# days}}"
 msgstr "{value, plural, other {# hari}}"
-
-#: src/lib/utils.ts
-msgid "1 hour"
-msgstr "1 jam"
 
 #. Load average
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "1 min"
 msgstr "1 mnt"
 
-#: src/lib/utils.ts
-msgid "1 minute"
-msgstr "1 menit"
-
-#: src/lib/utils.ts
-msgid "1 week"
-msgstr "1 minggu"
-
-#: src/lib/utils.ts
-msgid "12 hours"
-msgstr "12 jam"
-
 #. Load average
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "15 min"
 msgstr "15 menit"
 
-#: src/lib/utils.ts
-msgid "24 hours"
-msgstr "24 jam"
-
-#: src/lib/utils.ts
-msgid "30 days"
-msgstr "30 hari"
-
 #. Load average
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "5 min"
 msgstr "5 mnt"
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "A monitor with this name already exists on this system."
+msgstr "Monitor dengan nama ini sudah ada di sistem ini."
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Accepted status codes"
+msgstr "Kode status yang diterima"
 
 #. Table column
 #: src/components/routes/settings/quiet-hours.tsx
@@ -170,6 +169,7 @@ msgstr "Tambah"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
+#: src/components/system-actions-button.tsx
 msgid "Add {foo}"
 msgstr "Tambah {foo}"
 
@@ -179,6 +179,10 @@ msgstr "Tambah {foo}"
 #: src/components/navbar.tsx
 msgid "Add System"
 msgstr "Tambah Sistem"
+
+#: src/components/tags/tag-input.tsx
+msgid "Add tags..."
+msgstr "Tambah tag..."
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Add URL"
@@ -230,6 +234,11 @@ msgstr "Peringatan"
 msgid "All Containers"
 msgstr "Semua Container"
 
+#: src/components/routes/system/chart-card.tsx
+msgctxt "Docker stack"
+msgid "All stacks"
+msgstr "Semua stack"
+
 #: src/components/alerts/alerts-sheet.tsx
 #: src/components/command-palette.tsx
 #: src/components/routes/home.tsx
@@ -239,6 +248,28 @@ msgstr "Semua Container"
 msgid "All Systems"
 msgstr "Semua Sistem"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Swap chart option: whenever swap is configured"
+msgid "Always"
+msgstr "Selalu"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "AP · client avg"
+msgstr "AP · rata-rata klien"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "API key"
+msgstr "Kunci API"
+
+#: src/components/routes/settings/api-keys.tsx
+#: src/components/routes/settings/layout.tsx
+msgid "API Keys"
+msgstr "Kunci API"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "API keys let scripts and integrations use the Beszel API as your user. A key has the same access as your account and works until it expires or is revoked."
+msgstr "Kunci API memungkinkan skrip dan integrasi menggunakan API Beszel sebagai pengguna Anda. Kunci memiliki akses yang sama dengan akun Anda dan berlaku sampai kedaluwarsa atau dicabut."
+
 #: src/components/system-actions-button.tsx
 msgid "Are you sure you want to delete {name}?"
 msgstr "Apakah anda yakin ingin menghapus {name}?"
@@ -247,6 +278,13 @@ msgstr "Apakah anda yakin ingin menghapus {name}?"
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Are you sure?"
 msgstr "Apakah anda yakin?"
+
+#. Automatic tag color
+#: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/tags/tag-color-picker.tsx
+msgid "Auto"
+msgstr "Otomatis"
 
 #: src/components/copy-to-clipboard.tsx
 msgid "Automatic copy requires a secure context."
@@ -313,14 +351,21 @@ msgid "Average, minimum, and maximum response time"
 msgstr "Waktu respons rata-rata, minimum, dan maksimum"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Avg 1h"
 msgstr "Rata-rata 1 jam"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Back"
+msgstr "Kembali"
 
 #: src/components/command-palette.tsx
 #: src/components/navbar.tsx
 msgid "Backups"
 msgstr "Cadangan"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Balloon minimum"
+msgstr "Minimum balloon"
 
 #: src/components/routes/system/charts/network-charts.tsx
 #: src/lib/alerts.ts
@@ -350,8 +395,8 @@ msgstr "Menjadi inaktif"
 msgid "Before"
 msgstr "Sebelum"
 
-#. placeholder {0}: alert.value
-#. placeholder {1}: info.unit
+#. placeholder {0}: shown.value
+#. placeholder {1}: shown.unit
 #. placeholder {2}: alert.min
 #: src/components/active-alerts.tsx
 msgid "Below {0}{1} in last {2, plural, one {# minute} other {# minutes}}"
@@ -387,6 +432,11 @@ msgstr "Tambah massal"
 msgid "Bulk Add {foo}"
 msgstr "Tambah {foo} secara massal"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Container colors option: ranked by usage"
+msgid "By usage"
+msgstr "Berdasarkan penggunaan"
+
 #: src/components/routes/settings/general.tsx
 #: src/components/routes/settings/general.tsx
 msgid "Bytes (KB/s, MB/s, GB/s)"
@@ -410,8 +460,11 @@ msgstr "Dapat diberhentikan"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/routes/settings/api-keys.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/system-actions-button.tsx
+#: src/components/tags/manage-tags-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Cancel"
 msgstr "Batal"
 
@@ -432,7 +485,6 @@ msgstr "Perhatian - potensi kehilangan data"
 msgid "Celsius (°C)"
 msgstr "Celsius (°C)"
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Certificate"
 msgstr "Sertifikat"
@@ -475,7 +527,7 @@ msgstr "Sedang mengisi"
 msgid "Chart options"
 msgstr "Pilihan grafik"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgid "Chart width"
 msgstr "Lebar grafik"
 
@@ -484,6 +536,7 @@ msgid "Check {email} for a reset link."
 msgstr "Periksa {email} untuk tautan atur ulang password."
 
 #: src/components/routes/settings/layout.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Check logs for more details."
 msgstr "Periksa riwayat untuk lebih detail."
 
@@ -500,17 +553,18 @@ msgstr "Periksa jasa penyedia notifikasi anda"
 msgid "Checked {0}"
 msgstr "Diperiksa {0}"
 
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Checks that an {recordType} record exists."
+msgstr "Memeriksa apakah record {recordType} ada."
+
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "Checksum errors"
 msgstr "Kesalahan checksum"
 
-#: src/components/containers-table/containers-table.tsx
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/routes/system/package-updates-table.tsx
-#: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
-#: src/components/routes/system/storage-pools-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-selection.tsx
+#: src/components/ui/data-table-selection.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Clear"
 msgstr "Bersihkan"
 
@@ -521,6 +575,11 @@ msgstr "Hapus semua"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Clear matches"
 msgstr "Hapus kecocokan"
+
+#: src/components/tags/tag-filter-menu.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Clear tag filter"
+msgstr "Hapus filter tag"
 
 #: src/components/containers-table/containers-table.tsx
 msgid "Click on a container to view more information."
@@ -538,9 +597,17 @@ msgstr "Klik pool untuk melihat detail vdev dan dataset."
 msgid "Click on a system to view more information."
 msgstr "Klik pada sistem untuk melihat informasi lebih banyak."
 
+#: src/components/proxmox-table/proxmox-table.tsx
+msgid "Click on a VM or container to view more information."
+msgstr "Klik pada VM atau kontainer untuk melihat informasi lebih banyak."
+
 #: src/components/ui/input-copy.tsx
 msgid "Click to copy"
 msgstr "Klik untuk menyalin"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Color"
+msgstr "Warna"
 
 #: src/components/login/forgot-pass-form.tsx
 #: src/components/login/forgot-pass-form.tsx
@@ -554,6 +621,15 @@ msgstr "Bandingkan dengan sistem lain"
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Compare with other targets"
 msgstr "Bandingkan dengan target lain"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Configuration"
+msgstr "Konfigurasi"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Configuration unavailable"
+msgstr "Konfigurasi tidak tersedia"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Configure how you receive alert notifications."
@@ -576,15 +652,25 @@ msgstr "Konflik"
 msgid "Connection is down"
 msgstr "Koneksi terputus"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Container colors option: same color in every chart"
+msgid "Consistent"
+msgstr "Konsisten"
+
 #: src/lib/alerts.ts
 msgid "Container"
 msgstr "Kontainer"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Container colors"
+msgstr "Warna kontainer"
 
 #: src/lib/alerts.ts
 msgid "Container Health"
 msgstr "Kesehatan Kontainer"
 
 #: src/components/routes/system.tsx
+#: src/components/systems-table/systems-table-columns.tsx
 msgid "Containers"
 msgstr "Kontainer"
 
@@ -653,6 +739,10 @@ msgstr "Salin perintah instalasi untuk agen di bawah, atau daftarkan agen secara
 msgid "Copy the<0>docker-compose.yml</0> content for the agent below, or register agents automatically with a <1>universal token</1>."
 msgstr "Salin konten <0>docker-compose.yml</0> untuk agen di bawah, atau daftarkan agen secara otomatis dengan <1>universal token</1>."
 
+#: src/components/routes/settings/api-keys.tsx
+msgid "Copy this key now. It won't be shown again."
+msgstr "Salin kunci ini sekarang. Kunci tidak akan ditampilkan lagi."
+
 #: src/components/token-value.tsx
 #: src/components/token-value.tsx
 msgid "Copy token"
@@ -667,7 +757,12 @@ msgctxt "Core system metrics"
 msgid "Core"
 msgstr "Inti"
 
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Count per interface since the previous data point"
+msgstr "Jumlah per antarmuka sejak titik data sebelumnya"
+
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "CPU"
@@ -704,6 +799,14 @@ msgstr "Rincian Waktu CPU"
 msgid "CPU Usage"
 msgstr "Penggunaan CPU"
 
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "CPU utilization of VMs and LXC containers"
+msgstr "Utilisasi CPU VM dan kontainer LXC"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "CPU Y-axis scale"
+msgstr "Skala sumbu Y CPU"
+
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Create"
 msgstr "Buat"
@@ -711,6 +814,11 @@ msgstr "Buat"
 #: src/components/login/auth-form.tsx
 msgid "Create account"
 msgstr "Buat akun"
+
+#: src/components/routes/settings/api-keys.tsx
+#: src/components/routes/settings/api-keys.tsx
+msgid "Create API key"
+msgstr "Buat kunci API"
 
 #. Context: date created
 #: src/components/alerts-history-columns.tsx
@@ -767,7 +875,7 @@ msgstr "Siklus"
 msgid "Daily"
 msgstr "Harian"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgctxt "Default system layout option"
 msgid "Default"
 msgstr "Bawaan"
@@ -777,12 +885,19 @@ msgid "Default time period"
 msgstr "Standar waktu"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/system-actions-button.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Delete"
 msgstr "Hapus"
+
+#. placeholder {0}: tag.name
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Delete {0}"
+msgstr "Hapus {0}"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Delete fingerprint"
@@ -800,15 +915,42 @@ msgstr "Detail"
 msgid "Device"
 msgstr "Perangkat"
 
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Discards Received"
+msgstr "Paket masuk dibuang"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Discards Sent"
+msgstr "Paket keluar dibuang"
+
 #. Context: Battery state
 #: src/lib/i18n.ts
 msgid "Discharging"
 msgstr "Sedang tidak di charge"
 
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Disk"
 msgstr "Disk"
+
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Disk I/O"
+msgstr "I/O Disk"
+
+#: src/components/containers-table/containers-table-columns.tsx
+msgid "Disk Read"
+msgstr "Baca Disk"
+
+#: src/components/routes/system.tsx
+#: src/components/routes/system.tsx
+msgid "Disk throughput of containers"
+msgstr "Throughput disk kontainer"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Disk throughput of VMs and LXC containers"
+msgstr "Throughput disk VM dan kontainer LXC"
 
 #: src/components/routes/settings/general.tsx
 msgid "Disk unit"
@@ -823,12 +965,19 @@ msgstr "Penggunaan Disk"
 msgid "Disk usage of {extraFsName}"
 msgstr "Penggunaan disk dari {extraFsName}"
 
+#: src/components/containers-table/containers-table-columns.tsx
+msgid "Disk Write"
+msgstr "Tulis Disk"
+
 #: src/components/alert-banner-sheet.tsx
-#: src/components/alert-banner-sheet.tsx
+#: src/components/ui/dialog.tsx
+#: src/components/ui/fullscreen-content-dialog.tsx
+#: src/components/ui/sheet.tsx
+#: src/components/ui/toast.tsx
 msgid "Dismiss"
 msgstr "Tutup"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgctxt "Layout display options"
 msgid "Display"
 msgstr "Tampilan"
@@ -840,6 +989,11 @@ msgstr "Server DNS"
 #: src/components/routes/system/charts/cpu-charts.tsx
 msgid "Docker CPU Usage"
 msgstr "Penggunaan CPU Docker"
+
+#: src/components/routes/system.tsx
+#: src/components/routes/system.tsx
+msgid "Docker Disk I/O"
+msgstr "I/O Disk Docker"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Docker Memory Usage"
@@ -874,6 +1028,10 @@ msgstr "Unduh"
 msgid "Duration"
 msgstr "Durasi"
 
+#: src/components/routes/system/view-menu.tsx
+msgid "Dynamic"
+msgstr "Dinamis"
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/system-actions-button.tsx
@@ -882,12 +1040,17 @@ msgstr "Ubah"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/routes/settings/quiet-hours.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Edit {foo}"
 msgstr "Ubah {foo}"
 
 #: src/components/add-system.tsx
 msgid "Edit System"
 msgstr "Ubah Sistem"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Edit tag"
+msgstr "Ubah tag"
 
 #: src/components/login/auth-form.tsx
 #: src/components/login/forgot-pass-form.tsx
@@ -941,7 +1104,9 @@ msgstr "Sementara"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/routes/settings/api-keys.tsx
 #: src/components/routes/settings/config-yaml.tsx
 #: src/components/routes/settings/heartbeat.tsx
 #: src/components/routes/settings/heartbeat.tsx
@@ -954,12 +1119,25 @@ msgstr "Sementara"
 msgid "Error"
 msgstr "Kesalahan"
 
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Errors Received"
+msgstr "Kesalahan penerimaan"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Errors Sent"
+msgstr "Kesalahan pengiriman"
+
+#. TCP connection state
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "Established"
+msgstr "Tersambung"
+
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Example:"
 msgstr "Contoh:"
 
-#. placeholder {0}: alert.value
-#. placeholder {1}: info.unit
+#. placeholder {0}: shown.value
+#. placeholder {1}: shown.unit
 #. placeholder {2}: alert.min
 #: src/components/active-alerts.tsx
 msgid "Exceeds {0}{1} in last {2, plural, one {# minute} other {# minutes}}"
@@ -973,6 +1151,10 @@ msgstr "PID utama exec"
 msgid "Existing systems not defined in <0>config.yml</0> will be deleted. Please make regular backups."
 msgstr "Sistem yang ada yang tidak didefinisikan dalam <0>config.yml</0> akan dihapus. Silakan buat cadangan secara teratur."
 
+#: src/components/tags/tag-input.tsx
+msgid "Existing:"
+msgstr "Yang sudah ada:"
+
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Exited active"
 msgstr "Keluar aktif"
@@ -981,6 +1163,14 @@ msgstr "Keluar aktif"
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Expired"
 msgstr "Kedaluwarsa"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Expires {expires}"
+msgstr "Kedaluwarsa {expires}"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Expires after"
+msgstr "Kedaluwarsa setelah"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Expires after one hour or on hub restart."
@@ -1022,6 +1212,10 @@ msgstr "Gagal mengautentikasi"
 msgid "Failed to delete monitors."
 msgstr "Gagal menghapus monitor."
 
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Failed to load guest details"
+msgstr "Gagal memuat detail guest"
+
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Failed to load logs."
@@ -1036,6 +1230,10 @@ msgstr "Gagal memuat pembaruan paket"
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Failed to save settings"
 msgstr "Gagal menyimpan pengaturan"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Failed to save tag"
+msgstr "Gagal menyimpan tag"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Failed to send heartbeat"
@@ -1062,16 +1260,13 @@ msgstr "Gagal: {0}"
 msgid "Fans"
 msgstr "Kipas"
 
-#: src/components/containers-table/containers-table.tsx
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Filter by tag"
+msgstr "Saring berdasarkan tag"
+
 #: src/components/routes/system/chart-card.tsx
-#: src/components/routes/system/package-updates-table.tsx
-#: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
-#: src/components/routes/system/storage-pools-table.tsx
-#: src/components/systemd-table/systemd-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Filter..."
 msgstr "Saring..."
 
@@ -1104,11 +1299,12 @@ msgid "FreeBSD command"
 msgstr "Perintah FreeBSD"
 
 #. Context: Battery state
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 #: src/lib/i18n.ts
 msgid "Full"
 msgstr "Penuh"
 
+#: src/components/containers-table/containers-table.tsx
 #: src/components/containers-table/containers-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Fullscreen"
@@ -1140,10 +1336,24 @@ msgstr "Konsumsi Daya GPU"
 msgid "GPU Usage"
 msgstr "Penggunaan GPU"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/tags/tag-color-picker.tsx
+msgid "Green"
+msgstr "Hijau"
+
+#: src/components/routes/system/view-menu.tsx
 #: src/components/systems-table/systems-table.tsx
 msgid "Grid"
 msgstr "Kartu"
+
+#: src/components/containers-table/containers-table.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/routes/system/smart-table.tsx
+msgid "Group By"
+msgstr "Kelompokkan berdasarkan"
+
+#: src/components/systems-table/systems-table.tsx
+msgid "Group by tag"
+msgstr "Kelompokkan berdasarkan tag"
 
 #: src/components/containers-table/containers-table-columns.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1162,6 +1372,11 @@ msgstr "Pemantauan Heartbeat"
 msgid "Heartbeat sent successfully"
 msgstr "Heartbeat berhasil dikirim"
 
+#: src/components/routes/system/package-updates-table.tsx
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Held back by a phased rollout."
+msgstr "Ditahan karena peluncuran bertahap."
+
 #: src/components/logs-display.tsx
 msgid "Hide timestamps"
 msgstr "Sembunyikan stempel waktu"
@@ -1170,6 +1385,10 @@ msgstr "Sembunyikan stempel waktu"
 #: src/components/token-value.tsx
 msgid "Hide token"
 msgstr "Sembunyikan token"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "High availability"
+msgstr "Ketersediaan tinggi"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -1180,6 +1399,10 @@ msgstr "Perintah Homebrew"
 #: src/components/add-system.tsx
 msgid "Host / IP"
 msgstr "Host / IP"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Hostname"
+msgstr "Nama host"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "HTTP Method"
@@ -1232,7 +1455,24 @@ msgstr "Pembaruan gambar tersedia"
 msgid "Inactive"
 msgstr "Tidak aktif"
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/tags/tag-color-picker.tsx
+msgid "Indigo"
+msgstr "Nila"
+
+#: src/components/routes/system/charts/disk-charts.tsx
+#: src/lib/alerts.ts
+msgid "Inode Usage"
+msgstr "Penggunaan Inode"
+
+#: src/components/routes/system/charts/disk-charts.tsx
+msgid "Inode usage of {extraFsName}"
+msgstr "Penggunaan inode dari {extraFsName}"
+
+#: src/components/routes/system/charts/disk-charts.tsx
+#: src/components/routes/system/charts/disk-charts.tsx
+msgid "Inodes"
+msgstr "Inode"
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Interval"
@@ -1246,9 +1486,30 @@ msgstr "Interval (detik)"
 msgid "Invalid email address."
 msgstr "Alamat email tidak valid."
 
+#: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+msgid "IP Version"
+msgstr "Versi IP"
+
 #: src/components/routes/settings/general.tsx
 msgid "Language"
 msgstr "Bahasa"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Last duration"
+msgstr "Durasi terakhir"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Last result"
+msgstr "Hasil terakhir"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Last run"
+msgstr "Terakhir dijalankan"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "Last Seen"
+msgstr "Terakhir terlihat"
 
 #: src/components/systems-table/systems-table.tsx
 msgid "Layout"
@@ -1266,6 +1527,11 @@ msgstr "Siklus hidup"
 #: src/components/systemd-table/systemd-table.tsx
 msgid "limit"
 msgstr "batas"
+
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Sync charts option: vertical line only"
+msgid "Line"
+msgstr "Garis"
 
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "Load Average"
@@ -1292,10 +1558,15 @@ msgstr "Rata-rata Beban"
 msgid "Load state"
 msgstr "Beban saat ini"
 
+#: src/components/proxmox-table/guest-sheet.tsx
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Loading..."
 msgstr "Memuat..."
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Lock"
+msgstr "Kunci (lock)"
 
 #: src/components/navbar.tsx
 #: src/components/navbar.tsx
@@ -1329,7 +1600,6 @@ msgid "Loss"
 msgstr "Kehilangan paket"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Loss 1h"
 msgstr "Kehilangan paket 1 jam"
 
@@ -1346,6 +1616,12 @@ msgstr "Mayor"
 msgid "Manage display and notification preferences."
 msgstr "Kelola preferensi tampilan dan notifikasi."
 
+#: src/components/tags/manage-tags-dialog.tsx
+#: src/components/tags/tag-filter-menu.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Manage tags"
+msgstr "Kelola tag"
+
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Manual setup instructions"
@@ -1357,17 +1633,22 @@ msgid "Max 1 min"
 msgstr "Maks 1 mnt"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Max 1h"
 msgstr "Maks. 1 jam"
 
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/info-bar.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Memory"
 msgstr "Memori"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Memory and disk usage"
+msgstr "Penggunaan memori dan disk"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Memory limit"
@@ -1387,7 +1668,10 @@ msgstr "Penggunaan Memori"
 msgid "Memory usage of containers"
 msgstr "Penggunaan memori container"
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Memory usage of VMs and LXC containers"
+msgstr "Penggunaan memori VM dan kontainer LXC"
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Min 1h"
 msgstr "Min. 1 jam"
@@ -1405,6 +1689,7 @@ msgstr "Model"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/system-actions-button.tsx
 msgid "Monitor"
 msgstr "Monitor"
 
@@ -1416,22 +1701,37 @@ msgstr "Monitor dibuat"
 msgid "Mountpoint"
 msgstr "Titik kait"
 
+#: src/components/routes/system/view-menu.tsx
+msgid "Mouseover sync"
+msgstr "Sinkronisasi saat kursor diarahkan"
+
 #: src/components/add-system.tsx
 #: src/components/alerts-history-columns.tsx
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systemd-table/systemd-table.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Name"
 msgstr "Nama"
 
 #: src/components/containers-table/containers-table-columns.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 msgid "Net"
 msgstr "Jaringan"
 
 #: src/components/routes/system.tsx
+#: src/components/systems-table/systems-table-columns.tsx
 msgid "Network"
 msgstr "Jaringan"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Network Errors & Discards"
+msgstr "Kesalahan & Paket Dibuang Jaringan"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
@@ -1463,10 +1763,27 @@ msgstr "Lalu lintas jaringan container"
 msgid "Network traffic of public interfaces"
 msgstr "Trafik jaringan antarmuka publik"
 
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Network traffic of VMs and LXC containers"
+msgstr "Lalu lintas jaringan VM dan kontainer LXC"
+
 #. Context: Bytes or bits
 #: src/components/routes/settings/general.tsx
 msgid "Network unit"
 msgstr "Unit jaringan"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Never"
+msgstr "Tidak pernah"
+
+#: src/components/tags/manage-tags-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "New tag"
+msgstr "Tag baru"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Next run"
+msgstr "Jadwal berikutnya"
 
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
@@ -1477,6 +1794,10 @@ msgstr "Tidak"
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "No detail data for this pool."
 msgstr "Tidak ada data terperinci yang tersedia untuk pool ini."
+
+#: src/components/proxmox-table/proxmox-table.tsx
+msgid "No guests found."
+msgstr "Guest tidak ditemukan."
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "No logs found."
@@ -1491,6 +1812,7 @@ msgstr "Tidak ada hasil ditemukan."
 #: src/components/containers-table/containers-table.tsx
 #: src/components/containers-table/containers-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/proxmox-table/proxmox-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 #: src/components/routes/system/package-updates-table.tsx
 #: src/components/routes/system/smart-table.tsx
@@ -1502,11 +1824,25 @@ msgstr "Tidak ada hasil."
 msgid "No S.M.A.R.T. attributes available for this device."
 msgstr "Tidak ada atribut S.M.A.R.T. yang tersedia untuk perangkat ini."
 
+#: src/components/routes/system/chart-card.tsx
+msgctxt "Docker stack"
+msgid "No stacks found."
+msgstr "Stack tidak ditemukan."
+
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/systems-table/systems-table.tsx
 #: src/components/systems-table/systems-table.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "No systems found."
 msgstr "Sistem tidak ditemukan."
+
+#: src/components/tags/tag-group-label.tsx
+msgid "No tags"
+msgstr "Tanpa tag"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "No tags yet. Create one, or add tags when editing a system."
+msgstr "Belum ada tag. Buat tag, atau tambahkan tag saat mengubah sistem."
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "No targets found."
@@ -1515,6 +1851,22 @@ msgstr "Target tidak ditemukan."
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "None"
 msgstr "Tidak ada"
+
+#: src/lib/alerts.ts
+msgid "Normal and security"
+msgstr "Biasa dan keamanan"
+
+#: src/lib/alerts.ts
+msgid "Normal only"
+msgstr "Hanya biasa"
+
+#: src/lib/alerts.ts
+msgid "Normal updates are available"
+msgstr "Pembaruan biasa tersedia"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Notes"
+msgstr "Catatan"
 
 #: src/components/command-palette.tsx
 #: src/components/routes/settings/layout.tsx
@@ -1529,6 +1881,10 @@ msgstr "Notifikasi dapat menyertakan cuplikan terbaru dari log kontainer."
 #: src/components/login/auth-form.tsx
 msgid "OAuth 2 / OIDC support"
 msgstr "Dukungan OAuth 2 / OIDC"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Off"
+msgstr "Nonaktif"
 
 #: src/components/routes/settings/config-yaml.tsx
 msgid "On each restart, systems in the database will be updated to match the systems defined in the file."
@@ -1561,6 +1917,14 @@ msgstr "Sekali pakai"
 msgid "One-time password"
 msgstr "Kata sandi sekali pakai (OTP)"
 
+#: src/lib/alerts.ts
+msgid "Only apt, dnf and zypper report security updates"
+msgstr "Hanya apt, dnf, dan zypper yang melaporkan pembaruan keamanan"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Only you see the colors you pick."
+msgstr "Hanya Anda yang melihat warna yang Anda pilih."
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -1572,12 +1936,29 @@ msgid "Open menu"
 msgstr "Buka menu"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Optional"
+msgstr "Opsional"
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Optional. Defaults to any status code below 400."
+msgstr "Opsional. Default ke kode status apa pun di bawah 400."
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Optional. Defaults to the agent's system resolver."
 msgstr "Opsional. Default ke resolver sistem milik agen."
 
 #: src/components/login/auth-form.tsx
 msgid "Or continue with"
 msgstr "Atau lanjutkan dengan"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Orange"
+msgstr "Jingga"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "OS"
+msgstr ""
 
 #. Package version
 #: src/components/routes/system/cpu-sheet.tsx
@@ -1595,13 +1976,27 @@ msgid "Package"
 msgstr "Paket"
 
 #: src/components/routes/system/package-updates-table.tsx
+msgid "Package details will be refreshed when the system is back online."
+msgstr "Detail paket akan dimuat ulang saat sistem kembali online."
+
+#: src/components/routes/system/package-updates-table.tsx
+#: src/lib/alerts.ts
 msgid "Package Updates"
 msgstr "Pembaruan Paket"
+
+#: src/lib/alerts.ts
+msgid "Package updates are available"
+msgstr "Pembaruan paket tersedia"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Packet errors and discards since the previous data point"
+msgstr "Kesalahan dan paket dibuang sejak titik data sebelumnya"
 
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Packet loss (%)"
 msgstr "Kehilangan paket (%)"
 
+#: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
@@ -1650,10 +2045,12 @@ msgid "Patch"
 msgstr ""
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/system-actions-button.tsx
 msgid "Pause"
 msgstr "Jeda"
 
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Paused"
 msgstr "Dijeda"
@@ -1671,6 +2068,11 @@ msgstr "Format payload"
 msgid "Per-core average utilization"
 msgstr "Rata-rata utilisasi per-inti"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Usage chart option: percent of total"
+msgid "Percent"
+msgstr "Persentase"
+
 #: src/components/routes/system/charts/disk-charts.tsx
 msgid "Percent of time the disk is busy with I/O"
 msgstr "Persentase waktu disk sibuk dengan I/O"
@@ -1687,9 +2089,18 @@ msgstr "Permanen"
 msgid "Persistence"
 msgstr "Tetap berlaku"
 
+#. Package updates held back by a phased rollout
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Phased: {phasedCount}"
+msgstr "Bertahap: {phasedCount}"
+
 #: src/components/routes/system/raw-capacity-label.tsx
 msgid "Physical device space. True usable capacity is unknown. Pool disk usage alerts are disabled."
 msgstr "Ruang perangkat fisik. Kapasitas sebenarnya yang dapat digunakan tidak diketahui. Peringatan penggunaan disk pool dinonaktifkan."
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Pink"
+msgstr "Merah muda"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Please <0>configure an SMTP server</0> to ensure alerts are delivered."
@@ -1760,15 +2171,43 @@ msgstr "Utilisasi tepat pada waktu yang direkam"
 msgid "Preferred Language"
 msgstr "Pilihan Bahasa"
 
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Pressure"
+msgstr "Tekanan"
+
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Process started"
 msgstr "Proses dimulai"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Protocol"
 msgstr "Protokol"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox CPU Usage"
+msgstr "Penggunaan CPU Proxmox"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox Disk I/O"
+msgstr "I/O Disk Proxmox"
+
+#: src/components/command-palette.tsx
+#: src/components/navbar.tsx
+#: src/components/navbar.tsx
+#: src/components/proxmox-table/proxmox-table.tsx
+#: src/components/proxmox-table/proxmox-table.tsx
+#: src/components/routes/proxmox.tsx
+msgid "Proxmox Guests"
+msgstr "Guest Proxmox"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox Memory Usage"
+msgstr "Penggunaan Memori Proxmox"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox Network I/O"
+msgstr "I/O Jaringan Proxmox"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Public key"
@@ -1778,6 +2217,10 @@ msgstr "Kunci publik"
 #: src/components/add-system.tsx
 msgid "Public Key"
 msgstr "Kunci Publik"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Purple"
+msgstr "Ungu"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgctxt "Disk I/O average queue depth"
@@ -1789,6 +2232,10 @@ msgstr "Kedalaman Antrian"
 msgid "Quiet Hours"
 msgstr "Jam Tenang"
 
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Rate of pages being swapped in and out of physical memory"
+msgstr "Laju halaman yang dipindahkan masuk dan keluar dari memori fisik"
+
 #: src/components/routes/system/raw-capacity-label.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1799,6 +2246,11 @@ msgstr "Mentah"
 #: src/components/routes/system/charts/storage-pool-charts.tsx
 msgid "Raw usage of storage pool {displayName}"
 msgstr "Penggunaan mentah pool penyimpanan {displayName}"
+
+#. Disk read
+#: src/components/routes/system/charts/network-charts.tsx
+msgid "read"
+msgstr "baca"
 
 #. Disk read
 #. Disk read
@@ -1815,12 +2267,19 @@ msgstr "Baca"
 msgid "Read errors"
 msgstr "Kesalahan baca"
 
+#: src/lib/alerts.ts
+msgid "Reboot"
+msgstr "Mulai ulang"
+
 #: src/components/routes/system/charts/network-charts.tsx
 msgid "Received"
 msgstr "Diterima"
 
+#: src/components/tags/tag-color-picker.tsx
+msgid "Red"
+msgstr "Merah"
+
 #: src/components/containers-table/containers-table.tsx
-#: src/components/logs-display.tsx
 #: src/components/logs-display.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1831,6 +2290,14 @@ msgstr "Muat ulang"
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Relationships"
 msgstr "Relasi"
+
+#: src/components/tags/tag-input.tsx
+msgid "Remove {tag}"
+msgstr "Hapus {tag}"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Rename, recolor or delete tags, or add a tag to many systems at once."
+msgstr "Ganti nama, ubah warna, atau hapus tag, atau tambahkan tag ke banyak sistem sekaligus."
 
 #: src/components/login/login.tsx
 msgid "Request a one-time password"
@@ -1859,7 +2326,6 @@ msgid "Resolved"
 msgstr "Diselesaikan"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/system/charts/monitors-charts.tsx
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Response"
@@ -1874,6 +2340,7 @@ msgid "Restarts"
 msgstr "Restart"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/system-actions-button.tsx
 msgid "Resume"
 msgstr "Lanjutkan"
@@ -1888,6 +2355,19 @@ msgstr "Tampilkan token"
 msgid "Revision"
 msgstr "Revisi"
 
+#: src/components/routes/settings/api-keys.tsx
+msgid "Revoke"
+msgstr "Cabut"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Revoke all API keys"
+msgstr "Cabut semua kunci API"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Revoking invalidates all of your API keys and signs you out of other devices. Changing your password has the same effect."
+msgstr "Pencabutan membatalkan semua kunci API Anda dan mengeluarkan Anda dari perangkat lain. Mengubah kata sandi memiliki efek yang sama."
+
+#: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/systems-table/systems-table-columns.tsx
@@ -1903,6 +2383,10 @@ msgstr "Ganti ulang token"
 msgid "Rows per page"
 msgstr "Baris per halaman"
 
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Running"
+msgstr "Berjalan"
+
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Runtime Metrics"
 msgstr "Metrik Runtime"
@@ -1914,6 +2398,10 @@ msgstr "Detail S.M.A.R.T."
 #: src/components/routes/system/smart-table.tsx
 msgid "S.M.A.R.T. Self-Test"
 msgstr "Self-Test S.M.A.R.T."
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Save"
+msgstr "Simpan"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Save {foo}"
@@ -1937,6 +2425,7 @@ msgid "Saved in the database and does not expire until you disable it."
 msgstr "Disimpan di database dan tidak kedaluwarsa sampai Anda menonaktifkannya."
 
 #: src/components/routes/settings/quiet-hours.tsx
+#: src/components/systemd-table/systemd-table.tsx
 msgid "Schedule"
 msgstr "Jadwal"
 
@@ -1956,7 +2445,13 @@ msgstr "Cari"
 msgid "Search for systems or settings..."
 msgstr "Cari sistem atau pengaturan..."
 
+#: src/components/routes/system/chart-card.tsx
+msgctxt "Docker stack"
+msgid "Search stacks"
+msgstr "Cari stack"
+
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Search systems"
 msgstr "Cari sistem"
 
@@ -1973,6 +2468,14 @@ msgstr "Detik di antara ping (default: 60)"
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Security"
 msgstr "Keamanan"
+
+#: src/lib/alerts.ts
+msgid "Security only"
+msgstr "Hanya keamanan"
+
+#: src/lib/alerts.ts
+msgid "Security updates are available"
+msgstr "Pembaruan keamanan tersedia"
 
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Security: {securityCount}"
@@ -1991,19 +2494,29 @@ msgid "Select a system"
 msgstr "Pilih sistem"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/ui/data-table-selection.tsx
 msgid "Select all"
 msgstr "Pilih semua"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Select at least one system to save the tag."
+msgstr "Pilih setidaknya satu sistem untuk menyimpan tag."
+
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+msgid "Select group"
+msgstr "Pilih grup"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Select matches"
 msgstr "Pilih kecocokan"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Select row"
 msgstr "Pilih baris"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Select systems"
 msgstr "Pilih sistem"
 
@@ -2022,6 +2535,10 @@ msgstr "Kirim ping keluar secara berkala ke layanan pemantauan eksternal sehingg
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Send test heartbeat"
 msgstr "Kirim tes heartbeat"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Send the key in the <0>Authorization</0> header of each request:"
+msgstr "Kirim kunci di header <0>Authorization</0> pada setiap permintaan:"
 
 #: src/components/routes/system/charts/network-charts.tsx
 msgid "Sent"
@@ -2048,6 +2565,10 @@ msgstr "Tetapkan ambang persentase untuk warna meter."
 msgid "Set the following environment variables on your Beszel hub to enable heartbeat monitoring:"
 msgstr "Setel variabel lingkungan berikut di hub Beszel Anda untuk mengaktifkan pemantauan heartbeat:"
 
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Set the tag name, its color and the systems that have it."
+msgstr "Tetapkan nama tag, warnanya, dan sistem yang memilikinya."
+
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
 #: src/components/navbar.tsx
@@ -2060,6 +2581,15 @@ msgstr "Pengaturan"
 #: src/components/routes/settings/layout.tsx
 msgid "Settings saved"
 msgstr "Pengaturan disimpan"
+
+#: src/components/command-palette.tsx
+#: src/components/tags/tag-badge.tsx
+msgid "Show systems tagged {tag}"
+msgstr "Tampilkan sistem dengan tag {tag}"
+
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Show systems with any of these tags"
+msgstr "Tampilkan sistem dengan salah satu tag ini"
 
 #: src/components/logs-display.tsx
 #: src/components/logs-display.tsx
@@ -2074,14 +2604,28 @@ msgstr "Masuk"
 msgid "Signal strength of connected Wi-Fi interfaces"
 msgstr "Kekuatan sinyal antarmuka Wi-Fi yang terhubung"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Usage chart option: absolute sizes"
+msgid "Size"
+msgstr "Ukuran"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Sky blue"
+msgstr "Biru langit"
+
 #: src/components/command-palette.tsx
 msgid "SMTP settings"
 msgstr "Pengaturan SMTP"
 
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Sort By"
 msgstr "Urutkan Berdasarkan"
+
+#: src/components/containers-table/containers-table-columns.tsx
+#: src/components/containers-table/containers-table.tsx
+msgctxt "Docker stack"
+msgid "Stack"
+msgstr ""
 
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
@@ -2097,6 +2641,8 @@ msgid "State"
 msgstr "Status"
 
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systems-table/systems-table.tsx
@@ -2104,9 +2650,43 @@ msgstr "Status"
 msgid "Status"
 msgstr "Status"
 
+#: src/components/tags/tag-badge.tsx
+msgid "Stop filtering by {tag}"
+msgstr "Berhenti menyaring berdasarkan {tag}"
+
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Stopped"
+msgstr "Berhenti"
+
 #: src/components/systemd-table/systemd-table-columns.tsx
 msgid "Sub State"
 msgstr "Sub Status"
+
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Suspended"
+msgstr "Ditangguhkan"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "Swap"
+msgstr ""
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Swap chart"
+msgstr "Grafik swap"
+
+#: src/components/routes/system/swap-sheet.tsx
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Swap I/O"
+msgstr "I/O Swap"
+
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Swap In"
+msgstr "Swap Masuk"
+
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Swap Out"
+msgstr "Swap Keluar"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Swap space used by the system"
@@ -2125,12 +2705,13 @@ msgstr "Ganti tema"
 #: src/components/containers-table/containers-table-columns.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
+#: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 #: src/lib/alerts.ts
@@ -2152,6 +2733,7 @@ msgstr "Layanan Systemd"
 #: src/components/navbar.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Systems"
 msgstr "Sistem"
 
@@ -2163,25 +2745,56 @@ msgstr "Sistem dapat dikelola dalam file <0>config.yml</0> di dalam direktori da
 msgid "Table"
 msgstr "Tabel"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgctxt "Tabs system layout option"
 msgid "Tabs"
 msgstr "Tab"
 
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Tag created"
+msgstr "Tag dibuat"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Tag deleted"
+msgstr "Tag dihapus"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Tag updated"
+msgstr "Tag diperbarui"
+
+#: src/components/add-system.tsx
+#: src/components/command-palette.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Tags"
+msgstr "Tag"
+
 #: src/components/network-monitors-table/monitor-dialog.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Target"
 msgstr "Target"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
-msgid "target[,protocol[,port[,interval[,server]]]]"
+msgid "target[,protocol[,port[,interval[,server[,ipv4|ipv6[,name]]]]]]"
 msgstr ""
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Tasks"
 msgstr "Tugas"
+
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "TCP Connections"
+msgstr "Koneksi TCP"
+
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "TCP sockets on the host by state. Connections inside containers aren't included."
+msgstr "Soket TCP pada host berdasarkan status. Koneksi di dalam kontainer tidak disertakan."
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Teal"
+msgstr "Hijau kebiruan"
 
 #. Temperature label in systems table
 #: src/components/routes/system/smart-table.tsx
@@ -2226,6 +2839,14 @@ msgstr "Kemudian masuk ke backend dan reset kata sandi akun pengguna anda di tab
 msgid "This action cannot be undone. This will permanently delete all current records for {name} from the database."
 msgstr "Aksi ini tidak dapat di kembalikan. ini akan menghapus permanen semua record {name} dari database"
 
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "This tag already exists, so the two will be merged. This can't be undone."
+msgstr "Tag ini sudah ada, sehingga keduanya akan digabungkan. Tindakan ini tidak dapat dibatalkan."
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "This tag already exists. It will be added to the selected systems."
+msgstr "Tag ini sudah ada. Tag akan ditambahkan ke sistem yang dipilih."
+
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "This will permanently delete all selected records from the database."
@@ -2242,6 +2863,15 @@ msgstr "Laju transfer pool penyimpanan {displayName}"
 #: src/components/routes/settings/general.tsx
 msgid "Time format"
 msgstr "Format waktu"
+
+#. TCP connection state
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "Time wait"
+msgstr ""
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Timer"
+msgstr ""
 
 #: src/components/routes/settings/notifications.tsx
 msgid "To email(s)"
@@ -2279,6 +2909,11 @@ msgstr "Token dan Fingerprint digunakan untuk mengautentikasi koneksi WebSocket 
 msgid "Too many login attempts"
 msgstr "Terlalu banyak percobaan masuk"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Sync charts option: vertical line and tooltip"
+msgid "Tooltip"
+msgstr ""
+
 #: src/components/ui/chart.tsx
 #: src/components/ui/chart.tsx
 msgid "Total"
@@ -2298,7 +2933,7 @@ msgid "Total time spent on read/write (can exceed 100%)"
 msgstr "Total waktu yang dihabiskan untuk baca/tulis (dapat melebihi 100%)"
 
 #. placeholder {0}: data.length
-#. placeholder {0}: rows.length
+#. placeholder {0}: isOnline ? rows.length : cachedCounts[0] + phasedCount
 #: src/components/routes/system/package-updates-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Total: {0}"
@@ -2365,6 +3000,10 @@ msgid "Triggers when GPU usage exceeds a threshold"
 msgstr "Dipicu ketika penggunaan GPU melebihi ambang batas"
 
 #: src/lib/alerts.ts
+msgid "Triggers when inode usage of any filesystem exceeds a threshold"
+msgstr "Dipicu ketika penggunaan inode sistem berkas apa pun melebihi ambang batas"
+
+#: src/lib/alerts.ts
 msgid "Triggers when memory usage exceeds a threshold"
 msgstr "Dipicu ketika penggunaan memori melebihi ambang batas"
 
@@ -2373,19 +3012,33 @@ msgid "Triggers when one hour loss exceeds a threshold"
 msgstr "Terpicu saat kehilangan paket selama satu jam melebihi ambang batas"
 
 #: src/lib/alerts.ts
+msgid "Triggers when package updates are available"
+msgstr "Dipicu ketika pembaruan paket tersedia"
+
+#: src/lib/alerts.ts
 msgid "Triggers when status switches between up and down"
 msgstr "Dipicu ketika status beralih antara up dan down"
+
+#: src/lib/alerts.ts
+msgid "Triggers when the system restarts"
+msgstr "Dipicu ketika sistem dimulai ulang"
 
 #: src/lib/alerts.ts
 msgid "Triggers when usage of any disk exceeds a threshold"
 msgstr "Dipicu ketika penggunaan disk apa pun melebihi ambang batas"
 
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
+#: src/lib/alerts.ts
 msgid "Type"
 msgstr "Tipe"
+
+#: src/components/proxmox-table/proxmox-table.tsx
+msgid "Unable to get Proxmox guests from {names}. Check the agent logs for details."
+msgstr "Tidak dapat mengambil guest Proxmox dari {names}. Periksa log agen untuk detailnya."
 
 #: src/lib/alerts.ts
 msgid "Unhealthy"
@@ -2407,6 +3060,7 @@ msgid "Universal token"
 msgstr "Token universal"
 
 #. Context: Battery state
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 #: src/lib/i18n.ts
@@ -2439,7 +3093,7 @@ msgstr "Perbarui"
 
 #: src/components/containers-table/containers-table-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
@@ -2459,6 +3113,8 @@ msgstr "Pembaruan"
 msgid "Upload"
 msgstr "Unggah"
 
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/info-bar.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Uptime"
@@ -2504,9 +3160,12 @@ msgstr "Utilisasi"
 msgid "Value"
 msgstr "Nilai"
 
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/routes/system/info-bar.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "vCPUs"
+msgstr "vCPU"
+
+#: src/components/routes/system/view-menu.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "View"
 msgstr "Lihat"
 
@@ -2518,9 +3177,11 @@ msgstr "Lihat peringatan"
 msgid "View details"
 msgstr "Lihat detail"
 
+#: src/components/routes/system/charts/network-errors-chart.tsx
 #: src/components/routes/system/cpu-sheet.tsx
 #: src/components/routes/system/disk-io-sheet.tsx
 #: src/components/routes/system/network-sheet.tsx
+#: src/components/routes/system/swap-sheet.tsx
 msgid "View more"
 msgstr "Lihat lebih banyak"
 
@@ -2528,8 +3189,7 @@ msgstr "Lihat lebih banyak"
 msgid "View your 200 most recent alerts."
 msgstr "Lihat 200 peringatan terbaru anda."
 
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Visible Fields"
 msgstr "Metrik yang Terlihat"
 
@@ -2562,6 +3222,11 @@ msgstr "Webhook / Push notifikasi"
 msgid "When enabled, this token allows agents to self-register without prior system creation."
 msgstr "Ketika diaktifkan, token ini memungkinkan agen untuk mendaftar sendiri tanpa pembuatan sistem."
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Swap chart option: only when swap was used"
+msgid "When used"
+msgstr "Saat digunakan"
+
 #: src/components/routes/settings/heartbeat.tsx
 msgid "When using POST, each heartbeat includes a JSON payload with system status summary, list of down systems, and triggered alerts."
 msgstr "Saat menggunakan POST, setiap heartbeat menyertakan payload JSON dengan ringkasan status sistem, daftar sistem yang mati, dan peringatan yang dipicu."
@@ -2575,6 +3240,11 @@ msgstr "Sinyal Wi-Fi"
 msgctxt "Button to copy install command"
 msgid "Windows command"
 msgstr "Perintah Windows"
+
+#. Disk write
+#: src/components/routes/system/charts/network-charts.tsx
+msgid "write"
+msgstr "tulis"
 
 #. Disk write
 #. Disk write
@@ -2598,6 +3268,10 @@ msgstr "Konfigurasi YAML"
 #: src/components/routes/settings/config-yaml.tsx
 msgid "YAML Configuration"
 msgstr "Konfigurasi YAML"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Yellow"
+msgstr "Kuning"
 
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx

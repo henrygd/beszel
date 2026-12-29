@@ -8,7 +8,7 @@ msgstr ""
 "Language: ca\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-11-12 17:40\n"
+"PO-Revision-Date: 2026-11-12 19:12\n"
 "Last-Translator: \n"
 "Language-Team: Catalan\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
@@ -35,9 +35,11 @@ msgstr "{0} de {1} files seleccionades."
 msgid "{0} row(s)"
 msgstr "{0} fila(es)"
 
+#. placeholder {0}: props.count
 #. placeholder {0}: selectedIds.size
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/ui/data-table-selection.tsx
 msgid "{0} selected"
 msgstr "{0} seleccionats"
 
@@ -53,17 +55,10 @@ msgstr "{alertCount, plural, one {# alerta està activada actualment} other {# a
 msgid "{cores, plural, one {# core} other {# cores}}"
 msgstr "{cores, plural, one {# nucli} other {# nuclis}}"
 
-#: src/lib/utils.ts
-msgid "{count, plural, one {{countString} day} other {{countString} days}}"
-msgstr "{count, plural, one {{countString} dia} other {{countString} dies}}"
-
-#: src/lib/utils.ts
-msgid "{count, plural, one {{countString} hour} other {{countString} hours}}"
-msgstr "{count, plural, one {{countString} hora} other {{countString} hores}}"
-
-#: src/lib/utils.ts
-msgid "{count, plural, one {{countString} minute} few {{countString} minutes} many {{countString} minutes} other {{countString} minutes}}"
-msgstr "{count, plural, one {{countString} minut} few {{countString} minuts} many {{countString} minuts} other {{countString} minuts}}"
+#: src/components/containers-table/containers-table-columns.tsx
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "{count, plural, one {# system} other {# systems}}"
+msgstr "{count, plural, one {# sistema} other {# sistemes}}"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "{daysLeft, plural, one {# day} other {# days}}"
@@ -73,9 +68,25 @@ msgstr "{daysLeft, plural, one {# dia} other {# dies}}"
 msgid "{diskName} I/O"
 msgstr "E/S de {diskName}"
 
+#: src/components/tags/tag-group-label.tsx
+msgid "{down} down"
+msgstr "{down} inactius"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "{n, plural, one {# container with issues} other {# containers with issues}}"
+msgstr "{n, plural, one {# contenidor amb problemes} other {# contenidors amb problemes}}"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "{n, plural, one {# container} other {# containers}}"
+msgstr "{n, plural, one {# contenidor} other {# contenidors}}"
+
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "{numFailed, plural, one {# failed service} other {# failed services}}"
 msgstr "{numFailed, plural, one {# servei fallit} other {# serveis fallits}}"
+
+#: src/components/tags/tag-group-label.tsx
+msgid "{paused} paused"
+msgstr "{paused} en pausa"
 
 #: src/components/active-alerts.tsx
 msgid "{systemCount, plural, one {Across # system} other {Across # systems}}"
@@ -93,48 +104,36 @@ msgstr "{total, plural, one {# actualització} other {# actualitzacions}}"
 msgid "{totalCount, plural, one {# service} other {# services}}"
 msgstr "{totalCount, plural, one {# servei} other {# serveis}}"
 
+#: src/components/tags/tag-group-label.tsx
+msgid "{up} up"
+msgstr "{up} actius"
+
 #: src/components/alerts-history-columns.tsx
 msgid "{value, plural, one {# day} other {# days}}"
 msgstr "{value, plural, one {# dia} other {# dies}}"
 
-#: src/lib/utils.ts
-msgid "1 hour"
-msgstr "1 hora"
-
 #. Load average
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "1 min"
-msgstr "1 min"
-
-#: src/lib/utils.ts
-msgid "1 minute"
-msgstr "1 minut"
-
-#: src/lib/utils.ts
-msgid "1 week"
-msgstr "1 setmana"
-
-#: src/lib/utils.ts
-msgid "12 hours"
-msgstr "12 hores"
+msgstr ""
 
 #. Load average
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "15 min"
-msgstr "15 min"
-
-#: src/lib/utils.ts
-msgid "24 hours"
-msgstr "24 hores"
-
-#: src/lib/utils.ts
-msgid "30 days"
-msgstr "30 dies"
+msgstr ""
 
 #. Load average
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "5 min"
-msgstr "5 min"
+msgstr ""
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "A monitor with this name already exists on this system."
+msgstr "Ja existeix un monitor amb aquest nom en aquest sistema."
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Accepted status codes"
+msgstr "Codis d'estat acceptats"
 
 #. Table column
 #: src/components/routes/settings/quiet-hours.tsx
@@ -170,6 +169,7 @@ msgstr "Afegeix"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
+#: src/components/system-actions-button.tsx
 msgid "Add {foo}"
 msgstr "Afegeix {foo}"
 
@@ -179,6 +179,10 @@ msgstr "Afegeix {foo}"
 #: src/components/navbar.tsx
 msgid "Add System"
 msgstr "Afegeix un sistema"
+
+#: src/components/tags/tag-input.tsx
+msgid "Add tags..."
+msgstr "Afegeix etiquetes..."
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Add URL"
@@ -208,7 +212,7 @@ msgstr "Després de definir les variables d'entorn, reinicia el hub de Beszel pe
 
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Agent"
-msgstr "Agent"
+msgstr ""
 
 #: src/components/command-palette.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
@@ -230,6 +234,11 @@ msgstr "Alertes"
 msgid "All Containers"
 msgstr "Tots els contenidors"
 
+#: src/components/routes/system/chart-card.tsx
+msgctxt "Docker stack"
+msgid "All stacks"
+msgstr "Totes les piles"
+
 #: src/components/alerts/alerts-sheet.tsx
 #: src/components/command-palette.tsx
 #: src/components/routes/home.tsx
@@ -239,6 +248,28 @@ msgstr "Tots els contenidors"
 msgid "All Systems"
 msgstr "Tots els sistemes"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Swap chart option: whenever swap is configured"
+msgid "Always"
+msgstr "Sempre"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "AP · client avg"
+msgstr "AP · mitjana dels clients"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "API key"
+msgstr "Clau API"
+
+#: src/components/routes/settings/api-keys.tsx
+#: src/components/routes/settings/layout.tsx
+msgid "API Keys"
+msgstr "Claus API"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "API keys let scripts and integrations use the Beszel API as your user. A key has the same access as your account and works until it expires or is revoked."
+msgstr "Les claus API permeten que els scripts i les integracions utilitzin l'API de Beszel com el vostre usuari. Una clau té el mateix accés que el vostre compte i funciona fins que caduca o es revoca."
+
 #: src/components/system-actions-button.tsx
 msgid "Are you sure you want to delete {name}?"
 msgstr "Segur que vols eliminar {name}?"
@@ -247,6 +278,13 @@ msgstr "Segur que vols eliminar {name}?"
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Are you sure?"
 msgstr "N'estàs segur?"
+
+#. Automatic tag color
+#: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/tags/tag-color-picker.tsx
+msgid "Auto"
+msgstr "Automàtic"
 
 #: src/components/copy-to-clipboard.tsx
 msgid "Automatic copy requires a secure context."
@@ -313,14 +351,21 @@ msgid "Average, minimum, and maximum response time"
 msgstr "Temps de resposta mitjà, mínim i màxim"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Avg 1h"
 msgstr "Mitj. 1h"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Back"
+msgstr "Enrere"
 
 #: src/components/command-palette.tsx
 #: src/components/navbar.tsx
 msgid "Backups"
 msgstr "Còpies de seguretat"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Balloon minimum"
+msgstr "Mínim del balloon"
 
 #: src/components/routes/system/charts/network-charts.tsx
 #: src/lib/alerts.ts
@@ -350,8 +395,8 @@ msgstr "Es va desactivar"
 msgid "Before"
 msgstr "Abans de"
 
-#. placeholder {0}: alert.value
-#. placeholder {1}: info.unit
+#. placeholder {0}: shown.value
+#. placeholder {1}: shown.unit
 #. placeholder {2}: alert.min
 #: src/components/active-alerts.tsx
 msgid "Below {0}{1} in last {2, plural, one {# minute} other {# minutes}}"
@@ -372,7 +417,7 @@ msgstr "Binari"
 #: src/components/routes/settings/general.tsx
 #: src/components/routes/settings/general.tsx
 msgid "Bits (Kbps, Mbps, Gbps)"
-msgstr "Bits (Kbps, Mbps, Gbps)"
+msgstr ""
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Boot state"
@@ -387,10 +432,15 @@ msgstr "Afegeix en bloc"
 msgid "Bulk Add {foo}"
 msgstr "Afegeix {foo} en bloc"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Container colors option: ranked by usage"
+msgid "By usage"
+msgstr "Per ús"
+
 #: src/components/routes/settings/general.tsx
 #: src/components/routes/settings/general.tsx
 msgid "Bytes (KB/s, MB/s, GB/s)"
-msgstr "Bytes (KB/s, MB/s, GB/s)"
+msgstr ""
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Cache / Buffers"
@@ -410,8 +460,11 @@ msgstr "Es pot aturar"
 
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/routes/settings/api-keys.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/system-actions-button.tsx
+#: src/components/tags/manage-tags-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Cancel"
 msgstr "Cancel·la"
 
@@ -430,9 +483,8 @@ msgstr "Atenció: possible pèrdua de dades"
 
 #: src/components/routes/settings/general.tsx
 msgid "Celsius (°C)"
-msgstr "Celsius (°C)"
+msgstr ""
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Certificate"
 msgstr "Certificat"
@@ -475,7 +527,7 @@ msgstr "Carregant"
 msgid "Chart options"
 msgstr "Opcions del gràfic"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgid "Chart width"
 msgstr "Amplada del gràfic"
 
@@ -484,6 +536,7 @@ msgid "Check {email} for a reset link."
 msgstr "Consulta {email} per trobar-hi un enllaç de restabliment."
 
 #: src/components/routes/settings/layout.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Check logs for more details."
 msgstr "Consulta els registres per a més detalls."
 
@@ -500,17 +553,18 @@ msgstr "Comprova el teu servei de notificacions"
 msgid "Checked {0}"
 msgstr "Comprovat {0}"
 
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Checks that an {recordType} record exists."
+msgstr "Comprova que existeix un registre {recordType}."
+
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "Checksum errors"
 msgstr "Errors de suma de verificació"
 
-#: src/components/containers-table/containers-table.tsx
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/routes/system/package-updates-table.tsx
-#: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
-#: src/components/routes/system/storage-pools-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-selection.tsx
+#: src/components/ui/data-table-selection.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Clear"
 msgstr "Neteja"
 
@@ -521,6 +575,11 @@ msgstr "Neteja-ho tot"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Clear matches"
 msgstr "Neteja les coincidències"
+
+#: src/components/tags/tag-filter-menu.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Clear tag filter"
+msgstr "Esborra el filtre d'etiquetes"
 
 #: src/components/containers-table/containers-table.tsx
 msgid "Click on a container to view more information."
@@ -538,9 +597,17 @@ msgstr "Fes clic en un grup per veure els detalls dels vdev i dels conjunts de d
 msgid "Click on a system to view more information."
 msgstr "Fes clic en un sistema per veure'n més informació."
 
+#: src/components/proxmox-table/proxmox-table.tsx
+msgid "Click on a VM or container to view more information."
+msgstr "Feu clic en una MV o un contenidor per veure més informació."
+
 #: src/components/ui/input-copy.tsx
 msgid "Click to copy"
 msgstr "Fes clic per copiar"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Color"
+msgstr ""
 
 #: src/components/login/forgot-pass-form.tsx
 #: src/components/login/forgot-pass-form.tsx
@@ -554,6 +621,15 @@ msgstr "Compara amb altres sistemes"
 #: src/components/network-monitors-table/network-monitors-table.tsx
 msgid "Compare with other targets"
 msgstr "Compara amb altres destinacions"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Configuration"
+msgstr "Configuració"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Configuration unavailable"
+msgstr "Configuració no disponible"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Configure how you receive alert notifications."
@@ -576,15 +652,25 @@ msgstr "Conflictes"
 msgid "Connection is down"
 msgstr "S'ha perdut la connexió"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Container colors option: same color in every chart"
+msgid "Consistent"
+msgstr "Coherents"
+
 #: src/lib/alerts.ts
 msgid "Container"
 msgstr "Contenidor"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Container colors"
+msgstr "Colors dels contenidors"
 
 #: src/lib/alerts.ts
 msgid "Container Health"
 msgstr "Salut del contenidor"
 
 #: src/components/routes/system.tsx
+#: src/components/systems-table/systems-table-columns.tsx
 msgid "Containers"
 msgstr "Contenidors"
 
@@ -653,6 +739,10 @@ msgstr "Copia l'ordre d'instal·lació de l'agent següent o registra agents aut
 msgid "Copy the<0>docker-compose.yml</0> content for the agent below, or register agents automatically with a <1>universal token</1>."
 msgstr "Copia el contingut de<0>docker-compose.yml</0> per a l'agent següent o registra agents automàticament amb un <1>testimoni universal</1>."
 
+#: src/components/routes/settings/api-keys.tsx
+msgid "Copy this key now. It won't be shown again."
+msgstr "Copieu aquesta clau ara. No es tornarà a mostrar."
+
 #: src/components/token-value.tsx
 #: src/components/token-value.tsx
 msgid "Copy token"
@@ -667,11 +757,16 @@ msgctxt "Core system metrics"
 msgid "Core"
 msgstr "Nucli"
 
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Count per interface since the previous data point"
+msgstr "Recompte per interfície des del punt de dades anterior"
+
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "CPU"
-msgstr "CPU"
+msgstr ""
 
 #: src/components/routes/system/cpu-sheet.tsx
 msgid "CPU Cores"
@@ -704,6 +799,14 @@ msgstr "Desglossament del temps de CPU"
 msgid "CPU Usage"
 msgstr "Ús de la CPU"
 
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "CPU utilization of VMs and LXC containers"
+msgstr "Utilització de la CPU de les MV i els contenidors LXC"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "CPU Y-axis scale"
+msgstr "Escala de l'eix Y de la CPU"
+
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Create"
 msgstr "Crea"
@@ -711,6 +814,11 @@ msgstr "Crea"
 #: src/components/login/auth-form.tsx
 msgid "Create account"
 msgstr "Crea un compte"
+
+#: src/components/routes/settings/api-keys.tsx
+#: src/components/routes/settings/api-keys.tsx
+msgid "Create API key"
+msgstr "Crea una clau API"
 
 #. Context: date created
 #: src/components/alerts-history-columns.tsx
@@ -767,7 +875,7 @@ msgstr "Cicles"
 msgid "Daily"
 msgstr "Diari"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgctxt "Default system layout option"
 msgid "Default"
 msgstr "Per defecte"
@@ -777,12 +885,19 @@ msgid "Default time period"
 msgstr "Període de temps per defecte"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/system-actions-button.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Delete"
 msgstr "Elimina"
+
+#. placeholder {0}: tag.name
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Delete {0}"
+msgstr "Elimina {0}"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Delete fingerprint"
@@ -800,15 +915,42 @@ msgstr "Detall"
 msgid "Device"
 msgstr "Dispositiu"
 
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Discards Received"
+msgstr "Descartats en la recepció"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Discards Sent"
+msgstr "Descartats en l'enviament"
+
 #. Context: Battery state
 #: src/lib/i18n.ts
 msgid "Discharging"
 msgstr "Descarregant"
 
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Disk"
 msgstr "Disc"
+
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Disk I/O"
+msgstr "E/S de disc"
+
+#: src/components/containers-table/containers-table-columns.tsx
+msgid "Disk Read"
+msgstr "Lectura de disc"
+
+#: src/components/routes/system.tsx
+#: src/components/routes/system.tsx
+msgid "Disk throughput of containers"
+msgstr "Rendiment de disc dels contenidors"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Disk throughput of VMs and LXC containers"
+msgstr "Rendiment de disc de les MV i els contenidors LXC"
 
 #: src/components/routes/settings/general.tsx
 msgid "Disk unit"
@@ -823,12 +965,19 @@ msgstr "Ús del disc"
 msgid "Disk usage of {extraFsName}"
 msgstr "Ús del disc de {extraFsName}"
 
+#: src/components/containers-table/containers-table-columns.tsx
+msgid "Disk Write"
+msgstr "Escriptura de disc"
+
 #: src/components/alert-banner-sheet.tsx
-#: src/components/alert-banner-sheet.tsx
+#: src/components/ui/dialog.tsx
+#: src/components/ui/fullscreen-content-dialog.tsx
+#: src/components/ui/sheet.tsx
+#: src/components/ui/toast.tsx
 msgid "Dismiss"
 msgstr "Descarta"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgctxt "Layout display options"
 msgid "Display"
 msgstr "Visualització"
@@ -840,6 +989,11 @@ msgstr "Servidor DNS"
 #: src/components/routes/system/charts/cpu-charts.tsx
 msgid "Docker CPU Usage"
 msgstr "Ús de la CPU de Docker"
+
+#: src/components/routes/system.tsx
+#: src/components/routes/system.tsx
+msgid "Docker Disk I/O"
+msgstr "E/S de disc de Docker"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Docker Memory Usage"
@@ -874,6 +1028,10 @@ msgstr "Baixada"
 msgid "Duration"
 msgstr "Durada"
 
+#: src/components/routes/system/view-menu.tsx
+msgid "Dynamic"
+msgstr "Dinàmica"
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/system-actions-button.tsx
@@ -882,12 +1040,17 @@ msgstr "Edita"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/routes/settings/quiet-hours.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Edit {foo}"
 msgstr "Edita {foo}"
 
 #: src/components/add-system.tsx
 msgid "Edit System"
 msgstr "Edita el sistema"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Edit tag"
+msgstr "Edita l'etiqueta"
 
 #: src/components/login/auth-form.tsx
 #: src/components/login/forgot-pass-form.tsx
@@ -941,7 +1104,9 @@ msgstr "Efímer"
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/routes/settings/api-keys.tsx
 #: src/components/routes/settings/config-yaml.tsx
 #: src/components/routes/settings/heartbeat.tsx
 #: src/components/routes/settings/heartbeat.tsx
@@ -952,14 +1117,27 @@ msgstr "Efímer"
 #: src/components/routes/settings/tokens-fingerprints.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Error"
-msgstr "Error"
+msgstr ""
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Errors Received"
+msgstr "Errors de recepció"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Errors Sent"
+msgstr "Errors d'enviament"
+
+#. TCP connection state
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "Established"
+msgstr "Establertes"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Example:"
 msgstr "Exemple:"
 
-#. placeholder {0}: alert.value
-#. placeholder {1}: info.unit
+#. placeholder {0}: shown.value
+#. placeholder {1}: shown.unit
 #. placeholder {2}: alert.min
 #: src/components/active-alerts.tsx
 msgid "Exceeds {0}{1} in last {2, plural, one {# minute} other {# minutes}}"
@@ -973,6 +1151,10 @@ msgstr "PID principal d'execució"
 msgid "Existing systems not defined in <0>config.yml</0> will be deleted. Please make regular backups."
 msgstr "Els sistemes existents que no estiguin definits a <0>config.yml</0> s'eliminaran. Fes còpies de seguretat periòdiques."
 
+#: src/components/tags/tag-input.tsx
+msgid "Existing:"
+msgstr "Existents:"
+
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Exited active"
 msgstr "Sortida de l'estat actiu"
@@ -981,6 +1163,14 @@ msgstr "Sortida de l'estat actiu"
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Expired"
 msgstr "Caducat"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Expires {expires}"
+msgstr "Caduca {expires}"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Expires after"
+msgstr "Caduca al cap de"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Expires after one hour or on hub restart."
@@ -1004,7 +1194,7 @@ msgstr "Exporta la configuració actual dels sistemes."
 
 #: src/components/routes/settings/general.tsx
 msgid "Fahrenheit (°F)"
-msgstr "Fahrenheit (°F)"
+msgstr ""
 
 #: src/components/routes/system/smart-table.tsx
 msgid "Failed Attributes:"
@@ -1022,6 +1212,10 @@ msgstr "No s'ha pogut autenticar"
 msgid "Failed to delete monitors."
 msgstr "No s'han pogut eliminar els monitors."
 
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Failed to load guest details"
+msgstr "No s'han pogut carregar els detalls del convidat"
+
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Failed to load logs."
@@ -1036,6 +1230,10 @@ msgstr "No s'han pogut carregar les actualitzacions de paquets"
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Failed to save settings"
 msgstr "No s'ha pogut desar la configuració"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Failed to save tag"
+msgstr "No s'ha pogut desar l'etiqueta"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Failed to send heartbeat"
@@ -1062,16 +1260,13 @@ msgstr "Fallits: {0}"
 msgid "Fans"
 msgstr "Ventiladors"
 
-#: src/components/containers-table/containers-table.tsx
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/routes/settings/alerts-history-data-table.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Filter by tag"
+msgstr "Filtra per etiqueta"
+
 #: src/components/routes/system/chart-card.tsx
-#: src/components/routes/system/package-updates-table.tsx
-#: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
-#: src/components/routes/system/storage-pools-table.tsx
-#: src/components/systemd-table/systemd-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Filter..."
 msgstr "Filtra..."
 
@@ -1104,11 +1299,12 @@ msgid "FreeBSD command"
 msgstr "Ordre de FreeBSD"
 
 #. Context: Battery state
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 #: src/lib/i18n.ts
 msgid "Full"
 msgstr "Complet"
 
+#: src/components/containers-table/containers-table.tsx
 #: src/components/containers-table/containers-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Fullscreen"
@@ -1118,15 +1314,15 @@ msgstr "Pantalla completa"
 #: src/components/routes/settings/general.tsx
 #: src/components/routes/settings/layout.tsx
 msgid "General"
-msgstr "General"
+msgstr ""
 
 #: src/components/routes/settings/quiet-hours.tsx
 msgid "Global"
-msgstr "Global"
+msgstr ""
 
 #: src/components/routes/system.tsx
 msgid "GPU"
-msgstr "GPU"
+msgstr ""
 
 #: src/components/routes/system/charts/gpu-charts.tsx
 msgid "GPU Engines"
@@ -1140,10 +1336,24 @@ msgstr "Consum d'energia de la GPU"
 msgid "GPU Usage"
 msgstr "Ús de la GPU"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/tags/tag-color-picker.tsx
+msgid "Green"
+msgstr "Verd"
+
+#: src/components/routes/system/view-menu.tsx
 #: src/components/systems-table/systems-table.tsx
 msgid "Grid"
 msgstr "Graella"
+
+#: src/components/containers-table/containers-table.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/routes/system/smart-table.tsx
+msgid "Group By"
+msgstr "Agrupa per"
+
+#: src/components/systems-table/systems-table.tsx
+msgid "Group by tag"
+msgstr "Agrupa per etiqueta"
 
 #: src/components/containers-table/containers-table-columns.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1162,6 +1372,11 @@ msgstr "Monitoratge amb senyal de vida"
 msgid "Heartbeat sent successfully"
 msgstr "S'ha enviat el senyal de vida correctament"
 
+#: src/components/routes/system/package-updates-table.tsx
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Held back by a phased rollout."
+msgstr "Retingut per un desplegament gradual."
+
 #: src/components/logs-display.tsx
 msgid "Hide timestamps"
 msgstr "Amaga les marques de temps"
@@ -1170,6 +1385,10 @@ msgstr "Amaga les marques de temps"
 #: src/components/token-value.tsx
 msgid "Hide token"
 msgstr "Amaga el testimoni"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "High availability"
+msgstr "Alta disponibilitat"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -1180,6 +1399,10 @@ msgstr "Ordre de Homebrew"
 #: src/components/add-system.tsx
 msgid "Host / IP"
 msgstr "Amfitrió / IP"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Hostname"
+msgstr "Nom d'amfitrió"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "HTTP Method"
@@ -1232,11 +1455,28 @@ msgstr "Hi ha una actualització de la imatge disponible"
 msgid "Inactive"
 msgstr "Inactiu"
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/tags/tag-color-picker.tsx
+msgid "Indigo"
+msgstr "Indi"
+
+#: src/components/routes/system/charts/disk-charts.tsx
+#: src/lib/alerts.ts
+msgid "Inode Usage"
+msgstr "Ús d'inodes"
+
+#: src/components/routes/system/charts/disk-charts.tsx
+msgid "Inode usage of {extraFsName}"
+msgstr "Ús d'inodes de {extraFsName}"
+
+#: src/components/routes/system/charts/disk-charts.tsx
+#: src/components/routes/system/charts/disk-charts.tsx
+msgid "Inodes"
+msgstr ""
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Interval"
-msgstr "Interval"
+msgstr ""
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Interval (seconds)"
@@ -1246,9 +1486,30 @@ msgstr "Interval (segons)"
 msgid "Invalid email address."
 msgstr "Adreça electrònica no vàlida."
 
+#: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+msgid "IP Version"
+msgstr "Versió d'IP"
+
 #: src/components/routes/settings/general.tsx
 msgid "Language"
 msgstr "Llengua"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Last duration"
+msgstr "Última durada"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Last result"
+msgstr "Últim resultat"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Last run"
+msgstr "Última execució"
+
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "Last Seen"
+msgstr "Vist per última vegada"
 
 #: src/components/systems-table/systems-table.tsx
 msgid "Layout"
@@ -1266,6 +1527,11 @@ msgstr "Cicle de vida"
 #: src/components/systemd-table/systemd-table.tsx
 msgid "limit"
 msgstr "límit"
+
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Sync charts option: vertical line only"
+msgid "Line"
+msgstr "Línia"
 
 #: src/components/routes/system/charts/load-average-chart.tsx
 msgid "Load Average"
@@ -1292,10 +1558,15 @@ msgstr "Càrrega mitj."
 msgid "Load state"
 msgstr "Estat de càrrega"
 
+#: src/components/proxmox-table/guest-sheet.tsx
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Loading..."
 msgstr "S'està carregant..."
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Lock"
+msgstr "Bloqueig"
 
 #: src/components/navbar.tsx
 #: src/components/navbar.tsx
@@ -1329,7 +1600,6 @@ msgid "Loss"
 msgstr "Pèrdua"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Loss 1h"
 msgstr "Pèrdua 1h"
 
@@ -1340,11 +1610,17 @@ msgstr "PID principal"
 #. Package version
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Major"
-msgstr "Major"
+msgstr ""
 
 #: src/components/routes/settings/layout.tsx
 msgid "Manage display and notification preferences."
 msgstr "Gestiona les preferències de visualització i de notificacions."
+
+#: src/components/tags/manage-tags-dialog.tsx
+#: src/components/tags/tag-filter-menu.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Manage tags"
+msgstr "Gestiona les etiquetes"
 
 #: src/components/add-system.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -1357,17 +1633,22 @@ msgid "Max 1 min"
 msgstr "Màx. 1 min"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Max 1h"
 msgstr "Màx. 1h"
 
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/info-bar.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Memory"
 msgstr "Memòria"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Memory and disk usage"
+msgstr "Ús de la memòria i del disc"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Memory limit"
@@ -1387,7 +1668,10 @@ msgstr "Ús de la memòria"
 msgid "Memory usage of containers"
 msgstr "Ús de la memòria dels contenidors"
 
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Memory usage of VMs and LXC containers"
+msgstr "Ús de la memòria de les MV i els contenidors LXC"
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Min 1h"
 msgstr "Mín. 1h"
@@ -1400,13 +1684,14 @@ msgstr "Menor"
 #. Device model
 #: src/components/routes/system/smart-table.tsx
 msgid "Model"
-msgstr "Model"
+msgstr ""
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/system-actions-button.tsx
 msgid "Monitor"
-msgstr "Monitor"
+msgstr ""
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Monitors created"
@@ -1416,22 +1701,37 @@ msgstr "S'han creat els monitors"
 msgid "Mountpoint"
 msgstr "Punt de muntatge"
 
+#: src/components/routes/system/view-menu.tsx
+msgid "Mouseover sync"
+msgstr "Sincronització en passar el ratolí"
+
 #: src/components/add-system.tsx
 #: src/components/alerts-history-columns.tsx
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
 #: src/components/systemd-table/systemd-table.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Name"
 msgstr "Nom"
 
 #: src/components/containers-table/containers-table-columns.tsx
-#: src/components/systems-table/systems-table-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 msgid "Net"
 msgstr "Xarxa"
 
 #: src/components/routes/system.tsx
+#: src/components/systems-table/systems-table-columns.tsx
 msgid "Network"
 msgstr "Xarxa"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Network Errors & Discards"
+msgstr "Errors i descartats de xarxa"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
@@ -1463,20 +1763,41 @@ msgstr "Trànsit de xarxa dels contenidors"
 msgid "Network traffic of public interfaces"
 msgstr "Trànsit de xarxa de les interfícies públiques"
 
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Network traffic of VMs and LXC containers"
+msgstr "Trànsit de xarxa de les MV i els contenidors LXC"
+
 #. Context: Bytes or bits
 #: src/components/routes/settings/general.tsx
 msgid "Network unit"
 msgstr "Unitat de xarxa"
 
+#: src/components/routes/settings/api-keys.tsx
+msgid "Never"
+msgstr "Mai"
+
+#: src/components/tags/manage-tags-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "New tag"
+msgstr "Etiqueta nova"
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Next run"
+msgstr "Pròxima execució"
+
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "No"
-msgstr "No"
+msgstr ""
 
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "No detail data for this pool."
 msgstr "No hi ha dades de detall per a aquest grup."
+
+#: src/components/proxmox-table/proxmox-table.tsx
+msgid "No guests found."
+msgstr "No s'ha trobat cap convidat."
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "No logs found."
@@ -1491,6 +1812,7 @@ msgstr "No s'ha trobat cap resultat."
 #: src/components/containers-table/containers-table.tsx
 #: src/components/containers-table/containers-table.tsx
 #: src/components/network-monitors-table/network-monitors-table.tsx
+#: src/components/proxmox-table/proxmox-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 #: src/components/routes/system/package-updates-table.tsx
 #: src/components/routes/system/smart-table.tsx
@@ -1502,11 +1824,25 @@ msgstr "No hi ha resultats."
 msgid "No S.M.A.R.T. attributes available for this device."
 msgstr "No hi ha atributs S.M.A.R.T. disponibles per a aquest dispositiu."
 
+#: src/components/routes/system/chart-card.tsx
+msgctxt "Docker stack"
+msgid "No stacks found."
+msgstr "No s'ha trobat cap pila."
+
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/systems-table/systems-table.tsx
 #: src/components/systems-table/systems-table.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "No systems found."
 msgstr "No s'ha trobat cap sistema."
+
+#: src/components/tags/tag-group-label.tsx
+msgid "No tags"
+msgstr "Sense etiquetes"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "No tags yet. Create one, or add tags when editing a system."
+msgstr "Encara no hi ha etiquetes. Creeu-ne una o afegiu etiquetes quan editeu un sistema."
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "No targets found."
@@ -1515,6 +1851,22 @@ msgstr "No s'ha trobat cap destinació."
 #: src/components/routes/system/storage-pools-table.tsx
 msgid "None"
 msgstr "Cap"
+
+#: src/lib/alerts.ts
+msgid "Normal and security"
+msgstr "Normals i de seguretat"
+
+#: src/lib/alerts.ts
+msgid "Normal only"
+msgstr "Només normals"
+
+#: src/lib/alerts.ts
+msgid "Normal updates are available"
+msgstr "Hi ha actualitzacions normals disponibles"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Notes"
+msgstr ""
 
 #: src/components/command-palette.tsx
 #: src/components/routes/settings/layout.tsx
@@ -1529,6 +1881,10 @@ msgstr "Les notificacions poden incloure fragments recents dels registres dels c
 #: src/components/login/auth-form.tsx
 msgid "OAuth 2 / OIDC support"
 msgstr "Compatibilitat amb OAuth 2 / OIDC"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Off"
+msgstr "Desactivat"
 
 #: src/components/routes/settings/config-yaml.tsx
 msgid "On each restart, systems in the database will be updated to match the systems defined in the file."
@@ -1561,6 +1917,14 @@ msgstr "Puntual"
 msgid "One-time password"
 msgstr "Contrasenya d'un sol ús"
 
+#: src/lib/alerts.ts
+msgid "Only apt, dnf and zypper report security updates"
+msgstr "Només apt, dnf i zypper informen de les actualitzacions de seguretat"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Only you see the colors you pick."
+msgstr "Només vós veieu els colors que trieu."
+
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
@@ -1572,12 +1936,29 @@ msgid "Open menu"
 msgstr "Obre el menú"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Optional"
+msgstr "Opcional"
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
+msgid "Optional. Defaults to any status code below 400."
+msgstr "Opcional. Per defecte, qualsevol codi d'estat inferior a 400."
+
+#: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Optional. Defaults to the agent's system resolver."
 msgstr "Opcional. Per defecte, s'utilitza el resolutor del sistema de l'agent."
 
 #: src/components/login/auth-form.tsx
 msgid "Or continue with"
 msgstr "O continua amb"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Orange"
+msgstr "Taronja"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "OS"
+msgstr "SO"
 
 #. Package version
 #: src/components/routes/system/cpu-sheet.tsx
@@ -1595,13 +1976,27 @@ msgid "Package"
 msgstr "Paquet"
 
 #: src/components/routes/system/package-updates-table.tsx
+msgid "Package details will be refreshed when the system is back online."
+msgstr "Els detalls dels paquets s'actualitzaran quan el sistema torni a estar en línia."
+
+#: src/components/routes/system/package-updates-table.tsx
+#: src/lib/alerts.ts
 msgid "Package Updates"
 msgstr "Actualitzacions de paquets"
+
+#: src/lib/alerts.ts
+msgid "Package updates are available"
+msgstr "Hi ha actualitzacions de paquets disponibles"
+
+#: src/components/routes/system/charts/network-errors-chart.tsx
+msgid "Packet errors and discards since the previous data point"
+msgstr "Errors i descartats de paquets des del punt de dades anterior"
 
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Packet loss (%)"
 msgstr "Pèrdua de paquets (%)"
 
+#: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
@@ -1650,10 +2045,12 @@ msgid "Patch"
 msgstr "Pedaç"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/system-actions-button.tsx
 msgid "Pause"
 msgstr "Posa en pausa"
 
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Paused"
 msgstr "En pausa"
@@ -1671,6 +2068,11 @@ msgstr "Format de la càrrega útil"
 msgid "Per-core average utilization"
 msgstr "Utilització mitjana per nucli"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Usage chart option: percent of total"
+msgid "Percent"
+msgstr "Percentatge"
+
 #: src/components/routes/system/charts/disk-charts.tsx
 msgid "Percent of time the disk is busy with I/O"
 msgstr "Percentatge de temps que el disc està ocupat amb E/S"
@@ -1681,15 +2083,24 @@ msgstr "Percentatge de temps passat en cada estat"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Permanent"
-msgstr "Permanent"
+msgstr ""
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Persistence"
 msgstr "Persistència"
 
+#. Package updates held back by a phased rollout
+#: src/components/routes/system/package-updates-table.tsx
+msgid "Phased: {phasedCount}"
+msgstr "Graduals: {phasedCount}"
+
 #: src/components/routes/system/raw-capacity-label.tsx
 msgid "Physical device space. True usable capacity is unknown. Pool disk usage alerts are disabled."
 msgstr "Espai del dispositiu físic. La capacitat útil real és desconeguda. Les alertes d'ús del disc del grup estan desactivades."
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Pink"
+msgstr "Rosa"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Please <0>configure an SMTP server</0> to ensure alerts are delivered."
@@ -1739,12 +2150,12 @@ msgstr "Ús del grup"
 #: src/components/add-system.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Port"
-msgstr "Port"
+msgstr ""
 
 #: src/components/containers-table/containers-table-columns.tsx
 msgctxt "Container ports"
 msgid "Ports"
-msgstr "Ports"
+msgstr ""
 
 #. Power On Time
 #: src/components/routes/system/smart-table.tsx
@@ -1760,15 +2171,43 @@ msgstr "Utilització precisa en el moment registrat"
 msgid "Preferred Language"
 msgstr "Llengua preferida"
 
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "Pressure"
+msgstr "Pressió"
+
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Process started"
 msgstr "Procés iniciat"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Protocol"
-msgstr "Protocol"
+msgstr ""
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox CPU Usage"
+msgstr "Ús de la CPU de Proxmox"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox Disk I/O"
+msgstr "E/S de disc de Proxmox"
+
+#: src/components/command-palette.tsx
+#: src/components/navbar.tsx
+#: src/components/navbar.tsx
+#: src/components/proxmox-table/proxmox-table.tsx
+#: src/components/proxmox-table/proxmox-table.tsx
+#: src/components/routes/proxmox.tsx
+msgid "Proxmox Guests"
+msgstr "Convidats de Proxmox"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox Memory Usage"
+msgstr "Ús de la memòria de Proxmox"
+
+#: src/components/routes/system/charts/proxmox-charts.tsx
+msgid "Proxmox Network I/O"
+msgstr "E/S de xarxa de Proxmox"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Public key"
@@ -1778,6 +2217,10 @@ msgstr "Clau pública"
 #: src/components/add-system.tsx
 msgid "Public Key"
 msgstr "Clau pública"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Purple"
+msgstr "Lila"
 
 #: src/components/routes/system/disk-io-sheet.tsx
 msgctxt "Disk I/O average queue depth"
@@ -1789,6 +2232,10 @@ msgstr "Profunditat de la cua"
 msgid "Quiet Hours"
 msgstr "Hores de descans"
 
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Rate of pages being swapped in and out of physical memory"
+msgstr "Taxa de pàgines intercanviades cap a i des de la memòria física"
+
 #: src/components/routes/system/raw-capacity-label.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1799,6 +2246,11 @@ msgstr "En brut"
 #: src/components/routes/system/charts/storage-pool-charts.tsx
 msgid "Raw usage of storage pool {displayName}"
 msgstr "Ús en brut del grup d'emmagatzematge {displayName}"
+
+#. Disk read
+#: src/components/routes/system/charts/network-charts.tsx
+msgid "read"
+msgstr "lectura"
 
 #. Disk read
 #. Disk read
@@ -1815,12 +2267,19 @@ msgstr "Lectura"
 msgid "Read errors"
 msgstr "Errors de lectura"
 
+#: src/lib/alerts.ts
+msgid "Reboot"
+msgstr "Reinici"
+
 #: src/components/routes/system/charts/network-charts.tsx
 msgid "Received"
 msgstr "Rebut"
 
+#: src/components/tags/tag-color-picker.tsx
+msgid "Red"
+msgstr "Vermell"
+
 #: src/components/containers-table/containers-table.tsx
-#: src/components/logs-display.tsx
 #: src/components/logs-display.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -1831,6 +2290,14 @@ msgstr "Actualitza"
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Relationships"
 msgstr "Relacions"
+
+#: src/components/tags/tag-input.tsx
+msgid "Remove {tag}"
+msgstr "Suprimeix {tag}"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Rename, recolor or delete tags, or add a tag to many systems at once."
+msgstr "Canvieu el nom o el color de les etiquetes, elimineu-les o afegiu una etiqueta a molts sistemes alhora."
 
 #: src/components/login/login.tsx
 msgid "Request a one-time password"
@@ -1859,7 +2326,6 @@ msgid "Resolved"
 msgstr "Resolta"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/routes/system/charts/monitors-charts.tsx
 #: src/components/routes/system/charts/monitors-charts.tsx
 msgid "Response"
@@ -1874,6 +2340,7 @@ msgid "Restarts"
 msgstr "Reinicis"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/system-actions-button.tsx
 msgid "Resume"
 msgstr "Reprèn"
@@ -1888,6 +2355,19 @@ msgstr "Mostra el testimoni"
 msgid "Revision"
 msgstr "Revisió"
 
+#: src/components/routes/settings/api-keys.tsx
+msgid "Revoke"
+msgstr "Revoca"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Revoke all API keys"
+msgstr "Revoca totes les claus API"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Revoking invalidates all of your API keys and signs you out of other devices. Changing your password has the same effect."
+msgstr "La revocació invalida totes les vostres claus API i tanca la sessió als altres dispositius. Canviar la contrasenya té el mateix efecte."
+
+#: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/systems-table/systems-table-columns.tsx
@@ -1903,6 +2383,10 @@ msgstr "Renova el testimoni"
 msgid "Rows per page"
 msgstr "Files per pàgina"
 
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Running"
+msgstr "En execució"
+
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Runtime Metrics"
 msgstr "Mètriques d'execució"
@@ -1914,6 +2398,10 @@ msgstr "Detalls S.M.A.R.T."
 #: src/components/routes/system/smart-table.tsx
 msgid "S.M.A.R.T. Self-Test"
 msgstr "Autoprova S.M.A.R.T."
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Save"
+msgstr "Desa"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Save {foo}"
@@ -1937,6 +2425,7 @@ msgid "Saved in the database and does not expire until you disable it."
 msgstr "Es desa a la base de dades i no caduca fins que el desactivis."
 
 #: src/components/routes/settings/quiet-hours.tsx
+#: src/components/systemd-table/systemd-table.tsx
 msgid "Schedule"
 msgstr "Programació"
 
@@ -1956,7 +2445,13 @@ msgstr "Cerca"
 msgid "Search for systems or settings..."
 msgstr "Cerca sistemes o opcions de configuració..."
 
+#: src/components/routes/system/chart-card.tsx
+msgctxt "Docker stack"
+msgid "Search stacks"
+msgstr "Cerca piles"
+
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Search systems"
 msgstr "Cerca sistemes"
 
@@ -1973,6 +2468,14 @@ msgstr "Segons entre pings (per defecte: 60)"
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Security"
 msgstr "Seguretat"
+
+#: src/lib/alerts.ts
+msgid "Security only"
+msgstr "Només de seguretat"
+
+#: src/lib/alerts.ts
+msgid "Security updates are available"
+msgstr "Hi ha actualitzacions de seguretat disponibles"
 
 #: src/components/routes/system/package-updates-table.tsx
 msgid "Security: {securityCount}"
@@ -1991,19 +2494,29 @@ msgid "Select a system"
 msgstr "Selecciona un sistema"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/ui/data-table-selection.tsx
 msgid "Select all"
 msgstr "Selecciona-ho tot"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Select at least one system to save the tag."
+msgstr "Seleccioneu almenys un sistema per desar l'etiqueta."
+
+#: src/components/network-monitors-table/network-monitors-columns.tsx
+msgid "Select group"
+msgstr "Selecciona el grup"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Select matches"
 msgstr "Selecciona les coincidències"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "Select row"
 msgstr "Selecciona la fila"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Select systems"
 msgstr "Selecciona sistemes"
 
@@ -2022,6 +2535,10 @@ msgstr "Envia pings periòdics de sortida a un servei de monitoratge extern perq
 #: src/components/routes/settings/heartbeat.tsx
 msgid "Send test heartbeat"
 msgstr "Envia un senyal de vida de prova"
+
+#: src/components/routes/settings/api-keys.tsx
+msgid "Send the key in the <0>Authorization</0> header of each request:"
+msgstr "Envieu la clau a la capçalera <0>Authorization</0> de cada petició:"
 
 #: src/components/routes/system/charts/network-charts.tsx
 msgid "Sent"
@@ -2048,6 +2565,10 @@ msgstr "Defineix els llindars de percentatge per als colors dels indicadors."
 msgid "Set the following environment variables on your Beszel hub to enable heartbeat monitoring:"
 msgstr "Defineix les variables d'entorn següents al hub de Beszel per activar el monitoratge amb senyal de vida (heartbeat):"
 
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Set the tag name, its color and the systems that have it."
+msgstr "Definiu el nom de l'etiqueta, el seu color i els sistemes que la tenen."
+
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
 #: src/components/navbar.tsx
@@ -2060,6 +2581,15 @@ msgstr "Configuració"
 #: src/components/routes/settings/layout.tsx
 msgid "Settings saved"
 msgstr "S'ha desat la configuració"
+
+#: src/components/command-palette.tsx
+#: src/components/tags/tag-badge.tsx
+msgid "Show systems tagged {tag}"
+msgstr "Mostra els sistemes amb l'etiqueta {tag}"
+
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Show systems with any of these tags"
+msgstr "Mostra els sistemes amb qualsevol d'aquestes etiquetes"
 
 #: src/components/logs-display.tsx
 #: src/components/logs-display.tsx
@@ -2074,14 +2604,28 @@ msgstr "Inicia la sessió"
 msgid "Signal strength of connected Wi-Fi interfaces"
 msgstr "Intensitat del senyal de les interfícies Wi-Fi connectades"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Usage chart option: absolute sizes"
+msgid "Size"
+msgstr "Mida"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Sky blue"
+msgstr "Blau cel"
+
 #: src/components/command-palette.tsx
 msgid "SMTP settings"
 msgstr "Configuració SMTP"
 
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Sort By"
 msgstr "Ordena per"
+
+#: src/components/containers-table/containers-table-columns.tsx
+#: src/components/containers-table/containers-table.tsx
+msgctxt "Docker stack"
+msgid "Stack"
+msgstr "Pila"
 
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
@@ -2097,6 +2641,8 @@ msgid "State"
 msgstr "Estat"
 
 #: src/components/containers-table/containers-table-columns.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systems-table/systems-table.tsx
@@ -2104,9 +2650,43 @@ msgstr "Estat"
 msgid "Status"
 msgstr "Estat"
 
+#: src/components/tags/tag-badge.tsx
+msgid "Stop filtering by {tag}"
+msgstr "Deixa de filtrar per {tag}"
+
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Stopped"
+msgstr "Aturats"
+
 #: src/components/systemd-table/systemd-table-columns.tsx
 msgid "Sub State"
 msgstr "Subestat"
+
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+msgid "Suspended"
+msgstr "Suspesos"
+
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/systems-table/systems-table-columns.tsx
+msgid "Swap"
+msgstr "Memòria d'intercanvi"
+
+#: src/components/routes/system/view-menu.tsx
+msgid "Swap chart"
+msgstr "Gràfic de la memòria d'intercanvi"
+
+#: src/components/routes/system/swap-sheet.tsx
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Swap I/O"
+msgstr "E/S de la memòria d'intercanvi"
+
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Swap In"
+msgstr "Entrada des de l'intercanvi"
+
+#: src/components/routes/system/swap-sheet.tsx
+msgid "Swap Out"
+msgstr "Sortida cap a l'intercanvi"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Swap space used by the system"
@@ -2125,12 +2705,13 @@ msgstr "Canvia el tema"
 #: src/components/containers-table/containers-table-columns.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/tokens-fingerprints.tsx
+#: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 #: src/lib/alerts.ts
@@ -2152,6 +2733,7 @@ msgstr "Serveis systemd"
 #: src/components/navbar.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
+#: src/components/tags/manage-tags-dialog.tsx
 msgid "Systems"
 msgstr "Sistemes"
 
@@ -2163,25 +2745,56 @@ msgstr "Els sistemes es poden gestionar en un fitxer <0>config.yml</0> dins del 
 msgid "Table"
 msgstr "Taula"
 
-#: src/components/routes/system/info-bar.tsx
+#: src/components/routes/system/view-menu.tsx
 msgctxt "Tabs system layout option"
 msgid "Tabs"
 msgstr "Pestanyes"
 
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Tag created"
+msgstr "Etiqueta creada"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Tag deleted"
+msgstr "Etiqueta eliminada"
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "Tag updated"
+msgstr "Etiqueta actualitzada"
+
+#: src/components/add-system.tsx
+#: src/components/command-palette.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
+#: src/components/tags/tag-filter-menu.tsx
+msgid "Tags"
+msgstr "Etiquetes"
+
 #: src/components/network-monitors-table/monitor-dialog.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Target"
 msgstr "Destinació"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 #: src/components/network-monitors-table/monitor-dialog.tsx
-msgid "target[,protocol[,port[,interval[,server]]]]"
-msgstr "target[,protocol[,port[,interval[,server]]]]"
+msgid "target[,protocol[,port[,interval[,server[,ipv4|ipv6[,name]]]]]]"
+msgstr ""
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Tasks"
 msgstr "Tasques"
+
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "TCP Connections"
+msgstr "Connexions TCP"
+
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "TCP sockets on the host by state. Connections inside containers aren't included."
+msgstr "Sòcols TCP de l'amfitrió per estat. No s'inclouen les connexions de dins dels contenidors."
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Teal"
+msgstr "Xarxet"
 
 #. Temperature label in systems table
 #: src/components/routes/system/smart-table.tsx
@@ -2226,6 +2839,14 @@ msgstr "Després inicia la sessió al backend i restableix la contrasenya del te
 msgid "This action cannot be undone. This will permanently delete all current records for {name} from the database."
 msgstr "Aquesta acció no es pot desfer. S'eliminaran permanentment de la base de dades tots els registres actuals de {name}."
 
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "This tag already exists, so the two will be merged. This can't be undone."
+msgstr "Aquesta etiqueta ja existeix, de manera que totes dues es fusionaran. Això no es pot desfer."
+
+#: src/components/tags/manage-tags-dialog.tsx
+msgid "This tag already exists. It will be added to the selected systems."
+msgstr "Aquesta etiqueta ja existeix. S'afegirà als sistemes seleccionats."
+
 #: src/components/network-monitors-table/network-monitors-table.tsx
 #: src/components/routes/settings/alerts-history-data-table.tsx
 msgid "This will permanently delete all selected records from the database."
@@ -2242,6 +2863,15 @@ msgstr "Rendiment del grup d'emmagatzematge {displayName}"
 #: src/components/routes/settings/general.tsx
 msgid "Time format"
 msgstr "Format de l'hora"
+
+#. TCP connection state
+#: src/components/routes/system/charts/tcp-connections-chart.tsx
+msgid "Time wait"
+msgstr ""
+
+#: src/components/systemd-table/systemd-table.tsx
+msgid "Timer"
+msgstr "Temporitzador"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "To email(s)"
@@ -2281,10 +2911,15 @@ msgstr "Els testimonis i les empremtes s'utilitzen per autenticar les connexions
 msgid "Too many login attempts"
 msgstr "Massa intents d’inici de sessió"
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Sync charts option: vertical line and tooltip"
+msgid "Tooltip"
+msgstr "Indicador de funció"
+
 #: src/components/ui/chart.tsx
 #: src/components/ui/chart.tsx
 msgid "Total"
-msgstr "Total"
+msgstr ""
 
 #: src/components/routes/system/network-sheet.tsx
 msgid "Total data received for each interface"
@@ -2300,11 +2935,11 @@ msgid "Total time spent on read/write (can exceed 100%)"
 msgstr "Temps total dedicat a lectura/escriptura (pot superar el 100%)"
 
 #. placeholder {0}: data.length
-#. placeholder {0}: rows.length
+#. placeholder {0}: isOnline ? rows.length : cachedCounts[0] + phasedCount
 #: src/components/routes/system/package-updates-table.tsx
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Total: {0}"
-msgstr "Total: {0}"
+msgstr ""
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Triggered by"
@@ -2367,6 +3002,10 @@ msgid "Triggers when GPU usage exceeds a threshold"
 msgstr "S'activa quan l'ús de la GPU supera un llindar"
 
 #: src/lib/alerts.ts
+msgid "Triggers when inode usage of any filesystem exceeds a threshold"
+msgstr "S'activa quan l'ús d'inodes de qualsevol sistema de fitxers supera un llindar"
+
+#: src/lib/alerts.ts
 msgid "Triggers when memory usage exceeds a threshold"
 msgstr "S'activa quan l'ús de la memòria supera un llindar"
 
@@ -2375,19 +3014,33 @@ msgid "Triggers when one hour loss exceeds a threshold"
 msgstr "S'activa quan la pèrdua en una hora supera un llindar"
 
 #: src/lib/alerts.ts
+msgid "Triggers when package updates are available"
+msgstr "S'activa quan hi ha actualitzacions de paquets disponibles"
+
+#: src/lib/alerts.ts
 msgid "Triggers when status switches between up and down"
 msgstr "S'activa quan l'estat canvia entre actiu i inactiu"
+
+#: src/lib/alerts.ts
+msgid "Triggers when the system restarts"
+msgstr "S'activa quan el sistema es reinicia"
 
 #: src/lib/alerts.ts
 msgid "Triggers when usage of any disk exceeds a threshold"
 msgstr "S'activa quan l'ús de qualsevol disc supera un llindar"
 
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/settings/quiet-hours.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
+#: src/lib/alerts.ts
 msgid "Type"
 msgstr "Tipus"
+
+#: src/components/proxmox-table/proxmox-table.tsx
+msgid "Unable to get Proxmox guests from {names}. Check the agent logs for details."
+msgstr "No s'han pogut obtenir els convidats de Proxmox de {names}. Consulteu els registres de l'agent per a més detalls."
 
 #: src/lib/alerts.ts
 msgid "Unhealthy"
@@ -2409,6 +3062,7 @@ msgid "Universal token"
 msgstr "Testimoni universal"
 
 #. Context: Battery state
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 #: src/lib/i18n.ts
@@ -2441,7 +3095,7 @@ msgstr "Actualitza"
 
 #: src/components/containers-table/containers-table-columns.tsx
 #: src/components/network-monitors-table/network-monitors-columns.tsx
-#: src/components/network-monitors-table/network-monitors-columns.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/smart-table.tsx
 #: src/components/routes/system/storage-pools-table.tsx
 #: src/components/systemd-table/systemd-table-columns.tsx
@@ -2461,6 +3115,8 @@ msgstr "Actualitzacions"
 msgid "Upload"
 msgstr "Pujada"
 
+#: src/components/proxmox-table/guest-sheet.tsx
+#: src/components/proxmox-table/proxmox-table-columns.tsx
 #: src/components/routes/system/info-bar.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Uptime"
@@ -2506,9 +3162,12 @@ msgstr "Utilització"
 msgid "Value"
 msgstr "Valor"
 
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/routes/system/info-bar.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/proxmox-table/guest-sheet.tsx
+msgid "vCPUs"
+msgstr ""
+
+#: src/components/routes/system/view-menu.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "View"
 msgstr "Visualitza"
 
@@ -2520,9 +3179,11 @@ msgstr "Mostra les alertes"
 msgid "View details"
 msgstr "Mostra els detalls"
 
+#: src/components/routes/system/charts/network-errors-chart.tsx
 #: src/components/routes/system/cpu-sheet.tsx
 #: src/components/routes/system/disk-io-sheet.tsx
 #: src/components/routes/system/network-sheet.tsx
+#: src/components/routes/system/swap-sheet.tsx
 msgid "View more"
 msgstr "Mostra'n més"
 
@@ -2530,8 +3191,7 @@ msgstr "Mostra'n més"
 msgid "View your 200 most recent alerts."
 msgstr "Mostra les teves 200 alertes més recents."
 
-#: src/components/network-monitors-table/network-monitors-table.tsx
-#: src/components/systems-table/systems-table.tsx
+#: src/components/ui/data-table-settings.tsx
 msgid "Visible Fields"
 msgstr "Camps visibles"
 
@@ -2564,6 +3224,11 @@ msgstr "Webhook / notificacions push"
 msgid "When enabled, this token allows agents to self-register without prior system creation."
 msgstr "Quan està activat, aquest testimoni permet que els agents es registrin sols sense haver creat abans el sistema."
 
+#: src/components/routes/system/view-menu.tsx
+msgctxt "Swap chart option: only when swap was used"
+msgid "When used"
+msgstr "Quan s'utilitza"
+
 #: src/components/routes/settings/heartbeat.tsx
 msgid "When using POST, each heartbeat includes a JSON payload with system status summary, list of down systems, and triggered alerts."
 msgstr "Quan s'utilitza POST, cada senyal de vida inclou una càrrega útil JSON amb un resum de l'estat dels sistemes, la llista de sistemes inactius i les alertes activades."
@@ -2577,6 +3242,11 @@ msgstr "Senyal Wi-Fi"
 msgctxt "Button to copy install command"
 msgid "Windows command"
 msgstr "Ordre de Windows"
+
+#. Disk write
+#: src/components/routes/system/charts/network-charts.tsx
+msgid "write"
+msgstr "escriptura"
 
 #. Disk write
 #. Disk write
@@ -2600,6 +3270,10 @@ msgstr "Configuració YAML"
 #: src/components/routes/settings/config-yaml.tsx
 msgid "YAML Configuration"
 msgstr "Configuració YAML"
+
+#: src/components/tags/tag-color-picker.tsx
+msgid "Yellow"
+msgstr "Groc"
 
 #: src/components/systemd-table/systemd-table.tsx
 #: src/components/systemd-table/systemd-table.tsx

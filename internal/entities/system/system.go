@@ -4,6 +4,7 @@ package system
 
 import (
 	"encoding/json"
+	"math"
 	"time"
 
 	"github.com/henrygd/beszel/internal/entities/container"
@@ -69,6 +70,26 @@ type Stats struct {
 	MaxMemBytes       uint64               `json:"memm,omitzero" cbor:"-"`                    // max used memory bytes
 	SwapBytes         [2]uint64            `json:"swap,omitzero" cbor:"42,keyasint,omitzero"` // [total, used] bytes
 	TcpConnections    [3]uint32            `json:"tcp,omitzero" cbor:"43,keyasint,omitzero"`  // [established (incl. close_wait), time_wait, total] TCP sockets (Linux only)
+	// Per-interface event counts since the previous sample: [errors sent, errors recv, discards sent, discards recv]
+	NetworkInterfaceErrors map[string][4]uint64 `json:"nie,omitempty" cbor:"44,keyasint,omitempty"`
+	InodesTotal            float64              `json:"it,omitzero" cbor:"45,keyasint,omitzero"` // root filesystem inode total
+	InodesUsed             float64              `json:"iu,omitzero" cbor:"46,keyasint,omitzero"` // root filesystem inode used
+	// [swap in, swap out] bytes/sec. nil when the agent doesn't report it (older agent, other OS, missing kernel support); zero is a real reading.
+	SwapIO *[2]uint64 `json:"swio,omitempty" cbor:"47,keyasint,omitempty"`
+}
+
+// SwapUsedPct returns the percentage of swap in use, or nil if no swap is
+// configured. Records from agents before 0.21.1 only have the deprecated GB fields.
+func (s *Stats) SwapUsedPct() *float64 {
+	total, used := float64(s.SwapBytes[0]), float64(s.SwapBytes[1])
+	if total == 0 {
+		total, used = s.Swap, s.SwapUsed
+	}
+	if total <= 0 {
+		return nil
+	}
+	pct := math.Round(used/total*100*100) / 100
+	return &pct
 }
 
 // ZfsPool holds per-pool ZFS metrics for a single collection interval.
@@ -159,6 +180,8 @@ type FsStats struct {
 	MaxDiskWriteBytes uint64     `json:"wbm,omitzero" cbor:"-"`
 	DiskIoStats       [6]float64 `json:"dios,omitzero" cbor:"8,keyasint,omitzero"` // [read time %, write time %, io utilization %, r_await ms, w_await ms, weighted io %]
 	MaxDiskIoStats    [6]float64 `json:"diosm,omitzero" cbor:"-"`                  // max values for DiskIoStats
+	InodesTotal       float64    `json:"it,omitzero" cbor:"11,keyasint,omitzero"`  // inode total
+	InodesUsed        float64    `json:"iu,omitzero" cbor:"12,keyasint,omitzero"`  // inode used
 }
 
 type NetIoStats struct {
@@ -175,6 +198,7 @@ const (
 	Darwin
 	Windows
 	Freebsd
+	OpenBSD
 )
 
 type ConnectionType = uint8
@@ -225,6 +249,17 @@ type Info struct {
 	Containers []uint16 `json:"cn,omitempty" cbor:"30,keyasint,omitempty"`
 	// LastSeen is the unix time the hub last saved data from the agent. Set by the hub, never sent by the agent.
 	LastSeen int64 `json:"ls,omitzero" cbor:"-"`
+
+	InodesPct float64 `json:"ip,omitzero" cbor:"31,keyasint,omitzero"` // root filesystem inode used percent
+
+	// BandwidthBytesSent and BandwidthBytesRecv are copied from Stats.Bandwidth by the hub, never sent by the agent.
+	// Zero values are kept so the UI can tell an idle system from a hub that does not provide them.
+	BandwidthBytesSent uint64 `json:"bs" cbor:"-"`
+	BandwidthBytesRecv uint64 `json:"br" cbor:"-"`
+
+	// SwapPct is the percentage of swap in use, computed by the hub from Stats.SwapBytes and never
+	// sent by the agent. nil when the system has no swap configured.
+	SwapPct *float64 `json:"sp,omitempty" cbor:"-"`
 }
 
 // Data that does not change during process lifetime and is not needed in All Systems table

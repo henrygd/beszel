@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coreos/go-systemd/v22/dbus"
 	"github.com/henrygd/beszel/internal/entities/systemd"
@@ -371,6 +372,137 @@ func TestGetServicePatterns(t *testing.T) {
 
 			// Verify results
 			assert.Equal(t, tt.expected, result, "Patterns should match expected values")
+		})
+	}
+}
+
+func TestAddTimerDetails(t *testing.T) {
+	now := time.UnixMicro(1_800_000_000_000_000)
+	monotonicNow := time.Hour
+	hour := uint64(time.Hour / time.Microsecond)
+	calendarNext := uint64(now.UnixMicro()) + 2*hour
+
+	tests := []struct {
+		name     string
+		props    map[string]any
+		last     any
+		next     any
+		schedule []string
+	}{
+		{
+			name: "calendar",
+			props: map[string]any{
+				"LastTriggerUSec":         uint64(1_799_999_000_000_000),
+				"NextElapseUSecRealtime":  calendarNext,
+				"NextElapseUSecMonotonic": uint64(0),
+				"TimersCalendar":          [][]any{{"OnCalendar", "*-*-* 06:00:00", calendarNext}},
+				"TimersMonotonic":         [][]any{},
+			},
+			last:     int64(1_799_999_000_000_000),
+			next:     int64(calendarNext),
+			schedule: []string{"OnCalendar=*-*-* 06:00:00"},
+		},
+		{
+			// the next run is relative to boot and must be converted to a date
+			name: "monotonic",
+			props: map[string]any{
+				"LastTriggerUSec":         uint64(0),
+				"NextElapseUSecRealtime":  uint64(0),
+				"NextElapseUSecMonotonic": 2 * hour,
+				"TimersMonotonic":         [][]any{{"OnUnitActiveUSec", 24 * hour, 2 * hour}, {"OnBootUSec", hour / 4, hour / 4}},
+			},
+			next:     now.Add(time.Hour).UnixMicro(),
+			schedule: []string{"OnUnitActiveSec=24h", "OnBootSec=15m"},
+		},
+		{
+			name: "earliest of both",
+			props: map[string]any{
+				"NextElapseUSecRealtime":  calendarNext,
+				"NextElapseUSecMonotonic": 2 * hour,
+			},
+			next:     now.Add(time.Hour).UnixMicro(),
+			schedule: []string{},
+		},
+		{
+			name: "not scheduled",
+			props: map[string]any{
+				"LastTriggerUSec":         uint64(0),
+				"NextElapseUSecRealtime":  uint64(math.MaxUint64),
+				"NextElapseUSecMonotonic": uint64(math.MaxUint64),
+			},
+			schedule: []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			details := systemd.ServiceDetails{}
+			addTimerDetails(details, tt.props, now, monotonicNow)
+			assert.Equal(t, tt.last, details["LastTriggerUSec"])
+			assert.Equal(t, tt.next, details["NextElapseUSec"])
+			assert.Equal(t, tt.schedule, details["TimerSchedule"])
+		})
+	}
+}
+
+func TestFormatTimerSpan(t *testing.T) {
+	assert.Equal(t, "24h", formatTimerSpan(24*time.Hour))
+	assert.Equal(t, "1h30m", formatTimerSpan(90*time.Minute))
+	assert.Equal(t, "10m", formatTimerSpan(10*time.Minute))
+	assert.Equal(t, "30s", formatTimerSpan(30*time.Second))
+	assert.Equal(t, "0s", formatTimerSpan(0))
+}
+
+func TestAddTimerJobDetails(t *testing.T) {
+	second := uint64(time.Second / time.Microsecond)
+	tests := []struct {
+		name     string
+		props    map[string]any
+		expected systemd.ServiceDetails
+	}{
+		{
+			name:     "never ran",
+			props:    map[string]any{"Result": "success", "InactiveExitTimestampMonotonic": uint64(0)},
+			expected: systemd.ServiceDetails{},
+		},
+		{
+			name: "succeeded",
+			props: map[string]any{
+				"Result": "success", "ExecMainStatus": int32(0), "SubState": "dead",
+				"InactiveExitTimestampMonotonic": 10 * second, "InactiveEnterTimestampMonotonic": 13 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "success", "JobDurationUSec": int64(3 * second), "JobExitStatus": int32(0)},
+		},
+		{
+			name: "failed",
+			props: map[string]any{
+				"Result": "exit-code", "ExecMainStatus": int32(1), "SubState": "failed",
+				"InactiveExitTimestampMonotonic": 10 * second, "InactiveEnterTimestampMonotonic": 11 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "exit-code", "JobDurationUSec": int64(second), "JobExitStatus": int32(1)},
+		},
+		{
+			// the end time is still the one of the previous run
+			name: "running again",
+			props: map[string]any{
+				"Result": "success", "SubState": "start",
+				"InactiveExitTimestampMonotonic": 20 * second, "InactiveEnterTimestampMonotonic": 13 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "running"},
+		},
+		{
+			name: "finished with RemainAfterExit",
+			props: map[string]any{
+				"Result": "success", "ExecMainStatus": int32(0), "SubState": "exited",
+				"InactiveExitTimestampMonotonic": 10 * second, "ActiveEnterTimestampMonotonic": 12 * second,
+			},
+			expected: systemd.ServiceDetails{"JobResult": "success", "JobDurationUSec": int64(2 * second), "JobExitStatus": int32(0)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			details := systemd.ServiceDetails{}
+			addTimerJobDetails(details, tt.props)
+			assert.Equal(t, tt.expected, details)
 		})
 	}
 }

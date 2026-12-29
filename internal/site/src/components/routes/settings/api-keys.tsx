@@ -167,17 +167,18 @@ function SectionRevoke() {
 		}
 	}
 
+	const title = <Trans>Revoke all API keys</Trans>
+	const description = (
+		<Trans>
+			Revoking invalidates all of your API keys and signs you out of other devices. Changing your password has the same
+			effect.
+		</Trans>
+	)
+
 	return (
 		<div>
-			<h4 className="text-lg font-medium mb-2">
-				<Trans>Revoke API keys</Trans>
-			</h4>
-			<p className="text-sm text-muted-foreground leading-relaxed">
-				<Trans>
-					Revoking invalidates all of your API keys and signs you out of other devices. Changing your password has the
-					same effect.
-				</Trans>
-			</p>
+			<h4 className="text-lg font-medium mb-2">{title}</h4>
+			<p className="text-sm text-muted-foreground leading-relaxed">{description}</p>
 			<Button
 				type="button"
 				variant="destructive"
@@ -190,20 +191,13 @@ function SectionRevoke() {
 				) : (
 					<ShieldXIcon className="size-4 me-0.5" />
 				)}
-				<Trans>Revoke all API keys</Trans>
+				{title}
 			</Button>
 			<AlertDialog open={open} onOpenChange={setOpen}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>
-							<Trans>Revoke all API keys?</Trans>
-						</AlertDialogTitle>
-						<AlertDialogDescription>
-							<Trans>
-								Every API key you have created will stop working immediately, and you will be signed out of other
-								devices.
-							</Trans>
-						</AlertDialogDescription>
+						<AlertDialogTitle>{title}</AlertDialogTitle>
+						<AlertDialogDescription>{description}</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>

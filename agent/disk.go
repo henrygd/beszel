@@ -690,6 +690,8 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 		}
 		var total, used uint64
 		var usedPct float64
+		// stays zero for ZFS, which allocates inodes on demand and has no fixed total
+		stats.InodesTotal, stats.InodesUsed = 0, 0
 		if u, ok := zfsUsage[stats.Mountpoint]; ok {
 			total = u.used + u.avail
 			used = u.used
@@ -700,6 +702,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 			total = d.Total
 			used = d.Used
 			usedPct = d.UsedPercent
+			stats.InodesTotal, stats.InodesUsed = float64(d.InodesTotal), float64(d.InodesUsed)
 		} else {
 			// reset stats if error (likely unmounted)
 			slog.Error("Error getting disk stats", "name", stats.Mountpoint, "err", err)
@@ -715,6 +718,7 @@ func (a *Agent) updateDiskUsage(systemStats *system.Stats) {
 			systemStats.DiskTotal = stats.DiskTotal
 			systemStats.DiskUsed = stats.DiskUsed
 			systemStats.DiskPct = utils.TwoDecimals(usedPct)
+			systemStats.InodesTotal, systemStats.InodesUsed = stats.InodesTotal, stats.InodesUsed
 		}
 	}
 

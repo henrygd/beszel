@@ -154,6 +154,13 @@ build_sudo_args() {
   echo "$QUOTED_ARGS"
 }
 
+# OpenBSD has hub binaries but no service setup in this script
+if [ "$(uname -s)" = "OpenBSD" ]; then
+  echo "This script does not support OpenBSD. Please install the Beszel Hub manually:"
+  echo "https://beszel.dev/guide/hub-installation#_2-manual-download-and-start-linux-freebsd-others"
+  exit 1
+fi
+
 # Check if running as root and re-execute with sudo if needed
 if [ "$(id -u)" != "0" ]; then
   if command -v sudo >/dev/null 2>&1; then

@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core"
-import { plural, t } from "@lingui/core/macro"
+import { t } from "@lingui/core/macro"
 import { type ClassValue, clsx } from "clsx"
 import { listenKeys } from "nanostores"
 import { timeDay, timeHour, timeMinute } from "d3-time"
@@ -184,7 +184,8 @@ export function toFixedFloat(num: number, digits: number) {
 
 /** Locale used for number formatting: the app's selected language, not the browser's */
 function numberLocale() {
-	return i18n.locale || undefined
+	// our "zh" is Traditional Chinese, but Intl treats plain "zh" as Simplified
+	return i18n.locale === "zh" ? "zh-TW" : i18n.locale || undefined
 }
 
 const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>()
@@ -214,14 +215,43 @@ export function formatNumber(num: number) {
 	return num.toLocaleString(numberLocale(), { numberingSystem: "latn" })
 }
 
+const compactFormatters = new Map<string, Intl.NumberFormat>()
+
+/** Format a large count compactly in the app's selected language (e.g. 1.2M, 850K) */
+export function formatCompactCount(num: number) {
+	if (!Number.isFinite(num)) {
+		return "-"
+	}
+	const locale = numberLocale()
+	let formatter = compactFormatters.get(locale ?? "")
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			notation: "compact",
+			maximumFractionDigits: 1,
+			numberingSystem: "latn",
+		})
+		compactFormatters.set(locale ?? "", formatter)
+	}
+	return formatter.format(num)
+}
+
+const timeUnitFormatters = new Map<string, Intl.NumberFormat>()
+
 /** Format an amount of a time unit in the app's selected language (e.g. "7 days", "7 Tage") */
 export function formatTimeUnit(num: number, unit: "minute" | "hour" | "day" | "week" | "month" | "year") {
-	return new Intl.NumberFormat(numberLocale(), {
-		style: "unit",
-		unit,
-		unitDisplay: "long",
-		numberingSystem: "latn",
-	}).format(num)
+	const locale = numberLocale()
+	const key = `${locale}:${unit}`
+	let formatter = timeUnitFormatters.get(key)
+	if (!formatter) {
+		formatter = new Intl.NumberFormat(locale, {
+			style: "unit",
+			unit,
+			unitDisplay: "long",
+			numberingSystem: "latn",
+		})
+		timeUnitFormatters.set(key, formatter)
+	}
+	return formatter.format(num)
 }
 
 const decimalFormatters: Map<string, Intl.NumberFormat> = new Map()
@@ -337,20 +367,20 @@ export function formatBytes(
 	// bytes
 	const suffix = perSecond ? "/s" : ""
 	if (size < 100) return { value: size, unit: `B${suffix}` }
-	if (size < 1000 * 1024) return { value: size / 1024, unit: `KiB${suffix}` }
+	if (size < 1000 * 1024) return { value: size / 1024, unit: `KB${suffix}` }
 	if (size < 1000 * 1024 ** 2)
 		return {
 			value: size / 1024 ** 2,
-			unit: `MiB${suffix}`,
+			unit: `MB${suffix}`,
 		}
 	if (size < 1000 * 1024 ** 3)
 		return {
 			value: size / 1024 ** 3,
-			unit: `GiB${suffix}`,
+			unit: `GB${suffix}`,
 		}
 	return {
 		value: size / 1024 ** 4,
-		unit: `TiB${suffix}`,
+		unit: `TB${suffix}`,
 	}
 }
 
@@ -467,6 +497,13 @@ export function supportsNetworkMonitors(system: Pick<SystemRecord, "info">) {
 	return compareSemVer(parseSemVer(system.info?.v), MIN_NETWORK_MONITOR_AGENT_VERSION) >= 0
 }
 
+const MIN_MONITOR_OPTIONS_AGENT_VERSION = parseSemVer("0.22.0")
+
+/** Whether the agent honors a monitor's IP version and accepted status codes. */
+export function supportsMonitorOptions(system: Pick<SystemRecord, "info">) {
+	return compareSemVer(parseSemVer(system.info?.v), MIN_MONITOR_OPTIONS_AGENT_VERSION) >= 0
+}
+
 // biome-ignore lint/suspicious/noExplicitAny: any is used to allow any function to be passed in
 export function debounce<T extends (...args: any[]) => any>(func: T, wait: number): (...args: Parameters<T>) => void {
 	let timeout: ReturnType<typeof setTimeout>
@@ -517,23 +554,9 @@ export function runOnce<T extends (...args: any[]) => any>(fn: T): T {
 
 export { matchesFilterGroups, matchesTableFilter, parseFilterGroups } from "./table-filter"
 
-/** Format seconds to hours, minutes, or seconds */
+/** Format seconds as whole minutes, hours, or days */
 export function secondsToString(seconds: number, unit: "hour" | "minute" | "day"): string {
-	const count = Math.floor(seconds / (unit === "hour" ? 3600 : unit === "minute" ? 60 : 86400))
-	const countString = formatNumber(count)
-	switch (unit) {
-		case "minute":
-			return plural(count, {
-				one: `${countString} minute`,
-				few: `${countString} minutes`,
-				many: `${countString} minutes`,
-				other: `${countString} minutes`,
-			})
-		case "hour":
-			return plural(count, { one: `${countString} hour`, other: `${countString} hours` })
-		case "day":
-			return plural(count, { one: `${countString} day`, other: `${countString} days` })
-	}
+	return formatTimeUnit(Math.floor(seconds / (unit === "hour" ? 3600 : unit === "minute" ? 60 : 86400)), unit)
 }
 
 /** Format seconds to uptime string - "X minutes", "X hours", "X days" */

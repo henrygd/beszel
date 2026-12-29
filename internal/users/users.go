@@ -45,6 +45,10 @@ func (um *UserManager) InitializeOAuthUserRole(e *core.RecordAuthWithOAuth2Reque
 		if e.CreateData == nil {
 			e.CreateData = make(map[string]any)
 		}
+		// Drop role modifiers so the default is always used.
+		for _, key := range []string{"+role", "role+", "role-"} {
+			delete(e.CreateData, key)
+		}
 		e.CreateData["role"] = oauthDefaultRole(e.App)
 	}
 	return e.Next()

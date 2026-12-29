@@ -44,6 +44,8 @@ func TestParseServiceSubState(t *testing.T) {
 		{"running", systemd.SubStateRunning},
 		{"exited", systemd.SubStateExited},
 		{"failed", systemd.SubStateFailed},
+		{"waiting", systemd.SubStateWaiting},
+		{"elapsed", systemd.SubStateElapsed},
 		{"unknown", systemd.SubStateUnknown},
 		{"other", systemd.SubStateUnknown}, // default case
 		{"", systemd.SubStateUnknown},      // default case

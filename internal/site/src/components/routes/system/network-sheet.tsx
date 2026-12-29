@@ -27,7 +27,6 @@ export default memo(function NetworkSheet({
 	const [netInterfacesOpen, setNetInterfacesOpen] = useState(false)
 	const userSettings = useStore($userSettings)
 	const netInterfaces = useNetworkInterfaces(chartData.systemStats.at(-1)?.stats?.ni ?? {})
-	const showNetLegend = netInterfaces.length > 0 && netInterfaces.length < 15
 	const hasOpened = useRef(false)
 
 	if (netInterfacesOpen && !hasOpened.current) {
@@ -59,7 +58,6 @@ export default memo(function NetworkSheet({
 						grid={grid}
 						title={t`Download`}
 						description={t`Network traffic of public interfaces`}
-						legend={showNetLegend}
 						className="min-h-auto"
 					>
 						<AreaChartDefault
@@ -67,7 +65,6 @@ export default memo(function NetworkSheet({
 							maxToggled={maxValues}
 							itemSorter={(a, b) => b.value - a.value}
 							dataPoints={netInterfaces.data(1)}
-							legend={showNetLegend}
 							tickFormatter={(val) => {
 								const { value, unit } = formatBytes(val, true, userSettings.unitNet, false)
 								return `${toFixedFloat(value, value >= 10 ? 0 : 1)} ${unit}`
@@ -84,14 +81,12 @@ export default memo(function NetworkSheet({
 						grid={grid}
 						title={t`Upload`}
 						description={t`Network traffic of public interfaces`}
-						legend={showNetLegend}
 						className="min-h-auto"
 					>
 						<AreaChartDefault
 							chartData={chartData}
 							maxToggled={maxValues}
 							itemSorter={(a, b) => b.value - a.value}
-							legend={showNetLegend}
 							dataPoints={netInterfaces.data(0)}
 							tickFormatter={(val) => {
 								const { value, unit } = formatBytes(val, true, userSettings.unitNet, false)
@@ -109,12 +104,10 @@ export default memo(function NetworkSheet({
 						grid={grid}
 						title={t`Cumulative Download`}
 						description={t`Total data received for each interface`}
-						legend={showNetLegend}
 						className="min-h-auto"
 					>
 						<AreaChartDefault
 							chartData={chartData}
-							legend={showNetLegend}
 							dataPoints={netInterfaces.data(3)}
 							tickFormatter={(val) => {
 								const { value, unit } = formatBytes(val, false, userSettings.unitNet, false)
@@ -132,12 +125,10 @@ export default memo(function NetworkSheet({
 						grid={grid}
 						title={t`Cumulative Upload`}
 						description={t`Total data sent for each interface`}
-						legend={showNetLegend}
 						className="min-h-auto"
 					>
 						<AreaChartDefault
 							chartData={chartData}
-							legend={showNetLegend}
 							dataPoints={netInterfaces.data(2)}
 							tickFormatter={(val) => {
 								const { value, unit } = formatBytes(val, false, userSettings.unitNet, false)

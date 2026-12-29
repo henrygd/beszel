@@ -397,6 +397,42 @@ func TestMonitorTCPIPVersion(t *testing.T) {
 	require.EqualError(t, err, "no IPv6 address for 127.0.0.1")
 }
 
+func TestMonitorTCPLinkLocalZone(t *testing.T) {
+	interfaces, err := net.Interfaces()
+	require.NoError(t, err)
+	var listener net.Listener
+	var target string
+	for _, iface := range interfaces {
+		addrs, _ := iface.Addrs()
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if !ok || ipNet.IP.To4() != nil || !ipNet.IP.IsLinkLocalUnicast() {
+				continue
+			}
+			target = (&net.IPAddr{IP: ipNet.IP, Zone: iface.Name}).String()
+			if listener, err = net.Listen("tcp6", net.JoinHostPort(target, "0")); err == nil {
+				break
+			}
+		}
+		if listener != nil {
+			break
+		}
+	}
+	if listener == nil {
+		t.Skip("no usable IPv6 link-local address")
+	}
+	defer listener.Close()
+	port := uint16(listener.Addr().(*net.TCPAddr).Port)
+
+	for _, ipVersion := range []uint8{monitor.IPVersionAuto, monitor.IPVersion6} {
+		responseUs, err := monitorTCP(t.Context(), target, port, ipVersion)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, responseUs, int64(0))
+	}
+	_, err = monitorTCP(t.Context(), target, port, monitor.IPVersion4)
+	assert.ErrorContains(t, err, "no IPv4 address")
+}
+
 func TestMonitorHTTPIPVersion(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)

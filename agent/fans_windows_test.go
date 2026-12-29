@@ -5,6 +5,8 @@ package agent
 import (
 	"bufio"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -90,4 +92,30 @@ func TestUpdateFansFromLHM(t *testing.T) {
 	var skipped system.Stats
 	skip.updateFans(&skipped)
 	assert.Nil(t, skipped.Fans)
+}
+
+func TestLHMStopsAfterNoSensors(t *testing.T) {
+	originalUseLHM := useLHM
+	t.Cleanup(func() { useLHM = originalUseLHM })
+	useLHM = true
+
+	// three empty replies in a row
+	dir := filepath.Join(t.TempDir(), "lhm")
+	require.NoError(t, os.Mkdir(dir, 0o755))
+	lhm := &lhmProcess{
+		isRunning: true,
+		stdin:     &nopWriteCloser{},
+		scanner:   bufio.NewScanner(strings.NewReader("\n\n\n")),
+		execPath:  filepath.Join(dir, "beszel_lhm.exe"),
+		tempDir:   dir,
+	}
+	for range 3 {
+		_, _ = lhm.getTemps(context.Background())
+	}
+
+	// the helper is deleted, so it must not be started again
+	assert.NoDirExists(t, dir)
+	assert.True(t, lhm.stoppedNoSensors)
+	_, err := lhm.getTemps(context.Background())
+	assert.NotErrorIs(t, err, os.ErrNotExist)
 }

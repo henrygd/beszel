@@ -53,14 +53,19 @@ export function logOut() {
 	pb.realtime.unsubscribe()
 }
 
-/** Save a partial update to user settings in database immediately */
-export async function saveUserSettings(newSettings: Partial<UserSettings>) {
+/**
+ * Save a partial update to user settings in database immediately. Pass a function to
+ * build the update from the saved settings, which may be newer than the ones in this tab.
+ */
+export async function saveUserSettings(
+	newSettings: Partial<UserSettings> | ((saved: UserSettings) => Partial<UserSettings>)
+) {
 	// get fresh copy of settings so concurrent changes aren't overwritten
 	const req = await pb.collection("user_settings").getFirstListItem("", { fields: "id,settings" })
 	const updatedSettings = await pb.collection("user_settings").update(req.id, {
 		settings: {
 			...req.settings,
-			...newSettings,
+			...(typeof newSettings === "function" ? newSettings(req.settings) : newSettings),
 		},
 	})
 	$userSettings.set(updatedSettings.settings)

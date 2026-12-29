@@ -28,6 +28,12 @@ type realtimeFetch struct {
 	info         *subscriptionInfo
 }
 
+// realtimeSend identifies a message being delivered to one client.
+type realtimeSend struct {
+	clientID     string
+	subscription string
+}
+
 // onRealtimeConnectRequest handles client connection events for realtime subscriptions.
 // It cleans up existing subscriptions when a client connects.
 func (sm *SystemManager) onRealtimeConnectRequest(e *core.RealtimeConnectRequestEvent) error {
@@ -170,7 +176,7 @@ func (sm *SystemManager) fetchRealtimeDataAndNotify() {
 			}
 			bytes, err := marshalRealtimeData(data)
 			if err == nil {
-				notify(sm.hub, system, fetch.subscription, bytes)
+				sm.notify(sm.hub, system, fetch.subscription, bytes)
 			}
 		}(fetch)
 	}
@@ -231,7 +237,7 @@ func marshalRealtimeData(data *system.CombinedData) ([]byte, error) {
 // notify broadcasts realtime data to all clients subscribed to a specific subscription.
 // Custom topics bypass collection rules, so check current access for every
 // recipient, including clients whose authentication or membership was revoked.
-func notify(app core.App, system *System, subscription string, data []byte) error {
+func (sm *SystemManager) notify(app core.App, system *System, subscription string, data []byte) error {
 	shareAll, _ := utils.GetEnv("SHARE_ALL_SYSTEMS")
 	members := make(map[string]struct{})
 	if shareAll != "true" {
@@ -265,7 +271,22 @@ func notify(app core.App, system *System, subscription string, data []byte) erro
 		if _, member := members[auth.Id]; shareAll != "true" && !member {
 			continue
 		}
-		client.Send(message)
+		sm.sendRealtimeMessage(client, message)
 	}
 	return nil
+}
+
+// sendRealtimeMessage delivers a message without blocking the caller. Send waits until
+// the client reads, so a stalled connection would otherwise hold up every other client.
+// Messages are dropped while the client's previous one is still waiting.
+func (sm *SystemManager) sendRealtimeMessage(client subscriptions.Client, message subscriptions.Message) {
+	key := realtimeSend{clientID: client.Id(), subscription: message.Name}
+	if _, sending := sm.realtimeSends.LoadOrStore(key, struct{}{}); sending {
+		return
+	}
+	go func() {
+		defer sm.realtimeSends.Delete(key)
+		// returns once the client reads the message or disconnects
+		client.Send(message)
+	}()
 }

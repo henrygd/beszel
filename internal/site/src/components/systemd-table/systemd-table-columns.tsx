@@ -18,6 +18,7 @@ import { t } from "@lingui/core/macro"
 function getSubStateColor(subState: ServiceSubState) {
 	switch (subState) {
 		case ServiceSubState.Running:
+		case ServiceSubState.Waiting:
 			return "bg-green-500"
 		case ServiceSubState.Failed:
 			return "bg-red-500"
@@ -92,7 +93,7 @@ export const systemdTableCols: ColumnDef<SystemdRecord>[] = [
 		id: "cpu",
 		meta: { label: () => `${t`CPU`} (10m)`, Icon: CpuIcon },
 		accessorFn: (record) => {
-			if (record.sub !== ServiceSubState.Running) {
+			if (record.sub !== ServiceSubState.Running || record.name.endsWith(".timer")) {
 				return -1
 			}
 			return record.cpu
@@ -111,7 +112,7 @@ export const systemdTableCols: ColumnDef<SystemdRecord>[] = [
 		id: "cpuPeak",
 		meta: { label: () => t`CPU Peak`, Icon: CpuIcon },
 		accessorFn: (record) => {
-			if (record.sub !== ServiceSubState.Running) {
+			if (record.sub !== ServiceSubState.Running || record.name.endsWith(".timer")) {
 				return -1
 			}
 			return record.cpuPeak ?? 0
