@@ -49,6 +49,15 @@ class Program
   static void ProcessSensors(IHardware hardware, System.IO.TextWriter writer)
   {
     var updated = false;
+    // A motherboard chip lists its fans and temperatures only after its first update.
+    if (hardware.HardwareType == HardwareType.SuperIO)
+    {
+      if (!TryUpdate(hardware))
+      {
+        return;
+      }
+      updated = true;
+    }
     foreach (var sensor in hardware.Sensors)
     {
       var isFan = sensor.SensorType == SensorType.Fan;
@@ -64,13 +73,8 @@ class Program
 
       if (!updated)
       {
-        try
+        if (!TryUpdate(hardware))
         {
-          hardware.Update();
-        }
-        catch (Exception ex)
-        {
-          Console.Error.WriteLine($"Could not update {hardware.HardwareType} {hardware.Name}: {ex.Message}");
           return;
         }
         updated = true;
@@ -103,6 +107,20 @@ class Program
       var value = temperature.Value.ToString("0.##", CultureInfo.InvariantCulture);
       // write the name and value to the writer
       writer.WriteLine($"{name}|{value}");
+    }
+  }
+
+  static bool TryUpdate(IHardware hardware)
+  {
+    try
+    {
+      hardware.Update();
+      return true;
+    }
+    catch (Exception ex)
+    {
+      Console.Error.WriteLine($"Could not update {hardware.HardwareType} {hardware.Name}: {ex.Message}");
+      return false;
     }
   }
 
