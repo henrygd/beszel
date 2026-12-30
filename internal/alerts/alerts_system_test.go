@@ -167,6 +167,15 @@ func setMemoryAlertValue(info *system.Info, stats *system.Stats, value float64) 
 	stats.MemPct = value
 }
 
+func setSwapAlertValue(_ *system.Info, stats *system.Stats, value uint64) {
+	stats.SwapBytes = [2]uint64{100, value}
+}
+
+// setLegacySwapAlertValue mirrors agents before 0.21.1, which only report swap in GB.
+func setLegacySwapAlertValue(_ *system.Info, stats *system.Stats, value float64) {
+	stats.Swap, stats.SwapUsed = 100, value
+}
+
 func setDiskAlertValue(info *system.Info, stats *system.Stats, value float64) {
 	info.DiskPct = value
 	stats.DiskPct = value
@@ -236,6 +245,7 @@ func TestSystemAlertsOneMin(t *testing.T) {
 		})
 	}
 	testOneMinuteSystemAlert(t, "Memory", 50, setMemoryAlertValue, 51, 49)
+	testOneMinuteSystemAlert(t, "Swap", 50, setSwapAlertValue, 51, 49)
 	testOneMinuteSystemAlert(t, "Disk", 50, setDiskAlertValue, 51, 49)
 	testOneMinuteSystemAlert(t, "Inodes", 50, setInodesAlertValue, 51, 49)
 	testOneMinuteSystemAlert(t, "Bandwidth", 50, setBandwidthAlertValue, [2]uint64{megabytesToBytes(26), megabytesToBytes(25)}, [2]uint64{megabytesToBytes(25), megabytesToBytes(24)})
@@ -381,6 +391,8 @@ func TestSystemAlertsTwoMin(t *testing.T) {
 		})
 	}
 	testMultiMinuteSystemAlert(t, "Memory", 50, 2, setMemoryAlertValue, 10, 51, 48)
+	testMultiMinuteSystemAlert(t, "Swap", 50, 2, setSwapAlertValue, 10, 51, 48)
+	testMultiMinuteSystemAlert(t, "Swap", 50, 2, setLegacySwapAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Disk", 50, 2, setDiskAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Inodes", 50, 2, setInodesAlertValue, 10, 51, 48)
 	testMultiMinuteSystemAlert(t, "Inodes", 50, 2, setExtraFsInodesAlertValue, 10, 51, 48)
@@ -392,6 +404,19 @@ func TestSystemAlertsTwoMin(t *testing.T) {
 	testMultiMinuteSystemAlert(t, "LoadAvg5", 4, 2, setLoadAvgAlertValue, [3]float64{0, 2, 0}, [3]float64{0, 4.1, 0}, [3]float64{0, 3.5, 0})
 	testMultiMinuteSystemAlert(t, "LoadAvg15", 4, 2, setLoadAvgAlertValue, [3]float64{0, 0, 2}, [3]float64{0, 0, 4.1}, [3]float64{0, 0, 3.5})
 	testMultiMinuteSystemAlert(t, "Battery", 20, 2, setBatteryAlertValue, [2]uint8{21, 0}, [2]uint8{19, 0}, [2]uint8{25, 1})
+}
+
+func TestSwapAlertWithoutSwap(t *testing.T) {
+	fixture := newSystemAlertTestFixture(t, "Swap", 1, 1)
+	defer fixture.cleanup()
+
+	synctest.Test(t, func(t *testing.T) {
+		require.NoError(t, fixture.submit(&system.CombinedData{}))
+		waitForSystemAlert(time.Second)
+
+		fixture.assertTriggered(t, false, "Alert should ignore systems without swap")
+		assert.Zero(t, fixture.hub.TestMailer.TotalSend(), "No email should be sent without swap")
+	})
 }
 
 func TestCPUStateAlertWithoutBreakdown(t *testing.T) {
