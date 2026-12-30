@@ -248,16 +248,25 @@ export function TableSettingsSection({
 	)
 }
 
-const sectionGridCols = ["", "", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4"]
+const sectionGridCols = ["", "", "md:grid-cols-2", "md:grid-cols-3", "md:grid-cols-4", "md:grid-cols-5"]
 
 /**
  * Settings button for a data table with "Sort By" and "Visible Fields" sections.
  * Extra sections (e.g. layout or status filters) can be passed as children and are shown first.
+ * Pass `columnSections={false}` to leave out the column sections while the table isn't shown.
  */
-export function TableSettingsMenu<TData>({ table, children }: { table: Table<TData>; children?: ReactNode }) {
+export function TableSettingsMenu<TData>({
+	table,
+	children,
+	columnSections = true,
+}: {
+	table: Table<TData>
+	children?: ReactNode
+	columnSections?: boolean
+}) {
 	const { t } = useLingui()
 	const sorting = table.getState().sorting
-	const columns = table.getAllLeafColumns()
+	const columns = columnSections ? table.getAllLeafColumns() : []
 	const sortableColumns = columns.filter((column) => column.getCanSort())
 	const hideableColumns = columns.filter((column) => column.getCanHide())
 	const sectionCount = Children.count(children) + (sortableColumns.length ? 1 : 0) + (hideableColumns.length ? 1 : 0)

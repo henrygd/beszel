@@ -2,7 +2,9 @@ import {
 	getCertDaysLeft,
 	getCertExpiryLevel,
 	getMonitorProtocolLabel,
+	getMonitorStatus,
 	getMonitorTarget,
+	type MonitorStatus,
 } from "@/lib/network-monitor-utils"
 import { t } from "@lingui/core/macro"
 import { Trans } from "@lingui/react/macro"
@@ -32,7 +34,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { memo, useCallback, useMemo, useState } from "react"
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import { getMonitorColumns } from "@/components/network-monitors-table/network-monitors-columns"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { DataTablePagination, usePagination } from "@/components/ui/data-table-pagination"
@@ -43,7 +45,7 @@ import {
 	TableSettingsSection,
 	useTableSettings,
 } from "@/components/ui/data-table-settings"
-import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
+import { DropdownMenuCheckboxItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu"
 import { GroupRow, isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useToast } from "@/components/ui/use-toast"
@@ -55,12 +57,16 @@ import type { ChartOptions, MonitorCertInfo, NetworkMonitorRecord } from "@/type
 import { AddMonitorDialog, EditMonitorDialog, MonitorMultiSelect, SystemMultiSelect } from "./monitor-dialog"
 import {
 	ArrowLeftRightIcon,
+	ChartLineIcon,
 	CrosshairIcon,
 	EthernetPortIcon,
+	FilterIcon,
 	GlobeIcon,
 	GroupIcon,
 	LandmarkIcon,
 	Layers2Icon,
+	LayoutGridIcon,
+	LayoutListIcon,
 	LoaderCircleIcon,
 	PauseCircleIcon,
 	PlayCircleIcon,
@@ -74,10 +80,14 @@ import { LossChart, AvgMinMaxResponseChart, ResponseChart } from "@/components/r
 import { getMonitorCompareState } from "@/lib/monitor-compare"
 import { useCompareMonitors, useNetworkMonitorStats } from "@/lib/use-network-monitors"
 import { useStore } from "@nanostores/react"
-import { atom } from "nanostores"
+import { atom, subscribeKeys } from "nanostores"
 import { Separator } from "../ui/separator"
 import { $router, Link } from "../router"
 import { getPagePath } from "@nanostores/router"
+
+const NetworkMonitorsCharts = lazy(() => import("./network-monitors-charts"))
+
+type MonitorView = "table" | "charts"
 
 function MonitorSelectionToolbar({
 	monitors,
@@ -163,12 +173,40 @@ export default function NetworkMonitorsTableNew({
 		defaultSort: [{ id: systemId ? "target" : "system", desc: false }],
 		onSortingChange: resetPageIndex,
 	})
+	const [statusFilter, setStatusFilter] = useState<MonitorStatus | "all">("all")
+	// The charts dashboard is only offered for all systems' monitors.
+	const [view, setView] = useState<MonitorView>(
+		() =>
+			$userSettings.get().monitorView ??
+			(JSON.parse(localStorage.getItem("besz-monitor-view") || "null") as MonitorView | null) ??
+			"table"
+	)
+	const showCharts = !systemId && view === "charts"
 	const [deleteOpen, setDeleteOpen] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<NetworkMonitorRecord[]>([])
 	const [editingMonitor, setEditingMonitor] = useState<NetworkMonitorRecord>()
 
 	const { toast } = useToast()
 	const canManageMonitors = !isReadOnlyUser()
+
+	// Apply the server's view once settings load (handles incognito / new devices)
+	useEffect(() => {
+		let applied = false
+		return subscribeKeys($userSettings, ["monitorView"], ({ monitorView }) => {
+			if (!applied && monitorView !== undefined) {
+				applied = true
+				setView(monitorView)
+			}
+		})
+	}, [])
+
+	const handleViewChange = useCallback((value: string) => {
+		const next = value as MonitorView
+		setView(next)
+		localStorage.setItem("besz-monitor-view", JSON.stringify(next))
+		$userSettings.setKey("monitorView", next)
+		queueUserSettings({ monitorView: next })
+	}, [])
 
 	const runMonitorBatch = useCallback(
 		async (ids: string[], enqueue: (batch: ReturnType<typeof pb.createBatch>, id: string) => void) => {
@@ -265,6 +303,12 @@ export default function NetworkMonitorsTableNew({
 		return columns
 	}, [canManageMonitors, handleDeleteRequest, handleSetEnabled, systemId])
 
+	const systems = useStore($allSystemsById)
+	const filteredMonitors = useMemo(() => {
+		if (statusFilter === "all") return monitors
+		return monitors.filter((m) => getMonitorStatus(m, systems[m.system]?.status) === statusFilter)
+	}, [monitors, statusFilter, systems])
+
 	// Names are unique per system, so grouping by name only applies to the all-systems table.
 	const canGroupByName = !systemId && monitors.some((monitor) => monitor.name)
 	const { monitorGroupByName } = useStore($userSettings, { keys: ["monitorGroupByName"] })
@@ -277,7 +321,7 @@ export default function NetworkMonitorsTableNew({
 	}
 
 	const table = useReactTable({
-		data: monitors,
+		data: filteredMonitors,
 		columns,
 		getRowId: (row) => row.id,
 		getCoreRowModel: getCoreRowModel(),
@@ -336,12 +380,16 @@ export default function NetworkMonitorsTableNew({
 
 	const rows = table.getRowModel().rows
 	const selectedMonitors = table.getFilteredSelectedRowModel().rows.map((row) => row.original)
+	// The table's filters apply to the charts too. The filtered model comes before grouping, so it holds
+	// every monitor rather than one row per name group.
+	const filteredRows = table.getFilteredRowModel().rows
+	const chartMonitors = useMemo(() => filteredRows.map((row) => row.original), [filteredRows])
 	const visibleColumns = table.getVisibleLeafColumns()
 	const visibleColumnsKey = visibleColumns.map((column) => column.id).join(",")
 
-	return (
+	const card = (
 		<Card className="@container w-full px-3 py-5 sm:py-6 sm:px-6">
-			<CardHeader className="p-0 mb-3 sm:mb-4">
+			<CardHeader className={cn("p-0", !showCharts && "mb-3 sm:mb-4")}>
 				<div className="grid md-lg:flex gap-x-5 gap-y-3 w-full items-end">
 					<div className="px-2 sm:px-1">
 						<CardTitle className="mb-2">
@@ -367,18 +415,59 @@ export default function NetworkMonitorsTableNew({
 								className="md-lg:flex-none md-lg:w-64"
 							/>
 						)}
-						<TableSettingsMenu table={table}>
-							{canGroupByName ? (
-								<TableSettingsSection Icon={GroupIcon} title={<Trans>Group By</Trans>}>
-									<DropdownMenuCheckboxItem
-										onSelect={(e) => e.preventDefault()}
-										checked={groupByName}
-										onCheckedChange={(value) => setGroupByName(!!value)}
+						<TableSettingsMenu table={table} columnSections={!showCharts}>
+							{[
+								!systemId && (
+									<TableSettingsSection key="layout" Icon={LayoutGridIcon} title={<Trans>Layout</Trans>}>
+										<DropdownMenuRadioGroup value={view} onValueChange={handleViewChange}>
+											<DropdownMenuRadioItem value="table" onSelect={(e) => e.preventDefault()} className="gap-2">
+												<LayoutListIcon className="size-4" />
+												<Trans>Table</Trans>
+											</DropdownMenuRadioItem>
+											<DropdownMenuRadioItem value="charts" onSelect={(e) => e.preventDefault()} className="gap-2">
+												<ChartLineIcon className="size-4" />
+												<Trans>Charts</Trans>
+											</DropdownMenuRadioItem>
+										</DropdownMenuRadioGroup>
+									</TableSettingsSection>
+								),
+								<TableSettingsSection key="status" Icon={FilterIcon} title={<Trans>Status</Trans>}>
+									<DropdownMenuRadioGroup
+										value={statusFilter}
+										onValueChange={(value) => {
+											setStatusFilter(value as MonitorStatus | "all")
+											resetPageIndex()
+										}}
 									>
-										<Trans>Name</Trans>
-									</DropdownMenuCheckboxItem>
-								</TableSettingsSection>
-							) : null}
+										<DropdownMenuRadioItem value="all" onSelect={(e) => e.preventDefault()}>
+											<Trans>All</Trans>
+										</DropdownMenuRadioItem>
+										<DropdownMenuRadioItem value="up" onSelect={(e) => e.preventDefault()}>
+											<Trans>Up</Trans>
+										</DropdownMenuRadioItem>
+										<DropdownMenuRadioItem value="down" onSelect={(e) => e.preventDefault()}>
+											<Trans>Down</Trans>
+										</DropdownMenuRadioItem>
+										<DropdownMenuRadioItem value="pending" onSelect={(e) => e.preventDefault()}>
+											<Trans>Pending</Trans>
+										</DropdownMenuRadioItem>
+										<DropdownMenuRadioItem value="paused" onSelect={(e) => e.preventDefault()}>
+											<Trans>Paused</Trans>
+										</DropdownMenuRadioItem>
+									</DropdownMenuRadioGroup>
+								</TableSettingsSection>,
+								canGroupByName && !showCharts && (
+									<TableSettingsSection key="group" Icon={GroupIcon} title={<Trans>Group By</Trans>}>
+										<DropdownMenuCheckboxItem
+											onSelect={(e) => e.preventDefault()}
+											checked={groupByName}
+											onCheckedChange={(value) => setGroupByName(!!value)}
+										>
+											<Trans>Name</Trans>
+										</DropdownMenuCheckboxItem>
+									</TableSettingsSection>
+								),
+							].filter(Boolean)}
 						</TableSettingsMenu>
 						{canManageMonitors ? <AddMonitorDialog systemId={systemId} monitors={monitors} /> : null}
 						{canManageMonitors ? (
@@ -427,25 +516,43 @@ export default function NetworkMonitorsTableNew({
 					</div>
 				</div>
 			</CardHeader>
-			<div className="rounded-md">
-				<NetworkMonitorsTable
-					table={table}
-					rows={rows}
-					colLength={visibleColumns.length}
-					visibleColumnsKey={visibleColumnsKey}
-					rowSelection={rowSelection}
-					isLoading={isLoading}
-					includesAllSystems={!systemId}
-				/>
-			</div>
-			<DataTablePagination table={table} />
+			{!showCharts && (
+				<>
+					<div className="rounded-md">
+						<NetworkMonitorsTable
+							table={table}
+							rows={rows}
+							monitors={monitors}
+							colLength={visibleColumns.length}
+							visibleColumnsKey={visibleColumnsKey}
+							rowSelection={rowSelection}
+							isLoading={isLoading}
+							includesAllSystems={!systemId}
+						/>
+					</div>
+					<DataTablePagination table={table} />
+				</>
+			)}
 		</Card>
+	)
+
+	if (!showCharts) return card
+
+	// Like the system page: the header card, then tabs and chart cards on the page background.
+	return (
+		<div className="grid gap-4">
+			{card}
+			<Suspense fallback={<LoaderCircleIcon className="animate-spin size-10 opacity-60 mx-auto my-12" />}>
+				<NetworkMonitorsCharts monitors={chartMonitors} />
+			</Suspense>
+		</div>
 	)
 }
 
 const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 	table,
 	rows,
+	monitors,
 	colLength,
 	visibleColumnsKey,
 	rowSelection,
@@ -454,6 +561,8 @@ const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 }: {
 	table: TableType<NetworkMonitorRecord>
 	rows: Row<NetworkMonitorRecord>[]
+	/** Every monitor, including ones the status filter hides, for the sheet and its comparisons. */
+	monitors: NetworkMonitorRecord[]
 	colLength: number
 	visibleColumnsKey: string
 	rowSelection: RowSelectionState
@@ -463,9 +572,7 @@ const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 }) {
 	const [sheetOpen, setSheetOpen] = useState(false)
 	const [activeMonitorId, setActiveMonitorId] = useState<string | null>(null)
-	const activeMonitor = activeMonitorId
-		? table.options.data.find((monitor) => monitor.id === activeMonitorId)
-		: undefined
+	const activeMonitor = activeMonitorId ? monitors.find((monitor) => monitor.id === activeMonitorId) : undefined
 	const openSheet = useCallback((monitor: NetworkMonitorRecord) => {
 		setActiveMonitorId(monitor.id)
 		setSheetOpen(true)
@@ -510,7 +617,7 @@ const NetworkMonitorsTable = memo(function NetworkMonitorTable({
 					setSheetOpen(nextOpen)
 				}}
 				monitor={activeMonitor}
-				monitors={table.options.data}
+				monitors={monitors}
 				includesAllSystems={includesAllSystems}
 			/>
 		</div>
