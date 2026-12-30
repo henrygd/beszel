@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix invalid `From` header in emails sent over SMTP when the sender name contains special characters
+- Fix invalid `From` header in emails sent over SMTP when the sender name contains special characters (#3145)
 
 ## 0.22.0
 
