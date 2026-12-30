@@ -226,7 +226,7 @@ func (h *Hub) registerApiRoutes(se *core.ServeEvent) error {
 	// get live details for a Proxmox VE guest
 	apiAuth.GET("/proxmox/guest", h.getProxmoxGuest)
 	// /containers routes
-	if enabled, _ := utils.GetEnv("CONTAINER_DETAILS"); enabled != "false" {
+	if containerDetailsEnabled() {
 		// get container logs
 		apiAuth.GET("/containers/logs", h.getContainerLogs)
 		// get container info
@@ -239,19 +239,27 @@ func (h *Hub) registerApiRoutes(se *core.ServeEvent) error {
 	return nil
 }
 
+// containerDetailsEnabled reports whether container logs and info can be viewed
+func containerDetailsEnabled() bool {
+	enabled, _ := utils.GetEnv("CONTAINER_DETAILS")
+	return enabled != "false"
+}
+
 // getInfo returns data needed by authenticated users, such as the public key and current version
 func (h *Hub) getInfo(e *core.RequestEvent) error {
 	type infoResponse struct {
-		Key         string `json:"key"`
-		Version     string `json:"v"`
-		CheckUpdate bool   `json:"cu"`
+		Key              string `json:"key"`
+		Version          string `json:"v"`
+		CheckUpdate      bool   `json:"cu"`
+		ContainerDetails bool   `json:"cd"`
 	}
 	h.sshKeyMu.Lock()
 	pubKey := h.pubKey
 	h.sshKeyMu.Unlock()
 	info := infoResponse{
-		Key:     pubKey,
-		Version: beszel.Version,
+		Key:              pubKey,
+		Version:          beszel.Version,
+		ContainerDetails: containerDetailsEnabled(),
 	}
 	if optIn, _ := utils.GetEnv("CHECK_UPDATES"); optIn == "true" {
 		info.CheckUpdate = true

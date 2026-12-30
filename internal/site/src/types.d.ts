@@ -830,6 +830,7 @@ export interface BeszelInfo {
 	key: string // public key
 	v: string // version
 	cu: boolean // check updates
+	cd: boolean // container details (logs and info) enabled
 }
 
 export interface UpdateInfo {

@@ -16,6 +16,7 @@ import { isAdmin, pb, updateUserSettings } from "@/lib/api.ts"
 import { dynamicActivate, getLocale } from "@/lib/i18n"
 import {
 	$authenticated,
+	$containerDetails,
 	$copyContent,
 	$direction,
 	$newVersion,
@@ -47,6 +48,7 @@ const App = memo(() => {
 		// get general info for authenticated users, such as public key and version
 		pb.send<BeszelInfo>("/api/beszel/info", {}).then((data) => {
 			$publicKey.set(data.key)
+			$containerDetails.set(data.cd)
 			// check for updates if enabled
 			if (data.cu && isAdmin()) {
 				pb.send<UpdateInfo>("/api/beszel/update", {}).then($newVersion.set)

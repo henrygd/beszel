@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fix containers being clickable in the web UI when `CONTAINER_DETAILS=false`
+
 ## 0.22.0
 
 - Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)

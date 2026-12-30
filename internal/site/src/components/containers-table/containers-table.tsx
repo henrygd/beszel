@@ -34,7 +34,7 @@ import { cn, matchesTableFilter } from "@/lib/utils"
 import { Sheet, SheetTitle, SheetHeader, SheetContent, SheetDescription } from "../ui/sheet"
 import { FullscreenContentDialog } from "@/components/ui/fullscreen-content-dialog"
 import { HighlightedHtml } from "@/components/ui/highlighted-html"
-import { $allSystemsById, $userSettings } from "@/lib/stores"
+import { $allSystemsById, $containerDetails, $userSettings } from "@/lib/stores"
 import { GroupIcon, LoaderCircleIcon, MaximizeIcon, RefreshCwIcon } from "lucide-react"
 import { Separator } from "../ui/separator"
 import { isInGroup, mapGroupedRows } from "@/components/ui/table-grouping"
@@ -78,6 +78,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 	)
 
 	const { containerGroupByStack } = useStore($userSettings, { keys: ["containerGroupByStack"] })
+	const detailsEnabled = useStore($containerDetails)
 	const groupByStack = hasStack && !!containerGroupByStack
 	const [expanded, setExpanded] = useState<ExpandedState>({})
 	const setGroupByStack = (value: boolean) => {
@@ -202,9 +203,11 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 						<CardTitle className="mb-2">
 							<Trans>All Containers</Trans>
 						</CardTitle>
-						<CardDescription className="flex">
-							<Trans>Click on a container to view more information.</Trans>
-						</CardDescription>
+						{detailsEnabled && (
+							<CardDescription className="flex">
+								<Trans>Click on a container to view more information.</Trans>
+							</CardDescription>
+						)}
 					</div>
 					<div className="flex gap-2 ms-auto w-full md:w-auto">
 						<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
@@ -231,6 +234,7 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 					colLength={visibleColumns.length}
 					visibleColumnsKey={visibleColumns.map((column) => column.id).join(",")}
 					data={data}
+					detailsEnabled={detailsEnabled}
 				/>
 			</div>
 			<DataTablePagination table={table} showSelected={false} />
@@ -244,12 +248,14 @@ const AllContainersTable = memo(function AllContainersTable({
 	colLength,
 	visibleColumnsKey,
 	data,
+	detailsEnabled,
 }: {
 	table: TableType<ContainerRecord>
 	rows: Row<ContainerRecord>[]
 	colLength: number
 	visibleColumnsKey: string
 	data: ContainerRecord[] | undefined
+	detailsEnabled: boolean
 }) {
 	const activeContainer = useRef<ContainerRecord | null>(null)
 	const [sheetOpen, setSheetOpen] = useState(false)
@@ -265,7 +271,12 @@ const AllContainersTable = memo(function AllContainersTable({
 				<TableBody>
 					{rows.length ? (
 						mapGroupedRows(rows, (row) => (
-							<ContainerTableRow key={row.id} row={row} openSheet={openSheet} visibleColumnsKey={visibleColumnsKey} />
+							<ContainerTableRow
+								key={row.id}
+								row={row}
+								openSheet={detailsEnabled ? openSheet : undefined}
+								visibleColumnsKey={visibleColumnsKey}
+							/>
 						))
 					) : (
 						<TableRow>
@@ -485,7 +496,8 @@ const ContainerTableRow = memo(function ContainerTableRow({
 	visibleColumnsKey: _visibleColumnsKey,
 }: {
 	row: Row<ContainerRecord>
-	openSheet: (container: ContainerRecord) => void
+	// undefined when container details are disabled
+	openSheet?: (container: ContainerRecord) => void
 	// Column visibility doesn't change the row object identity, so this prop exists only
 	// to force a re-render (and a fresh row.getVisibleCells() read) when columns are toggled.
 	visibleColumnsKey: string
@@ -493,8 +505,8 @@ const ContainerTableRow = memo(function ContainerTableRow({
 	return (
 		<TableRow
 			data-state={row.getIsSelected() && "selected"}
-			className="cursor-pointer transition-opacity"
-			onClick={() => openSheet(row.original)}
+			className={cn("transition-opacity", openSheet && "cursor-pointer")}
+			onClick={openSheet && (() => openSheet(row.original))}
 		>
 			{row.getVisibleCells().map((cell, i) => (
 				<TableCell
