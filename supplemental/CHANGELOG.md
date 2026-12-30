@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Fix containers being clickable in the web UI when `CONTAINER_DETAILS=false`
+- Fix containers being clickable in the web UI when `CONTAINER_DETAILS=false` (#3149)
 
 ## 0.22.0
 
