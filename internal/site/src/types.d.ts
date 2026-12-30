@@ -462,6 +462,8 @@ export interface ContainerRecord extends RecordModel {
 	stack?: string
 	cpu: number
 	memory: number
+	/** memory limit in bytes, 0 if the container has none */
+	memLimit?: number
 	net: number
 	diskIo?: boolean
 	diskRead?: number

@@ -179,6 +179,8 @@ type CPUUsage struct {
 type MemoryStats struct {
 	// current res_counter usage for memory
 	Usage uint64 `json:"usage,omitzero"`
+	// memory limit, or the total memory of the engine's host if the container has none (not on Windows)
+	Limit uint64 `json:"limit,omitzero"`
 	// all the stats exported via memory.stat.
 	Stats MemoryStatsStats `json:"stats"`
 	// private working set (Windows only)
@@ -261,6 +263,7 @@ type Stats struct {
 	Ports           string       `json:"-" cbor:"10,keyasint"`
 	UpdateAvailable bool         `json:"u,omitzero" cbor:"11,keyasint,omitzero"`
 	Stack           string       `json:"-" cbor:"12,keyasint,omitzero"`
+	MemLimit        uint64       `json:"-" cbor:"14,keyasint,omitzero"` // bytes, 0 if the container has no memory limit
 	// PrevCpu     [2]uint64    `json:"-"`
 	CpuSystem    uint64       `json:"-"`
 	CpuContainer uint64       `json:"-"`

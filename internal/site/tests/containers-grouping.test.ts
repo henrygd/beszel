@@ -68,6 +68,12 @@ describe("containers grouped by stack", () => {
 		])
 	})
 
+	test("memory % is the usage of the limit, and undefined without one", () => {
+		const limited = { ...ctr("a1", "limited", "", 1, ContainerHealth.None), memory: 128, memLimit: 512 * 1024 * 1024 }
+		const rows = groupedRows([limited, ctr("a2", "unlimited", "", 1, ContainerHealth.None)])
+		expect(rows.map((row) => row.subRows[0].getValue("memoryPct"))).toEqual([25, undefined])
+	})
+
 	test("stack rows aggregate their containers", () => {
 		const stack = groupedRows(data).find((row) => row.original.stack === "immich")
 		expect(stack?.getValue("cpu")).toBe(4)
