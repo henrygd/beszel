@@ -6,8 +6,11 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,6 +34,21 @@ func stubSmartctlDetection(t *testing.T) {
 		return "", errors.New("executable file not found in $PATH")
 	}
 	t.Cleanup(func() { detectSmartctl = original })
+}
+
+// A temp cleaner can delete the smartctl extracted on Windows while the agent runs.
+func TestRunSmartctlDetectsDeletedSmartctlAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "smartctl")
+	original := detectSmartctl
+	detectSmartctl = func() (string, error) {
+		return path, os.WriteFile(path, []byte("#!/bin/sh\necho restored\n"), 0o755)
+	}
+	t.Cleanup(func() { detectSmartctl = original })
+
+	sm := &SmartManager{smartctlPath: path} // the file doesn't exist yet
+	output, _, err := sm.runSmartctl(5 * time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, "restored\n", string(output))
 }
 
 // When smartctl is missing but sysfs exposes eMMC/mdraid devices, the manager
