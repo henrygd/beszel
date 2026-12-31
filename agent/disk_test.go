@@ -496,6 +496,85 @@ func TestAddConfiguredRootFs(t *testing.T) {
 		assert.Equal(t, "root pool", stats.Name)
 	})
 
+	// Container on a ZFS host (#1782): partitions hold datasets, so FILESYSTEM
+	// resolves through diskstats, and "/" is the container's own overlay. The
+	// host root mounted at /extra-filesystems/nvme0n1__Boot should supply the
+	// usage instead.
+	zfsContainerDiscovery := func(agent *Agent, filesystemName string) diskDiscovery {
+		return diskDiscovery{
+			agent:          agent,
+			rootMountPoint: "/",
+			partitions:     []disk.PartitionStat{{Device: "boot-pool/ROOT/25.10.7", Mountpoint: "/"}},
+			efFolders:      []string{"data", "nvme0n1__Boot"},
+			ctx: fsRegistrationContext{
+				filesystem:     "nvme0n1",
+				filesystemName: filesystemName,
+				efPath:         filepath.FromSlash("/extra-filesystems"),
+				diskIoCounters: map[string]disk.IOCountersStat{
+					"nvme0n1": {Name: "nvme0n1", ReadBytes: 1000, WriteBytes: 1000},
+					"sda":     {Name: "sda", ReadBytes: 5000, WriteBytes: 5000},
+				},
+			},
+		}
+	}
+
+	t.Run("uses matching extra filesystem folder for root usage", func(t *testing.T) {
+		agent := &Agent{fsStats: make(map[string]*system.FsStats)}
+		discovery := zfsContainerDiscovery(agent, "")
+
+		ok := discovery.addConfiguredRootFs()
+
+		assert.True(t, ok)
+		stats, exists := agent.fsStats["nvme0n1"]
+		assert.True(t, exists)
+		assert.True(t, stats.Root)
+		assert.Equal(t, filepath.FromSlash("/extra-filesystems/nvme0n1__Boot"), stats.Mountpoint)
+		assert.Equal(t, "Boot", stats.Name)
+	})
+
+	t.Run("prefers FILESYSTEM name over folder name", func(t *testing.T) {
+		agent := &Agent{fsStats: make(map[string]*system.FsStats)}
+		discovery := zfsContainerDiscovery(agent, "OS")
+
+		assert.True(t, discovery.addConfiguredRootFs())
+		assert.Equal(t, "OS", agent.fsStats["nvme0n1"].Name)
+		assert.Equal(t, filepath.FromSlash("/extra-filesystems/nvme0n1__Boot"), agent.fsStats["nvme0n1"].Mountpoint)
+	})
+
+	t.Run("uses extra filesystem folder without a custom name", func(t *testing.T) {
+		agent := &Agent{fsStats: make(map[string]*system.FsStats)}
+		discovery := zfsContainerDiscovery(agent, "")
+		discovery.efFolders = []string{"nvme0n1"}
+
+		assert.True(t, discovery.addConfiguredRootFs())
+		assert.Equal(t, filepath.FromSlash("/extra-filesystems/nvme0n1"), agent.fsStats["nvme0n1"].Mountpoint)
+		assert.Empty(t, agent.fsStats["nvme0n1"].Name)
+	})
+
+	t.Run("keeps root mount point when no extra filesystem folder names the root device", func(t *testing.T) {
+		agent := &Agent{fsStats: make(map[string]*system.FsStats)}
+		discovery := diskDiscovery{
+			agent:          agent,
+			rootMountPoint: "/",
+			// sda is another disk, nvme0n1p3 has its own diskstats entry, and
+			// nvme0n1p9 has none, so only a prefix match would pick it
+			efFolders: []string{"nvme0n1p3__data", "nvme0n1p9__vms", "sda__data"},
+			ctx: fsRegistrationContext{
+				filesystem: "nvme0n1",
+				efPath:     filepath.FromSlash("/extra-filesystems"),
+				diskIoCounters: map[string]disk.IOCountersStat{
+					"nvme0n1":   {Name: "nvme0n1", ReadBytes: 1000, WriteBytes: 1000},
+					"nvme0n1p3": {Name: "nvme0n1p3", ReadBytes: 500, WriteBytes: 500},
+					"sda":       {Name: "sda"},
+				},
+			},
+		}
+
+		assert.True(t, discovery.addConfiguredRootFs())
+		assert.Equal(t, "/", agent.fsStats["nvme0n1"].Mountpoint)
+		assert.Empty(t, agent.fsStats["nvme0n1"].Name)
+	})
+
 	t.Run("returns false when filesystem cannot be resolved", func(t *testing.T) {
 		agent := &Agent{fsStats: make(map[string]*system.FsStats)}
 		discovery := diskDiscovery{
@@ -561,6 +640,32 @@ func TestAddLastResortRootFs(t *testing.T) {
 		stats, exists := agent.fsStats["sda"]
 		assert.True(t, exists)
 		assert.True(t, stats.Root)
+	})
+
+	// Container on a ZFS host (#1782) with FILESYSTEM unset: the host root is
+	// mounted at /extra-filesystems/nvme0n1__Boot and nvme0n1 is the busiest disk.
+	t.Run("marks existing extra filesystem entry as root", func(t *testing.T) {
+		agent := &Agent{fsStats: make(map[string]*system.FsStats)}
+		discovery := diskDiscovery{
+			agent:          agent,
+			rootMountPoint: "/",
+			ctx: fsRegistrationContext{
+				efPath: filepath.FromSlash("/extra-filesystems"),
+				diskIoCounters: map[string]disk.IOCountersStat{
+					"nvme0n1": {Name: "nvme0n1", ReadBytes: 5000, WriteBytes: 5000},
+					"sda":     {Name: "sda", ReadBytes: 1000, WriteBytes: 1000},
+				},
+			},
+		}
+		discovery.addExtraFilesystemFolders([]string{"nvme0n1__Boot", "sda__data"})
+
+		discovery.addLastResortRootFs()
+
+		stats := agent.fsStats["nvme0n1"]
+		assert.True(t, stats.Root)
+		assert.Equal(t, filepath.FromSlash("/extra-filesystems/nvme0n1__Boot"), stats.Mountpoint)
+		assert.Equal(t, "Boot", stats.Name)
+		assert.False(t, agent.fsStats["sda"].Root)
 	})
 
 	t.Run("falls back to root key when mountpoint basename collides", func(t *testing.T) {
