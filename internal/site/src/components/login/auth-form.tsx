@@ -207,8 +207,17 @@ export function UserAuthForm({
 			}
 		}
 
+		const disableOidcRedirect =
+			globalThis.BESZEL.OIDC_DISABLE_REDIRECT && authProviders[0]?.name.startsWith("oidc")
+
 		// auto login if password disabled and only one auth provider
-		if (!code && !passwordEnabled && authProviders.length === 1 && !sessionStorage.getItem("lo")) {
+		if (
+			!code &&
+			!passwordEnabled &&
+			authProviders.length === 1 &&
+			!sessionStorage.getItem("lo") &&
+			!disableOidcRedirect
+		) {
 			// Add a small timeout to ensure browser is ready to handle popups
 			setTimeout(() => loginWithOauth(authProviders[0], false), 300)
 			return
