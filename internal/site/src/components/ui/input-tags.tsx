@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro"
 import { XIcon } from "lucide-react"
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
@@ -40,6 +41,8 @@ const InputTags = React.forwardRef<HTMLInputElement, InputTagsProps>(
 					<Badge key={item}>
 						{item}
 						<Button
+							type="button"
+							aria-label={t`Remove ${item}`}
 							variant="ghost"
 							size="icon"
 							className="ms-2 h-3 w-3"
