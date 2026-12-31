@@ -144,6 +144,9 @@ func (h *Hub) initialize(app core.App) error {
 	if err := app.Save(settings); err != nil {
 		return err
 	}
+	if err := seedUniversalToken(app); err != nil {
+		return err
+	}
 	// set auth settings
 	return setCollectionAuthSettings(app)
 }
