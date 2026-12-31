@@ -1,3 +1,9 @@
+## Unreleased
+
+### Fixed
+
+- Fix missing accessible name on saved email chip remove button
+
 ## 0.22.0
 
 - Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)
