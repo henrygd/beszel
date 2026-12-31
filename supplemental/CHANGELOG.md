@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- Fix missing accessible name on saved email chip remove button
+- Fix missing accessible name on saved email chip remove button (#3155)
 
 ## 0.22.0
 
