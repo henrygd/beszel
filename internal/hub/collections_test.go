@@ -139,6 +139,15 @@ func TestCollectionRulesDefault(t *testing.T) {
 	assert.Nil(t, systemDetailsCollection.UpdateRule)
 	assert.Nil(t, systemDetailsCollection.DeleteRule)
 
+	// system_notes collection
+	systemNotesCollection, err := hub.FindCollectionByNameOrId("system_notes")
+	require.NoError(t, err, "Failed to find system_notes collection")
+	assert.Equal(t, isUserMatchesUser, *systemNotesCollection.ListRule)
+	assert.Equal(t, isUserMatchesUser, *systemNotesCollection.ViewRule)
+	assert.Equal(t, isUserMatchesUser+` && system.users.id ?= @request.auth.id`, *systemNotesCollection.CreateRule)
+	assert.Equal(t, isUserMatchesUser+` && @request.body.user:changed = false && @request.body.system:changed = false && system.users.id ?= @request.auth.id`, *systemNotesCollection.UpdateRule)
+	assert.Equal(t, isUserMatchesUser, *systemNotesCollection.DeleteRule)
+
 	// system_stats collection
 	systemStatsCollection, err := hub.FindCollectionByNameOrId("system_stats")
 	require.NoError(t, err, "Failed to find system_stats collection")
@@ -267,6 +276,15 @@ func TestCollectionRulesShareAllSystems(t *testing.T) {
 	assert.Nil(t, systemDetailsCollection.CreateRule)
 	assert.Nil(t, systemDetailsCollection.UpdateRule)
 	assert.Nil(t, systemDetailsCollection.DeleteRule)
+
+	// system_notes collection
+	systemNotesCollection, err := hub.FindCollectionByNameOrId("system_notes")
+	require.NoError(t, err, "Failed to find system_notes collection")
+	assert.Equal(t, isUserMatchesUser, *systemNotesCollection.ListRule)
+	assert.Equal(t, isUserMatchesUser, *systemNotesCollection.ViewRule)
+	assert.Equal(t, isUserMatchesUser, *systemNotesCollection.CreateRule)
+	assert.Equal(t, isUserMatchesUser+` && @request.body.user:changed = false && @request.body.system:changed = false`, *systemNotesCollection.UpdateRule)
+	assert.Equal(t, isUserMatchesUser, *systemNotesCollection.DeleteRule)
 
 	// system_stats collection
 	systemStatsCollection, err := hub.FindCollectionByNameOrId("system_stats")
@@ -913,4 +931,162 @@ func TestApiCollectionsAuthRules(t *testing.T) {
 	for _, scenario := range scenarios {
 		scenario.Test(t)
 	}
+}
+
+func TestSystemNotesApi(t *testing.T) {
+	hub, _ := beszelTests.NewTestHub(t.TempDir())
+	defer hub.Cleanup()
+	hub.StartHub()
+
+	user1, _ := beszelTests.CreateUser(hub, "user1@example.com", "password")
+	user1Token, _ := user1.NewAuthToken()
+	user2, _ := beszelTests.CreateUser(hub, "user2@example.com", "password")
+	readonly, _ := beszelTests.CreateUserWithRole(hub, "readonly@example.com", "password", "readonly")
+	readonlyToken, _ := readonly.NewAuthToken()
+
+	shared, err := beszelTests.CreateRecord(hub, "systems", map[string]any{
+		"name": "shared", "host": "127.0.0.1", "users": []string{user1.Id, user2.Id, readonly.Id},
+	})
+	require.NoError(t, err)
+	user2System, err := beszelTests.CreateRecord(hub, "systems", map[string]any{
+		"name": "private", "host": "127.0.0.2", "users": []string{user2.Id},
+	})
+	require.NoError(t, err)
+
+	user1Note, err := beszelTests.CreateRecord(hub, "system_notes", map[string]any{
+		"user": user1.Id, "system": shared.Id, "title": "user1 note", "content": "# hello",
+	})
+	require.NoError(t, err)
+	user2Note, err := beszelTests.CreateRecord(hub, "system_notes", map[string]any{
+		"user": user2.Id, "system": shared.Id, "title": "user2 note",
+	})
+	require.NoError(t, err)
+
+	const notesURL = "/api/collections/system_notes/records"
+	testAppFactory := func(t testing.TB) *pbTests.TestApp { return hub.TestApp }
+	auth := func(token string) map[string]string { return map[string]string{"Authorization": token} }
+
+	scenarios := []beszelTests.ApiScenario{
+		{
+			Name:               "Users only list their own notes, even on a shared system",
+			Method:             http.MethodGet,
+			URL:                notesURL,
+			Headers:            auth(user1Token),
+			ExpectedStatus:     200,
+			ExpectedContent:    []string{user1Note.Id, `"totalItems":1`},
+			NotExpectedContent: []string{user2Note.Id},
+		},
+		{
+			Name:            "Unauthenticated requests list no notes",
+			Method:          http.MethodGet,
+			URL:             notesURL,
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"totalItems":0`},
+		},
+		{
+			Name:            "Users cannot view another user's note",
+			Method:          http.MethodGet,
+			URL:             notesURL + "/" + user2Note.Id,
+			Headers:         auth(user1Token),
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"resource wasn't found"},
+		},
+		{
+			Name:            "Users can create a note",
+			Method:          http.MethodPost,
+			URL:             notesURL,
+			Headers:         auth(user1Token),
+			Body:            jsonReader(map[string]any{"user": user1.Id, "system": shared.Id, "title": "new note"}),
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"title":"new note"`},
+		},
+		{
+			Name:            "Readonly users can create their own note",
+			Method:          http.MethodPost,
+			URL:             notesURL,
+			Headers:         auth(readonlyToken),
+			Body:            jsonReader(map[string]any{"user": readonly.Id, "system": shared.Id, "title": "readonly note"}),
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"title":"readonly note"`},
+		},
+		{
+			Name:            "Title is required",
+			Method:          http.MethodPost,
+			URL:             notesURL,
+			Headers:         auth(user1Token),
+			Body:            jsonReader(map[string]any{"user": user1.Id, "system": shared.Id, "content": "no title"}),
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`"title":{"code":"validation_required"`},
+		},
+		{
+			Name:            "Users cannot create a note for another user",
+			Method:          http.MethodPost,
+			URL:             notesURL,
+			Headers:         auth(user1Token),
+			Body:            jsonReader(map[string]any{"user": user2.Id, "system": shared.Id, "title": "spoofed"}),
+			ExpectedStatus:  400,
+			ExpectedContent: []string{"Failed to create record"},
+		},
+		{
+			Name:            "Users cannot create a note on a system they cannot access",
+			Method:          http.MethodPost,
+			URL:             notesURL,
+			Headers:         auth(user1Token),
+			Body:            jsonReader(map[string]any{"user": user1.Id, "system": user2System.Id, "title": "no access"}),
+			ExpectedStatus:  400,
+			ExpectedContent: []string{"Failed to create record"},
+		},
+		{
+			Name:            "Users can update their own note",
+			Method:          http.MethodPatch,
+			URL:             notesURL + "/" + user1Note.Id,
+			Headers:         auth(user1Token),
+			Body:            jsonReader(map[string]any{"title": "renamed", "content": "edited"}),
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"title":"renamed"`, `"content":"edited"`},
+		},
+		{
+			Name:            "Users cannot move a note to another system",
+			Method:          http.MethodPatch,
+			URL:             notesURL + "/" + user1Note.Id,
+			Headers:         auth(user1Token),
+			Body:            jsonReader(map[string]any{"system": user2System.Id}),
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"resource wasn't found"},
+		},
+		{
+			Name:            "Users cannot update another user's note",
+			Method:          http.MethodPatch,
+			URL:             notesURL + "/" + user2Note.Id,
+			Headers:         auth(user1Token),
+			Body:            jsonReader(map[string]any{"title": "hacked"}),
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"resource wasn't found"},
+		},
+		{
+			Name:            "Users cannot delete another user's note",
+			Method:          http.MethodDelete,
+			URL:             notesURL + "/" + user2Note.Id,
+			Headers:         auth(user1Token),
+			ExpectedStatus:  404,
+			ExpectedContent: []string{"resource wasn't found"},
+		},
+		{
+			Name:           "Users can delete their own note",
+			Method:         http.MethodDelete,
+			URL:            notesURL + "/" + user1Note.Id,
+			Headers:        auth(user1Token),
+			ExpectedStatus: 204,
+		},
+	}
+	for _, scenario := range scenarios {
+		scenario.TestAppFactory = testAppFactory
+		scenario.Test(t)
+	}
+
+	// deleting a system removes its notes
+	require.NoError(t, hub.Delete(shared))
+	count, err := hub.CountRecords("system_notes")
+	require.NoError(t, err)
+	assert.Zero(t, count, "notes should be deleted with their system")
 }

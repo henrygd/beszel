@@ -21,6 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ConnectionType, connectionTypeLabels, Os, SystemStatus } from "@/lib/enums"
 import { cn, formatMemory, getHostDisplayValue, secondsToUptimeString, toFixedFloat } from "@/lib/utils"
 import type { ChartData, ChartSync, SystemDetailsRecord, SystemRecord } from "@/types"
+import NotesSheet from "./notes-sheet"
 import { ViewMenu } from "./view-menu"
 
 export default function InfoBar({
@@ -208,7 +209,7 @@ export default function InfoBar({
 					</div>
 				</div>
 				<div className="xl:ms-auto flex items-center gap-2 max-sm:-mb-1">
-					<ChartTimeSelect className="w-full xl:w-40" agentVersion={chartData.agentVersion} />
+					<ChartTimeSelect className="flex-1 xl:flex-none xl:w-40" agentVersion={chartData.agentVersion} />
 					<ViewMenu
 						grid={grid}
 						setGrid={setGrid}
@@ -217,6 +218,8 @@ export default function InfoBar({
 						chartSync={chartSync}
 						setChartSync={setChartSync}
 					/>
+					{/* key resets the notes when navigating directly between systems */}
+					<NotesSheet key={system.id} system={system} />
 					<ActionsButton system={system} variant="outline" showAlerts />
 				</div>
 			</div>
