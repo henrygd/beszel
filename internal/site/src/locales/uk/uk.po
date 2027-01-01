@@ -8,7 +8,7 @@ msgstr ""
 "Language: uk\n"
 "Project-Id-Version: beszel\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-12-31 17:03\n"
+"PO-Revision-Date: 2027-01-01 00:57\n"
 "Last-Translator: \n"
 "Language-Team: Ukrainian\n"
 "Plural-Forms: nplurals=4; plural=((n%10==1 && n%100!=11) ? 0 : ((n%10 >= 2 && n%10 <=4 && (n%100 < 12 || n%100 > 14)) ? 1 : ((n%10 == 0 || (n%10 >= 5 && n%10 <=9)) || (n%100 >= 11 && n%100 <= 14)) ? 2 : 3));\n"
@@ -182,7 +182,7 @@ msgstr "Додати систему"
 
 #: src/components/tags/tag-input.tsx
 msgid "Add tags..."
-msgstr "Додати теги..."
+msgstr "Додати теги…"
 
 #: src/components/routes/settings/notifications.tsx
 msgid "Add URL"
@@ -268,7 +268,7 @@ msgstr "Ключі API"
 
 #: src/components/routes/settings/api-keys.tsx
 msgid "API keys let scripts and integrations use the Beszel API as your user. A key has the same access as your account and works until it expires or is revoked."
-msgstr "Ключі API дозволяють скриптам та інтеграціям використовувати API Beszel від імені вашого користувача. Ключ має той самий доступ, що й ваш обліковий запис, і діє, доки не закінчиться термін його дії або його не відкличуть."
+msgstr "Ключі API дозволяють скриптам та інтеграціям використовувати API Beszel від вашого імені. Ключ має ті самі права доступу, що й ваш обліковий запис, і діє, доки не спливе термін дії або його не буде відкликано."
 
 #: src/components/system-actions-button.tsx
 msgid "Are you sure you want to delete {name}?"
@@ -937,7 +937,7 @@ msgstr "Диск"
 
 #: src/components/proxmox-table/proxmox-table-columns.tsx
 msgid "Disk I/O"
-msgstr "Дисковий I/O"
+msgstr "Дисковий ввід-вивід"
 
 #: src/components/containers-table/containers-table-columns.tsx
 msgid "Disk Read"
@@ -993,7 +993,7 @@ msgstr "Використання ЦП Docker"
 #: src/components/routes/system.tsx
 #: src/components/routes/system.tsx
 msgid "Docker Disk I/O"
-msgstr "Дисковий I/O Docker"
+msgstr "Дисковий ввід-вивід Docker"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Docker Memory Usage"
@@ -1402,7 +1402,7 @@ msgstr "Хост / IP"
 
 #: src/components/proxmox-table/guest-sheet.tsx
 msgid "Hostname"
-msgstr "Ім'я хоста"
+msgstr "Ім’я хоста"
 
 #: src/components/routes/settings/heartbeat.tsx
 msgid "HTTP Method"
@@ -1648,7 +1648,7 @@ msgstr "Пам’ять"
 
 #: src/components/routes/system/view-menu.tsx
 msgid "Memory and disk usage"
-msgstr "Використання пам'яті та диска"
+msgstr "Використання пам’яті та диска"
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "Memory limit"
@@ -1670,7 +1670,7 @@ msgstr "Використання пам’яті контейнерами"
 
 #: src/components/routes/system/charts/proxmox-charts.tsx
 msgid "Memory usage of VMs and LXC containers"
-msgstr "Використання пам'яті віртуальними машинами та контейнерами LXC"
+msgstr "Використання пам’яті віртуальними машинами та контейнерами LXC"
 
 #: src/components/network-monitors-table/network-monitors-columns.tsx
 msgid "Min 1h"
@@ -1797,7 +1797,7 @@ msgstr "Докладні дані для цього pool недоступні."
 
 #: src/components/proxmox-table/proxmox-table.tsx
 msgid "No guests found."
-msgstr "Гостей не знайдено."
+msgstr "Гостьових машин не знайдено."
 
 #: src/components/systemd-table/systemd-table.tsx
 msgid "No logs found."
@@ -1854,7 +1854,7 @@ msgstr "Немає"
 
 #: src/lib/alerts.ts
 msgid "Normal and security"
-msgstr "Звичайні та безпекові"
+msgstr "Звичайні та оновлення безпеки"
 
 #: src/lib/alerts.ts
 msgid "Normal only"
@@ -1937,11 +1937,11 @@ msgstr "Відкрити меню"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Optional"
-msgstr "Необов'язково"
+msgstr "Необов’язково"
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Optional. Defaults to any status code below 400."
-msgstr "Необов'язково. Типово — будь-який код стану нижче 400."
+msgstr "Необов’язково. Типово — будь-який код стану нижче 400."
 
 #: src/components/network-monitors-table/monitor-dialog.tsx
 msgid "Optional. Defaults to the agent's system resolver."
@@ -2190,7 +2190,7 @@ msgstr "Використання ЦП Proxmox"
 
 #: src/components/routes/system/charts/proxmox-charts.tsx
 msgid "Proxmox Disk I/O"
-msgstr "Дисковий I/O Proxmox"
+msgstr "Дисковий ввід-вивід Proxmox"
 
 #: src/components/command-palette.tsx
 #: src/components/navbar.tsx
@@ -2199,15 +2199,15 @@ msgstr "Дисковий I/O Proxmox"
 #: src/components/proxmox-table/proxmox-table.tsx
 #: src/components/routes/proxmox.tsx
 msgid "Proxmox Guests"
-msgstr "Гості Proxmox"
+msgstr "Гостьові машини Proxmox"
 
 #: src/components/routes/system/charts/proxmox-charts.tsx
 msgid "Proxmox Memory Usage"
-msgstr "Використання пам'яті Proxmox"
+msgstr "Використання пам’яті Proxmox"
 
 #: src/components/routes/system/charts/proxmox-charts.tsx
 msgid "Proxmox Network I/O"
-msgstr "Мережевий I/O Proxmox"
+msgstr "Мережевий ввід-вивід Proxmox"
 
 #: src/components/routes/settings/tokens-fingerprints.tsx
 msgid "Public key"
@@ -2234,7 +2234,7 @@ msgstr "Тихі години"
 
 #: src/components/routes/system/swap-sheet.tsx
 msgid "Rate of pages being swapped in and out of physical memory"
-msgstr "Швидкість підкачування сторінок у фізичну пам'ять і з неї"
+msgstr "Швидкість переміщення сторінок між фізичною пам’яттю та swap"
 
 #: src/components/routes/system/raw-capacity-label.tsx
 #: src/components/routes/system/storage-pools-table.tsx
@@ -2293,7 +2293,7 @@ msgstr "Зв’язки"
 
 #: src/components/tags/tag-input.tsx
 msgid "Remove {tag}"
-msgstr "Прибрати {tag}"
+msgstr "Видалити «{tag}»"
 
 #: src/components/tags/manage-tags-dialog.tsx
 msgid "Rename, recolor or delete tags, or add a tag to many systems at once."
@@ -2365,7 +2365,7 @@ msgstr "Відкликати всі ключі API"
 
 #: src/components/routes/settings/api-keys.tsx
 msgid "Revoking invalidates all of your API keys and signs you out of other devices. Changing your password has the same effect."
-msgstr "Відкликання робить недійсними всі ваші ключі API та завершує сеанси на інших пристроях. Зміна пароля має такий самий ефект."
+msgstr "Відкликання робить недійсними всі ваші ключі API та виходить з облікового запису на інших пристроях. Зміна пароля має такий самий ефект."
 
 #: src/components/routes/system/charts/disk-charts.tsx
 #: src/components/routes/system/charts/disk-charts.tsx
@@ -2471,7 +2471,7 @@ msgstr "Безпека"
 
 #: src/lib/alerts.ts
 msgid "Security only"
-msgstr "Лише безпекові"
+msgstr "Лише оновлення безпеки"
 
 #: src/lib/alerts.ts
 msgid "Security updates are available"
@@ -2567,7 +2567,7 @@ msgstr "Встановіть наступні змінні оточення в �
 
 #: src/components/tags/manage-tags-dialog.tsx
 msgid "Set the tag name, its color and the systems that have it."
-msgstr "Задайте назву тегу, його колір і системи, які його мають."
+msgstr "Задайте назву тега, його колір і системи, до яких він належить."
 
 #: src/components/command-palette.tsx
 #: src/components/command-palette.tsx
@@ -2585,11 +2585,11 @@ msgstr "Налаштування збережено"
 #: src/components/command-palette.tsx
 #: src/components/tags/tag-badge.tsx
 msgid "Show systems tagged {tag}"
-msgstr "Показати системи з тегом {tag}"
+msgstr "Показати системи з тегом «{tag}»"
 
 #: src/components/tags/tag-filter-menu.tsx
 msgid "Show systems with any of these tags"
-msgstr "Показати системи з будь-яким із цих тегів"
+msgstr "Показувати системи з будь-яким із цих тегів"
 
 #: src/components/logs-display.tsx
 #: src/components/logs-display.tsx
@@ -2652,7 +2652,7 @@ msgstr "Статус"
 
 #: src/components/tags/tag-badge.tsx
 msgid "Stop filtering by {tag}"
-msgstr "Припинити фільтрувати за {tag}"
+msgstr "Припинити фільтрування за тегом «{tag}»"
 
 #: src/components/proxmox-table/proxmox-table-columns.tsx
 msgid "Stopped"
@@ -2669,32 +2669,32 @@ msgstr "Приспано"
 #: src/components/proxmox-table/guest-sheet.tsx
 #: src/components/systems-table/systems-table-columns.tsx
 msgid "Swap"
-msgstr "Підкачка"
+msgstr "Swap"
 
 #: src/components/routes/system/view-menu.tsx
 msgid "Swap chart"
-msgstr "Графік підкачки"
+msgstr "Графік swap"
 
 #: src/components/routes/system/swap-sheet.tsx
 #: src/components/routes/system/swap-sheet.tsx
 msgid "Swap I/O"
-msgstr "I/O підкачки"
+msgstr "Ввід-вивід swap"
 
 #: src/components/routes/system/swap-sheet.tsx
 msgid "Swap In"
-msgstr "Завантаження з підкачки"
+msgstr "Завантаження зі swap"
 
 #: src/components/routes/system/swap-sheet.tsx
 msgid "Swap Out"
-msgstr "Вивантаження в підкачку"
+msgstr "Вивантаження у swap"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Swap space used by the system"
-msgstr "Область підкачки, використана системою"
+msgstr "Обсяг swap, що використовується системою"
 
 #: src/components/routes/system/charts/memory-charts.tsx
 msgid "Swap Usage"
-msgstr "Використання підкачки"
+msgstr "Використання swap"
 
 #: src/components/mode-toggle.tsx
 #: src/components/mode-toggle.tsx
@@ -2786,11 +2786,11 @@ msgstr "Завдання"
 
 #: src/components/routes/system/charts/tcp-connections-chart.tsx
 msgid "TCP Connections"
-msgstr "З'єднання TCP"
+msgstr "TCP-з’єднання"
 
 #: src/components/routes/system/charts/tcp-connections-chart.tsx
 msgid "TCP sockets on the host by state. Connections inside containers aren't included."
-msgstr "Сокети TCP на хості за станом. З'єднання всередині контейнерів не враховуються."
+msgstr "TCP-сокети на хості за станом. З’єднання всередині контейнерів не враховуються."
 
 #: src/components/tags/tag-color-picker.tsx
 msgid "Teal"
@@ -2841,7 +2841,7 @@ msgstr "Цю дію не можна скасувати. Це назавжди в
 
 #: src/components/tags/manage-tags-dialog.tsx
 msgid "This tag already exists, so the two will be merged. This can't be undone."
-msgstr "Такий тег уже існує, тому їх буде об'єднано. Цю дію не можна скасувати."
+msgstr "Цей тег уже існує, тож їх буде об’єднано. Цю дію не можна скасувати."
 
 #: src/components/tags/manage-tags-dialog.tsx
 msgid "This tag already exists. It will be added to the selected systems."
@@ -3001,7 +3001,7 @@ msgstr "Спрацьовує, коли використання GPU переви
 
 #: src/lib/alerts.ts
 msgid "Triggers when inode usage of any filesystem exceeds a threshold"
-msgstr "Спрацьовує, коли використання inode будь-якої файлової системи перевищує поріг"
+msgstr "Спрацьовує, коли використання інодів будь-якої файлової системи перевищує поріг"
 
 #: src/lib/alerts.ts
 msgid "Triggers when memory usage exceeds a threshold"
@@ -3038,7 +3038,7 @@ msgstr "Тип"
 
 #: src/components/proxmox-table/proxmox-table.tsx
 msgid "Unable to get Proxmox guests from {names}. Check the agent logs for details."
-msgstr "Не вдалося отримати гостей Proxmox з {names}. Подробиці дивіться в журналах агента."
+msgstr "Не вдалося отримати гостьові машини Proxmox із {names}. Перевірте журнали агента, щоб дізнатися подробиці."
 
 #: src/lib/alerts.ts
 msgid "Unhealthy"
