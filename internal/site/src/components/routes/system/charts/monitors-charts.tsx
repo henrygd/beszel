@@ -206,8 +206,7 @@ export function ResponseChart({
 	showFilter,
 }: MonitorChartProps) {
 	const { t } = useLingui()
-	const responseTitle = t`Response`
-	const title = titlePrefix ? `${titlePrefix} — ${responseTitle}` : responseTitle
+	const title = titlePrefix ? t`${titlePrefix} — Response` : t`Response`
 
 	return (
 		<MonitorChart
@@ -245,8 +244,9 @@ export function LossChart({
 	showFilter,
 }: MonitorChartProps) {
 	const { t } = useLingui()
-	const lossTitle = t({ message: "Loss", context: "Packet loss" })
-	const title = titlePrefix ? `${titlePrefix} — ${lossTitle}` : lossTitle
+	const title = titlePrefix
+		? t({ message: `${titlePrefix} — Loss`, context: "Packet loss" })
+		: t({ message: "Loss", context: "Packet loss" })
 
 	return (
 		<MonitorChart

@@ -26,7 +26,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     icon: ServerIcon,
     desc: () => t`Triggers when status switches between up and down`,
     /** "for x minutes" is appended to desc when only one value */
-    singleDesc: () => `${t`System`} ${t`Down`}`,
+    singleDesc: () => t`System Down`,
   },
   CPU: {
     name: () => t`CPU Usage`,
@@ -156,7 +156,7 @@ export const alertInfo: Record<string, AlertInfo> = {
     note: () =>
       t`Notifications may include recent container log excerpts.`,
     triggeredDesc: () => t`One or more containers are unhealthy`,
-    singleDesc: () => `${t`Container`} ${t`Unhealthy`}`,
+    singleDesc: () => t`Container Unhealthy`,
 
   },
   PackageUpdates: {
