@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -18,6 +19,9 @@ var (
 	// lplZfsPath is where QNAP QuTS hero exposes the same kstats.
 	lplZfsPath = "/proc/lpl/kstat/zfs"
 	devZfsPath = "/dev/zfs"
+	// zfsOfflineRecheckWait delays a single re-read when a pool kstat briefly
+	// reports OFFLINE (e.g. while ZED handles a udev event).
+	zfsOfflineRecheckWait = 250 * time.Millisecond
 )
 
 // kstatRoot returns the ZFS kstat directory, preferring the standard OpenZFS
@@ -102,12 +106,20 @@ func PoolKernelStats() ([]PoolKernelStat, error) {
 			}
 			return nil, err
 		}
-		state, err := os.ReadFile(filepath.Join(poolDir, "state"))
+		statePath := filepath.Join(poolDir, "state")
+		state, err := os.ReadFile(statePath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
+		health := strings.ToUpper(strings.TrimSpace(string(state)))
+		if health == "OFFLINE" {
+			time.Sleep(zfsOfflineRecheckWait)
+			if recheck, rerr := os.ReadFile(statePath); rerr == nil {
+				health = strings.ToUpper(strings.TrimSpace(string(recheck)))
+			}
+		}
 		pools = append(pools, PoolKernelStat{
-			Name: filepath.Base(poolDir), Health: strings.ToUpper(strings.TrimSpace(string(state))),
+			Name: filepath.Base(poolDir), Health: health,
 			NRead: nread, NWrite: nwrite,
 		})
 	}

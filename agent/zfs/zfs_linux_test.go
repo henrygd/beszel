@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -332,4 +333,32 @@ func TestARCSizeFallsBackToLpl(t *testing.T) {
 	size, err := ARCSize()
 	require.NoError(t, err)
 	assert.Equal(t, uint64(35401502949), size)
+}
+
+func TestPoolKernelStatsRechecksTransientOffline(t *testing.T) {
+	root := t.TempDir()
+	oldPath, oldWait := procZfsPath, zfsOfflineRecheckWait
+	procZfsPath = root
+	zfsOfflineRecheckWait = 20 * time.Millisecond
+	t.Cleanup(func() { procZfsPath, zfsOfflineRecheckWait = oldPath, oldWait })
+
+	poolDir := filepath.Join(root, "tank1")
+	require.NoError(t, os.MkdirAll(poolDir, 0o755))
+	statePath := filepath.Join(poolDir, "state")
+	require.NoError(t, os.WriteFile(statePath, []byte("OFFLINE\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(poolDir, "io"), []byte(
+		"1 1 0x01 1 1 1 1\n"+
+			"nread nwritten reads writes wtime wlentime wupdate rtime rlentime rupdate wcnt rcnt\n"+
+			"100 200 1 2 0 0 0 0 0 0 0 0\n",
+	), 0o644))
+
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		_ = os.WriteFile(statePath, []byte("ONLINE\n"), 0o644)
+	}()
+
+	pools, err := PoolKernelStats()
+	require.NoError(t, err)
+	require.Len(t, pools, 1)
+	assert.Equal(t, "ONLINE", pools[0].Health)
 }
