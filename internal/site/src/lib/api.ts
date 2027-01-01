@@ -4,11 +4,16 @@ import { basePath } from "@/components/router"
 import { toast } from "@/components/ui/use-toast"
 import { dynamicActivate, getLocale } from "@/lib/i18n"
 import type { ChartTimes, UserSettings } from "@/types"
+import { clearExpiredAuthToken, preventAutoLogin } from "./auth-session"
 import { $alerts, $allSystemsById, $allSystemsByName, $userSettings, hydrateUserSettings } from "./stores"
 import { chartTimeData, debounce } from "./utils"
 
 /** PocketBase JS Client */
 export const pb = new PocketBase(basePath)
+
+// an expired stored token makes PocketBase reject even public requests,
+// so drop it before anything is sent (see #3160)
+clearExpiredAuthToken(pb.authStore)
 
 export const isAdmin = () => pb.authStore.record?.role === "admin"
 export const isReadOnlyUser = () => pb.authStore.record?.role === "readonly"
@@ -17,7 +22,7 @@ const verifyAuth = () => {
 	pb.collection("users")
 		.authRefresh()
 		.catch(() => {
-			logOut()
+			clearSession()
 			toast({
 				title: t`Failed to authenticate`,
 				description: t`Please log in again`,
@@ -42,15 +47,20 @@ pb.afterSend = (response, data) => {
 	return data
 }
 
-/** Logs the user out by clearing the auth store and unsubscribing from realtime updates. */
-export function logOut() {
+/** Clears the session without disabling OAuth auto-login. */
+function clearSession() {
 	$allSystemsByName.set({})
 	$allSystemsById.set({})
 	$alerts.set({})
 	$userSettings.set({} as UserSettings)
-	sessionStorage.setItem("lo", "t") // prevent auto login on logout
 	pb.authStore.clear()
 	pb.realtime.unsubscribe()
+}
+
+/** Logs the user out by clearing the auth store and unsubscribing from realtime updates. */
+export function logOut() {
+	preventAutoLogin(sessionStorage)
+	clearSession()
 }
 
 /**
