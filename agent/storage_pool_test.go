@@ -235,8 +235,7 @@ func TestUpdateKernelStatsMissing(t *testing.T) {
 	assert.Equal(t, uint64(0), stats.ZfsPools["tank"].WriteBytes)
 }
 
-// TestUpdateUnknownKernelHealth verifies a kernel sample without a usable state
-// falls back to the `zpool list` health and still contributes I/O rates.
+// Unknown kernel health falls back to `zpool list` and keeps the I/O rates.
 func TestUpdateUnknownKernelHealth(t *testing.T) {
 	for _, health := range []string{"ONLINE", "DEGRADED"} {
 		t.Run(health, func(t *testing.T) {
@@ -261,9 +260,7 @@ func TestUpdateUnknownKernelHealth(t *testing.T) {
 	}
 }
 
-// TestUpdateUnknownKernelHealthKeepsLastKnown verifies a reopen of a degraded
-// pool is not reported as a recovery when the cached inventory is older than the
-// health change.
+// Reopening a degraded pool must not look like a recovery.
 func TestUpdateUnknownKernelHealthKeepsLastKnown(t *testing.T) {
 	var kernelHealth string
 	zm := &StoragePoolManager{detailInterval: time.Hour, backends: []*poolBackend{{

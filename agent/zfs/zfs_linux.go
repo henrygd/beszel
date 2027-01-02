@@ -117,11 +117,9 @@ func PoolKernelStats() ([]PoolKernelStat, error) {
 	return pools, nil
 }
 
-// parsePoolState normalizes a pool "state" kstat. The kernel reads it without
-// locking, so it can observe a healthy pool while its root vdev is closed and
-// reopened (at scrub start, for example) and report OFFLINE, or TRANSITIONING
-// during import/export. An imported pool never settles in either state, so both
-// are returned as unknown and callers fall back to the last known health.
+// parsePoolState returns the pool health, or "" if it is unknown. Healthy pools
+// briefly report OFFLINE or TRANSITIONING while ZFS reopens or imports them, so
+// neither state means the pool has failed.
 func parsePoolState(state []byte) string {
 	switch health := strings.ToUpper(strings.TrimSpace(string(state))); health {
 	case "OFFLINE", "TRANSITIONING":

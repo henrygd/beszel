@@ -172,8 +172,7 @@ func TestPoolKernelStatsIOStatsErrorDoesNotFallback(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A root vdev is briefly closed while a healthy pool is reopened (e.g. when a
-// scrub starts), which the kernel reports as OFFLINE. See issue #3124.
+// Healthy pools briefly report OFFLINE while ZFS reopens them (#3124).
 func TestPoolKernelStatsIgnoresTransitionalState(t *testing.T) {
 	root := t.TempDir()
 	oldPath := procZfsPath

@@ -33,7 +33,7 @@ const poolStatsRefreshInterval = time.Minute
 var btrfsFilesystems = btrfs.Filesystems
 
 type poolKernelSample struct {
-	health string // last known health, empty until one is observed
+	health string // last known health
 	nread  uint64
 	nwrite uint64
 	at     time.Time
@@ -239,8 +239,7 @@ func (b *poolBackend) kernelStats() (map[string]zfs.PoolKernelStat, map[string]z
 	for _, stat := range stats {
 		previous, ok := b.kernelSamples[stat.Name]
 		if stat.Health == "" {
-			// The state is unknown while a pool is reopened. Keep the last known
-			// one, since the cached pool inventory may predate a health change.
+			// Keep the last known health, the cached inventory may be outdated.
 			stat.Health = previous.health
 		}
 		byName[stat.Name] = stat
