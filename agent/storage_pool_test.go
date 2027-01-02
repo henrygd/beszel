@@ -235,6 +235,60 @@ func TestUpdateKernelStatsMissing(t *testing.T) {
 	assert.Equal(t, uint64(0), stats.ZfsPools["tank"].WriteBytes)
 }
 
+// Unknown kernel health falls back to `zpool list` and keeps the I/O rates.
+func TestUpdateUnknownKernelHealth(t *testing.T) {
+	for _, health := range []string{"ONLINE", "DEGRADED"} {
+		t.Run(health, func(t *testing.T) {
+			zm := &StoragePoolManager{detailInterval: time.Hour, backends: []*poolBackend{{
+				name: "zfs",
+				poolStatsFn: func() ([]zfs.PoolStat, error) {
+					return []zfs.PoolStat{{Name: "tank", Size: 1, Alloc: 1, Health: health}}, nil
+				},
+				kernelStatsFn: func() ([]zfs.PoolKernelStat, error) {
+					return []zfs.PoolKernelStat{{Name: "tank", NRead: 1000, NWrite: 2000}}, nil
+				},
+				kernelSamples: map[string]poolKernelSample{"tank": {at: time.Now().Add(-time.Second)}},
+			}}}
+
+			var stats system.Stats
+			zm.Update(&stats)
+			require.Contains(t, stats.ZfsPools, "tank")
+			assert.Equal(t, health, stats.ZfsPools["tank"].Health)
+			assert.Positive(t, stats.ZfsPools["tank"].ReadBytes)
+			assert.Positive(t, stats.ZfsPools["tank"].WriteBytes)
+		})
+	}
+}
+
+// Reopening a degraded pool must not look like a recovery.
+func TestUpdateUnknownKernelHealthKeepsLastKnown(t *testing.T) {
+	var kernelHealth string
+	zm := &StoragePoolManager{detailInterval: time.Hour, backends: []*poolBackend{{
+		name: "zfs",
+		poolStatsFn: func() ([]zfs.PoolStat, error) {
+			return []zfs.PoolStat{{Name: "tank", Health: "ONLINE"}}, nil
+		},
+		kernelStatsFn: func() ([]zfs.PoolKernelStat, error) {
+			return []zfs.PoolKernelStat{{Name: "tank", Health: kernelHealth}}, nil
+		},
+	}}}
+
+	var stats system.Stats
+	for _, step := range []struct{ kernel, want string }{
+		{"", "ONLINE"}, // no known kernel health yet: use the inventory
+		{"DEGRADED", "DEGRADED"},
+		{"", "DEGRADED"},
+		{"", "DEGRADED"},
+		{"ONLINE", "ONLINE"},
+		{"", "ONLINE"},
+	} {
+		kernelHealth = step.kernel
+		zm.Update(&stats)
+		require.Contains(t, stats.ZfsPools, "tank")
+		assert.Equal(t, step.want, stats.ZfsPools["tank"].Health, "kernel health %q", step.kernel)
+	}
+}
+
 func TestUpdateKernelCounterReset(t *testing.T) {
 	zm := &StoragePoolManager{detailInterval: time.Hour, backends: []*poolBackend{{name: "zfs"}}}
 	zm.backends[0].poolStatsFn = func() ([]zfs.PoolStat, error) {

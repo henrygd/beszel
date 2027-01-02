@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sync"
 	"time"
+	_ "time/tzdata" // the hub Docker image has no time zone data, which TZ needs
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -183,9 +184,10 @@ func (am *AlertManager) IsNotificationSilenced(userID, systemID string) bool {
 		if windowType == "daily" {
 			// For daily recurring windows, extract just the time portion and compare
 			// The start/end are stored as full datetime but we only care about HH:MM
-			startHour, startMin, _ := start.Clock()
-			endHour, endMin, _ := end.Clock()
-			nowHour, nowMin, _ := now.Clock()
+			// Compare in the hub's time zone (TZ) so windows don't move when the clocks change
+			startHour, startMin, _ := start.Local().Clock()
+			endHour, endMin, _ := end.Local().Clock()
+			nowHour, nowMin, _ := now.Local().Clock()
 
 			// Convert to minutes since midnight for easier comparison
 			startMinutes := startHour*60 + startMin

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/henrygd/beszel/internal/entities/system"
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,4 +53,43 @@ func TestParseApfsPhysicalDisk(t *testing.T) {
 		assert.Error(t, err)
 		assert.Empty(t, got)
 	})
+}
+
+func requireApfsRoot(t *testing.T) *disk.UsageStat {
+	t.Helper()
+	usage, err := disk.Usage("/")
+	require.NoError(t, err)
+	if usage.Fstype != "apfs" {
+		t.Skip("root filesystem is not APFS")
+	}
+	return usage
+}
+
+func TestRootDiskUsageCoversApfsContainer(t *testing.T) {
+	usage := requireApfsRoot(t)
+	a := &Agent{fsStats: map[string]*system.FsStats{"disk0": {Root: true, Mountpoint: "/"}}}
+
+	var stats system.Stats
+	a.updateDiskUsage(&stats)
+
+	containerUsed := usage.Total - usage.Free
+	// Tolerances allow for disk writes between the two readings.
+	assert.InDelta(t, float64(containerUsed)/(1<<30), stats.DiskUsed, 1)
+	assert.InDelta(t, float64(containerUsed)/float64(usage.Total)*100, stats.DiskPct, 1)
+}
+
+func TestApfsDataVolumeIsPrunedAsDuplicateOfRoot(t *testing.T) {
+	requireApfsRoot(t)
+	const dataVolume = "/System/Volumes/Data"
+	if _, err := disk.Usage(dataVolume); err != nil {
+		t.Skip("no separate APFS data volume")
+	}
+	a := &Agent{fsStats: map[string]*system.FsStats{
+		"disk0": {Root: true, Mountpoint: "/"},
+		"data":  {Mountpoint: dataVolume},
+	}}
+
+	a.pruneDuplicateRootExtraFilesystems()
+
+	assert.NotContains(t, a.fsStats, "data")
 }
