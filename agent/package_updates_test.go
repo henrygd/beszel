@@ -464,7 +464,52 @@ esac`,
 	})
 }
 
+func TestParsePkgVersion(t *testing.T) {
+	// orphaned packages and ones newer than the repository are not updates
+	assert.Equal(t, []system.PackageUpdate{
+		{Name: "brotli", Current: "1.2.1,1", Available: "1.2.1_1,1"},
+		{Name: "curl", Current: "8.23.0", Available: "8.24.0"},
+		{Name: "gettext-runtime", Current: "1.0", Available: "1.0_2"},
+	}, parsePkgVersion(readPackageUpdatesTestData(t, "pkg_freebsd15_version.txt")))
+	assert.Empty(t, parsePkgVersion(""))
+}
+
+func TestCheckPkg(t *testing.T) {
+	t.Run("updates", func(t *testing.T) {
+		fakeCommands(t, map[string]string{"pkg": `cat "` + testDataPath(t, "pkg_freebsd15_version.txt") + `"`})
+		result, err := checkPkg(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []uint16{3}, result.counts)
+		assert.Len(t, result.packages, 3)
+		assert.False(t, result.securityKnown)
+	})
+	t.Run("up to date", func(t *testing.T) {
+		fakeCommands(t, map[string]string{"pkg": "exit 0"})
+		result, err := checkPkg(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []uint16{0}, result.counts)
+	})
+	t.Run("missing catalogue is not up to date", func(t *testing.T) {
+		// pkg exits 0 here
+		fakeCommands(t, map[string]string{
+			"pkg": `echo "pkg: Repository FreeBSD-ports cannot be opened. 'pkg update' required" >&2`,
+		})
+		result, err := checkPkg(context.Background())
+		require.ErrorContains(t, err, "cannot be opened")
+		assert.Nil(t, result.counts)
+	})
+	t.Run("command fails", func(t *testing.T) {
+		fakeCommands(t, map[string]string{"pkg": "exit 1"})
+		_, err := checkPkg(context.Background())
+		require.Error(t, err)
+	})
+}
+
 func TestDetectPackageManager(t *testing.T) {
+	pkgManager := ""
+	if runtime.GOOS == "freebsd" {
+		pkgManager = "pkg"
+	}
 	tests := []struct {
 		name     string
 		commands map[string]string
@@ -475,6 +520,8 @@ func TestDetectPackageManager(t *testing.T) {
 		{"zypper-aptitude with dpkg", map[string]string{"apt-get": "", "dpkg-query": "exit 1", "zypper": ""}, "zypper"},
 		{"dnf", map[string]string{"dnf": "", "rpm": ""}, "dnf"},
 		{"xbps", map[string]string{"xbps-install": ""}, "xbps"},
+		{"pkg", map[string]string{"pkg": "exit 0"}, pkgManager},
+		{"pkg not bootstrapped", map[string]string{"pkg": "exit 1"}, ""},
 		{"none", nil, ""},
 	}
 	for _, tt := range tests {

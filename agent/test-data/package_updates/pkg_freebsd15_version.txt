@@ -1,0 +1,5 @@
+brotli-1.2.1,1                     <   needs updating (remote has 1.2.1_1,1)
+curl-8.23.0                        <   needs updating (remote has 8.24.0)
+gettext-runtime-1.0                <   needs updating (remote has 1.0_2)
+local-only-tool-9.2.0738_1         ?   orphaned: sysutils/xxd
+zstd-99.0                          >   succeeds remote (remote has 1.5.7_3)
