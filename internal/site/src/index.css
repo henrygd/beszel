@@ -217,3 +217,63 @@
 .recharts-yAxis {
 	@apply tabular-nums;
 }
+
+/* rendered markdown of system notes */
+@utility note-markdown {
+	@apply text-sm leading-relaxed wrap-anywhere;
+
+	& :is(p, ul, ol, pre, blockquote, table, hr) {
+		@apply mb-3;
+	}
+	& :is(h1, h2, h3, h4, h5, h6) {
+		@apply mt-5 mb-2 font-semibold first:mt-0;
+	}
+	& h1 {
+		@apply text-xl;
+	}
+	& h2 {
+		@apply text-lg;
+	}
+	& h3 {
+		@apply text-base;
+	}
+	& a {
+		@apply font-medium underline underline-offset-4;
+	}
+	& ul {
+		@apply list-disc ps-5;
+	}
+	& ol {
+		@apply list-decimal ps-5;
+	}
+	& li :is(ul, ol) {
+		@apply mb-0;
+	}
+	& li:has(> input[type="checkbox"]) {
+		@apply -ms-5 list-none;
+	}
+	& input[type="checkbox"] {
+		@apply pointer-events-none me-1 align-middle;
+	}
+	& code {
+		@apply rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.9em];
+	}
+	& pre {
+		@apply overflow-x-auto rounded-md bg-muted p-3;
+	}
+	& pre code {
+		@apply bg-transparent p-0 wrap-normal;
+	}
+	& blockquote {
+		@apply border-s-2 ps-3 text-muted-foreground;
+	}
+	& table {
+		@apply block overflow-x-auto;
+	}
+	& :is(th, td) {
+		@apply border px-2.5 py-1.5;
+	}
+	& img {
+		@apply max-w-full rounded-md;
+	}
+}

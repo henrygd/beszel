@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Add private markdown notes for systems (#3150)
+
 - Fix false storage pool `OFFLINE` alerts when ZFS briefly reopens a healthy pool (#3128)
 
 - Fix daily quiet hours shifting by an hour after daylight saving time changes, when `TZ` is set on the hub (#3166)

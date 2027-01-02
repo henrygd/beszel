@@ -438,6 +438,16 @@ export interface AlertsHistoryRecord extends RecordModel {
 	resolved?: string | null
 }
 
+export interface SystemNoteRecord extends RecordModel {
+	id: string
+	user: string
+	system: string
+	title: string
+	/** Markdown */
+	content: string
+	updated: string
+}
+
 export interface QuietHoursRecord extends RecordModel {
 	id: string
 	user: string

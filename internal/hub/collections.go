@@ -145,6 +145,17 @@ func setCollectionAuthSettings(app core.App) error {
 		return err
 	}
 
+	// Notes are private to their user and follow the same rules as alerts.
+	if err := applyCollectionRules(app, []string{"system_notes"}, collectionRules{
+		list:   &alertsOwnerRule,
+		view:   &alertsOwnerRule,
+		create: &alertsCreateRule,
+		update: &alertsUpdateRule,
+		delete: &alertsOwnerRule,
+	}); err != nil {
+		return err
+	}
+
 	if err := applyCollectionRules(app, []string{"system_details"}, collectionRules{
 		list: &systemScopedReadRule,
 		view: &systemScopedReadRule,
