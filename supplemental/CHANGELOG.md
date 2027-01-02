@@ -6,6 +6,10 @@
 
 - Fix root disk usage on macOS counting only the sealed system volume (#3142)
 
+## Unreleased
+
+- Fix Windows `upgrade-agent.ps1` selecting Scoop over WinGet when the agent service is installed via WinGet, and add `-InstallMethod`
+
 ## 0.22.0
 
 - Add an opt-in MCP server with read-only monitoring tools for AI clients (#2816, #2875, #3031)

@@ -1,5 +1,7 @@
 param (
-    [switch]$Elevated
+    [switch]$Elevated,
+    [ValidateSet("Auto", "Scoop", "WinGet")]
+    [string]$InstallMethod = "Auto"
 )
 
 # Stop on first error
@@ -96,6 +98,46 @@ function Find-NSSM {
 #endregion
 
 #region Upgrade Functions
+
+# Function to determine which package manager owns the current installation
+function Resolve-UpgradeMethod {
+    param (
+        [string]$CurrentPath = "",
+        [ValidateSet("Auto", "Scoop", "WinGet")]
+        [string]$InstallMethod = "Auto"
+    )
+
+    if ($InstallMethod -ne "Auto") {
+        if (-not (Test-CommandExists $InstallMethod.ToLower())) {
+            throw "$InstallMethod was requested via -InstallMethod, but '$($InstallMethod.ToLower())' is not available."
+        }
+        return $InstallMethod
+    }
+
+    if ($CurrentPath) {
+        if ($CurrentPath -match '\\(Microsoft\\WinGet|WinGet\\Packages)\\') {
+            if (Test-CommandExists "winget") {
+                return "WinGet"
+            }
+            throw "Current agent path indicates a WinGet installation ($CurrentPath), but 'winget' is not available."
+        }
+        if ($CurrentPath -match '\\scoop\\') {
+            if (Test-CommandExists "scoop") {
+                return "Scoop"
+            }
+            throw "Current agent path indicates a Scoop installation ($CurrentPath), but 'scoop' is not available."
+        }
+    }
+
+    if (Test-CommandExists "scoop") {
+        return "Scoop"
+    }
+    if (Test-CommandExists "winget") {
+        return "WinGet"
+    }
+
+    return $null
+}
 
 # Function to upgrade beszel-agent with Scoop
 function Upgrade-BeszelAgentWithScoop {
@@ -333,11 +375,12 @@ try {
     Write-Host "Upgrading beszel-agent..."
     $newAgentPath = $null
     
-    if (Test-CommandExists "scoop") {
+    $upgradeMethod = Resolve-UpgradeMethod -CurrentPath $currentConfig.CurrentPath -InstallMethod $InstallMethod
+    if ($upgradeMethod -eq "Scoop") {
         Write-Host "Using Scoop for upgrade..."
         $newAgentPath = Upgrade-BeszelAgentWithScoop
     }
-    elseif (Test-CommandExists "winget") {
+    elseif ($upgradeMethod -eq "WinGet") {
         Write-Host "Using WinGet for upgrade..."
         $newAgentPath = Upgrade-BeszelAgentWithWinGet
     }
@@ -376,6 +419,7 @@ try {
         $argumentList = @(
             "-ExecutionPolicy", "Bypass",
             "-File", "`"$PSCommandPath`"",
+            "-InstallMethod", $InstallMethod,
             "-Elevated"
         )
         
