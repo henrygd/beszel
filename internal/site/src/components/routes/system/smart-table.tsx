@@ -264,7 +264,7 @@ export const createColumns = (): ColumnDef<SmartDeviceRecord>[] => [
 				return <div className="text-muted-foreground ms-1">N/A</div>
 			}
 			const { value, unit } = formatTemperature(temp)
-			return <span className="ms-1">{`${value} ${unit}`}</span>
+			return <span className="ms-1">{`${toFixedFloat(value, 1)} ${unit}`}</span>
 		},
 	},
 	// {
