@@ -120,6 +120,7 @@ func (h *Hub) StartHub() error {
 
 	bindNetworkMonitorsEvents(h)
 	email.BindAuthEmails(h.App)
+	email.BindSenderName(h.App)
 
 	pb, ok := h.App.(*pocketbase.PocketBase)
 	if !ok {

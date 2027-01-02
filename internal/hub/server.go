@@ -18,6 +18,9 @@ type PublicAppInfo struct {
 	// AUTO_LOGIN is true when AUTO_LOGIN or TRUSTED_AUTH_HEADER is configured, so the
 	// login page knows to try an anonymous auth refresh before showing the form.
 	AUTO_LOGIN bool `json:",omitzero"`
+	// CONTAINER_DETAILS_DISABLED is true when CONTAINER_DETAILS=false, so the web UI
+	// knows that container logs and info can't be opened.
+	CONTAINER_DETAILS_DISABLED bool `json:",omitzero"`
 }
 
 // modifyIndexHTML injects the public app information into the index.html content
@@ -70,5 +73,6 @@ func getPublicAppInfo(hub *Hub) PublicAppInfo {
 	autoLogin, _ := utils.GetEnv("AUTO_LOGIN")
 	trustedHeader, _ := utils.GetEnv("TRUSTED_AUTH_HEADER")
 	info.AUTO_LOGIN = autoLogin != "" || trustedHeader != ""
+	info.CONTAINER_DETAILS_DISABLED = !containerDetailsEnabled()
 	return info
 }
