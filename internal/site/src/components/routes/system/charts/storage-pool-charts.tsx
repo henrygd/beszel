@@ -43,7 +43,7 @@ export function ZfsPoolUsageChart({ systemData, poolName }: { systemData: System
 		<ChartCard
 			empty={dataEmpty}
 			grid={grid}
-			title={t`${displayName} Usage`}
+			title={t`${{ diskName: displayName }} Usage`}
 			description={pool.raw ? <RawCapacityLabel label={t`Raw usage of storage pool ${displayName}`} /> : t`Usage of storage pool ${displayName}`}
 		>
 			<AreaChartDefault
@@ -82,7 +82,7 @@ export function ZfsPoolIOChart({ systemData, poolName }: { systemData: SystemDat
 		<ChartCard
 			empty={dataEmpty}
 			grid={grid}
-			title={t`${displayName} I/O`}
+			title={t`${{ diskName: displayName }} I/O`}
 			description={t`Throughput of storage pool ${displayName}`}
 		>
 			<AreaChartDefault

@@ -38,12 +38,6 @@ export function BatteryChart({
 		return null
 	}
 
-	const state = batteryStateTranslations[system.info.bat?.[1] ?? 0]()
-	const description = t({
-		message: `Current state: ${state}`,
-		comment: "Context: Battery state",
-	})
-
 	if (hasNamedBatteries) {
 		const dataPoints = batteryNames.map((name, index) => ({
 			label: name,
@@ -51,7 +45,15 @@ export function BatteryChart({
 			color: `hsl(${(index * 360 + 226) / batteryNames.length}, 65%, 52%)`,
 		}))
 		return (
-			<ChartCard empty={dataEmpty} grid={grid} title={t`Battery`} description={description}>
+			<ChartCard
+				empty={dataEmpty}
+				grid={grid}
+				title={t`Battery`}
+				description={`${t({
+					message: "Current state",
+					comment: "Context: Battery state",
+				})}: ${batteryStateTranslations[system.info.bat?.[1] ?? 0]()}`}
+			>
 				<LineChartDefault
 					chartData={chartData}
 					maxToggled={maxValues}
@@ -66,7 +68,15 @@ export function BatteryChart({
 	}
 
 	return (
-		<ChartCard empty={dataEmpty} grid={grid} title={t`Battery`} description={description}>
+		<ChartCard
+			empty={dataEmpty}
+			grid={grid}
+			title={t`Battery`}
+			description={`${t({
+				message: "Current state",
+				comment: "Context: Battery state",
+			})}: ${batteryStateTranslations[system.info.bat?.[1] ?? 0]()}`}
+		>
 			<AreaChartDefault
 				chartData={chartData}
 				maxToggled={maxValues}

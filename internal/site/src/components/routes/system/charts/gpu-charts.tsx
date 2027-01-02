@@ -57,7 +57,7 @@ export function GpuPowerChart({
 					if (existingPkg) {
 						existingPkg.total += gpu.pp
 					} else {
-						totals.set(pkgKey, { label: t`${gpu.n} package`, gpuId: id, isPackage: true, total: gpu.pp })
+						totals.set(pkgKey, { label: pkgKey, gpuId: id, isPackage: true, total: gpu.pp })
 					}
 				}
 			}
@@ -138,7 +138,7 @@ export function GpuCharts({
 								<ChartCard
 									empty={dataEmpty}
 									grid={grid}
-									title={t`${gpu.n} Usage`}
+									title={t`${{ diskName: gpu.n }} Usage`}
 									description={t`Average utilization of ${gpu.n}`}
 								>
 									<AreaChartDefault
@@ -160,7 +160,7 @@ export function GpuCharts({
 									<ChartCard
 										empty={dataEmpty}
 										grid={grid}
-										title={t`${gpu.n} VRAM`}
+										title={`${gpu.n} VRAM`}
 										description={t`Precise utilization at the recorded time`}
 									>
 										<AreaChartDefault
