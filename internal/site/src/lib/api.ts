@@ -4,7 +4,16 @@ import { basePath } from "@/components/router"
 import { toast } from "@/components/ui/use-toast"
 import { dynamicActivate, getLocale } from "@/lib/i18n"
 import type { ChartTimes, UserSettings } from "@/types"
-import { $alerts, $allSystemsById, $allSystemsByName, $userSettings, hydrateUserSettings } from "./stores"
+import {
+	$alerts,
+	$allSystemsById,
+	$allSystemsByName,
+	$downSystems,
+	$pausedSystems,
+	$upSystems,
+	$userSettings,
+	hydrateUserSettings,
+} from "./stores"
 import { chartTimeData, debounce } from "./utils"
 
 /** PocketBase JS Client */
@@ -46,6 +55,10 @@ pb.afterSend = (response, data) => {
 export function logOut() {
 	$allSystemsByName.set({})
 	$allSystemsById.set({})
+	// replacing the whole map has no changed key, so the sync listener doesn't clear these
+	$upSystems.set({})
+	$downSystems.set({})
+	$pausedSystems.set({})
 	$alerts.set({})
 	$userSettings.set({} as UserSettings)
 	sessionStorage.setItem("lo", "t") // prevent auto login on logout
