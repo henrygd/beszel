@@ -12,6 +12,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAlertSilencedOneTime(t *testing.T) {
@@ -428,4 +429,57 @@ func TestAlertSilencedNoWindows(t *testing.T) {
 	// Without any quiet hours windows, alert should NOT be silenced
 	silenced := am.IsNotificationSilenced(user.Id, system.Id)
 	assert.False(t, silenced, "Alert should not be silenced when no windows exist")
+}
+
+// Daily windows follow the hub's time zone, so they keep their clock time across DST changes
+func TestDailyQuietHoursAfterClockChange(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	originalLocal := time.Local
+	t.Cleanup(func() { time.Local = originalLocal })
+
+	for _, tc := range []struct {
+		name     string
+		hubZone  *time.Location
+		savedOn  string
+		now      string
+		silenced bool
+	}{
+		{"before spring change, inside", newYork, "2027-03-01", "2027-03-10 22:30", true},
+		{"before spring change, outside", newYork, "2027-03-01", "2027-03-10 07:30", false},
+		{"after spring change, inside", newYork, "2027-03-01", "2027-03-15 22:30", true},
+		{"after spring change, outside", newYork, "2027-03-01", "2027-03-15 07:30", false},
+		{"after autumn change, inside", newYork, "2027-07-01", "2027-11-10 06:30", true},
+		{"after autumn change, outside", newYork, "2027-07-01", "2027-11-10 21:30", false},
+		{"hub in UTC, inside", time.UTC, "2027-03-01", "2027-03-15 22:30", true},
+		{"hub in UTC, outside", time.UTC, "2027-03-01", "2027-03-15 07:30", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			time.Local = tc.hubZone
+			hub, user := beszelTests.GetHubWithUser(t)
+			defer hub.Cleanup()
+
+			synctest.Test(t, func(t *testing.T) {
+				t.Cleanup(func() {
+					synctest.Wait()
+					hub.GetAlertManager().Stop()
+				})
+				at := func(value string) time.Time {
+					parsed, err := time.ParseInLocation("2006-01-02 15:04", value, tc.hubZone)
+					require.NoError(t, err)
+					return parsed
+				}
+				_, err := beszelTests.CreateRecord(hub, "quiet_hours", map[string]any{
+					"user":  user.Id,
+					"type":  "daily",
+					"start": at(tc.savedOn + " 22:00").UTC(),
+					"end":   at(tc.savedOn + " 07:00").UTC(),
+				})
+				require.NoError(t, err)
+
+				time.Sleep(time.Until(at(tc.now)))
+				assert.Equal(t, tc.silenced, hub.GetAlertManager().IsNotificationSilenced(user.Id, ""))
+			})
+		})
+	}
 }
