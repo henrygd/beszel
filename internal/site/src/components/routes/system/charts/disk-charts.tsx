@@ -144,10 +144,9 @@ export function DiskUsageChart({ systemData, extraFsName }: { systemData: System
 		diskSize = Math.round(diskSize)
 	}
 
-	const rootName = systemData.system?.info?.rdn
-	const rootLabel = rootName ?? t({ message: `Root`, context: "Root disk label" })
-	const title = extraFsName ? `${extraFsName} ${t`Usage`}` : `${rootLabel} ${t`Usage`}`
-	const description = t`Disk usage of ${{extraFsName: extraFsName ?? rootLabel.toLowerCase()}}`
+	const diskName = extraFsName ?? systemData.system?.info?.rdn
+	const title = diskName ? t`${diskName} Usage` : t`Root Usage`
+	const description = diskName ? t`Disk usage of ${{ extraFsName: diskName }}` : t`Disk usage of root`
 
 	return (
 		<ChartCard empty={dataEmpty} grid={grid} title={title} description={description}>
@@ -210,10 +209,9 @@ export function InodeUsageChart({ systemData, extraFsName }: { systemData: Syste
 		inodesTotal = chartData.systemStats?.at(-1)?.stats.efs?.[extraFsName]?.it ?? NaN
 	}
 
-	const rootName = systemData.system?.info?.rdn
-	const rootLabel = rootName ?? t({ message: `Root`, context: "Root disk label" })
-	const title = extraFsName ? `${extraFsName} ${t`Inodes`}` : `${rootLabel} ${t`Inodes`}`
-	const description = t`Inode usage of ${{extraFsName: extraFsName ?? rootLabel.toLowerCase()}}`
+	const diskName = extraFsName ?? systemData.system?.info?.rdn
+	const title = diskName ? t`${diskName} Inodes` : t`Root Inodes`
+	const description = diskName ? t`Inode usage of ${{ extraFsName: diskName }}` : t`Inode usage of root`
 
 	return (
 		<ChartCard empty={dataEmpty} grid={grid} title={title} description={description}>
@@ -252,10 +250,9 @@ export function DiskIOChart({ systemData, extraFsName }: { systemData: SystemDat
 		return null
 	}
 
-	const rootName = systemData.system?.info?.rdn
-	const rootLabel = rootName ?? t({ message: `Root`, context: "Root disk label" })
-	const title = t`${{diskName: extraFsName ?? rootLabel}} I/O`
-	const description = t`Throughput of ${{extraFsName: extraFsName ?? rootLabel.toLowerCase()}}`
+	const diskName = extraFsName ?? systemData.system?.info?.rdn
+	const title = diskName ? t`${diskName} I/O` : t`Root I/O`
+	const description = diskName ? t`Throughput of ${{ extraFsName: diskName }}` : t`Throughput of root`
 
 	const hasMoreIOMetrics = chartData.systemStats?.some((record) => record.stats?.dios?.at(0))
 

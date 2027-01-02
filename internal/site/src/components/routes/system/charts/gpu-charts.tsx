@@ -138,7 +138,7 @@ export function GpuCharts({
 								<ChartCard
 									empty={dataEmpty}
 									grid={grid}
-									title={`${gpu.n} ${t`Usage`}`}
+									title={t`${{ diskName: gpu.n }} Usage`}
 									description={t`Average utilization of ${gpu.n}`}
 								>
 									<AreaChartDefault
