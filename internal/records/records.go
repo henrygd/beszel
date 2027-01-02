@@ -297,6 +297,9 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	tempCounts := make(map[string]float64)
 	var fanSums map[string]uint64
 	fanCounts := make(map[string]uint64)
+	// A missing mount or a legacy total rounded to zero is not a capacity reading.
+	var diskCount uint64
+	fsDiskCounts := make(map[string]uint64)
 	// inode data is missing from older agents and some filesystems, so count only records that have it
 	inodeCount := 0.0
 	fsInodeCounts := make(map[string]float64)
@@ -339,8 +342,12 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 			swapIOSum[1] += v[1]
 			swapIOCount++
 		}
-		sum.DiskTotal += stats.DiskTotal
-		sum.DiskUsed += stats.DiskUsed
+		disk := system.DiskCapacityBytes(stats.DiskBytes, stats.DiskTotal, stats.DiskUsed)
+		if disk[0] > 0 {
+			sum.DiskBytes[0] += disk[0]
+			sum.DiskBytes[1] += disk[1]
+			diskCount++
+		}
 		sum.DiskPct += stats.DiskPct
 		if stats.InodesTotal > 0 {
 			sum.InodesTotal += stats.InodesTotal
@@ -461,8 +468,12 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 					sum.ExtraFs[key] = &system.FsStats{}
 				}
 				fs := sum.ExtraFs[key]
-				fs.DiskTotal += value.DiskTotal
-				fs.DiskUsed += value.DiskUsed
+				disk := system.DiskCapacityBytes(value.DiskBytes, value.DiskTotal, value.DiskUsed)
+				if disk[0] > 0 {
+					fs.DiskBytes[0] += disk[0]
+					fs.DiskBytes[1] += disk[1]
+					fsDiskCounts[key]++
+				}
 				if value.InodesTotal > 0 {
 					fs.InodesTotal += value.InodesTotal
 					fs.InodesUsed += value.InodesUsed
@@ -567,8 +578,12 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	if swapIOCount > 0 {
 		sum.SwapIO = &[2]uint64{swapIOSum[0] / swapIOCount, swapIOSum[1] / swapIOCount}
 	}
-	sum.DiskTotal = twoDecimals(sum.DiskTotal / count)
-	sum.DiskUsed = twoDecimals(sum.DiskUsed / count)
+	if diskCount > 0 {
+		sum.DiskBytes[0] /= diskCount
+		sum.DiskBytes[1] /= diskCount
+		sum.DiskTotal = bytesToGigabytes(sum.DiskBytes[0])
+		sum.DiskUsed = bytesToGigabytes(sum.DiskBytes[1])
+	}
 	sum.DiskPct = twoDecimals(sum.DiskPct / count)
 	if inodeCount > 0 {
 		sum.InodesTotal = twoDecimals(sum.InodesTotal / inodeCount)
@@ -630,8 +645,12 @@ func AverageSystemStatsSlice(records []system.Stats) system.Stats {
 	if sum.ExtraFs != nil {
 		for key := range sum.ExtraFs {
 			fs := sum.ExtraFs[key]
-			fs.DiskTotal = twoDecimals(fs.DiskTotal / count)
-			fs.DiskUsed = twoDecimals(fs.DiskUsed / count)
+			if diskCount := fsDiskCounts[key]; diskCount > 0 {
+				fs.DiskBytes[0] /= diskCount
+				fs.DiskBytes[1] /= diskCount
+				fs.DiskTotal = bytesToGigabytes(fs.DiskBytes[0])
+				fs.DiskUsed = bytesToGigabytes(fs.DiskBytes[1])
+			}
 			if inodeCount := fsInodeCounts[key]; inodeCount > 0 {
 				fs.InodesTotal = twoDecimals(fs.InodesTotal / inodeCount)
 				fs.InodesUsed = twoDecimals(fs.InodesUsed / inodeCount)

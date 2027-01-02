@@ -118,7 +118,16 @@ export interface SystemInfo {
 	cn?: [number, number]
 }
 
-export interface SystemStats {
+export interface DiskCapacity {
+	/** disk capacity in bytes [total, used] */
+	disk?: [number, number]
+	/** @deprecated disk size (GiB) */
+	d?: number
+	/** @deprecated disk used (GiB) */
+	du?: number
+}
+
+export interface SystemStats extends DiskCapacity {
 	/** cpu percent */
 	cpu: number
 	/** peak cpu */
@@ -153,10 +162,6 @@ export interface SystemStats {
 	su?: number
 	/** swap I/O [in, out] (bytes/sec), missing if the agent doesn't report it */
 	swio?: [number, number]
-	/** disk size (gb) */
-	d: number
-	/** disk used (gb) */
-	du: number
 	/** disk percent */
 	dp: number
 	/** root filesystem inode total */
@@ -307,11 +312,7 @@ export interface ZfsPoolRecord extends RecordModel {
 	updated: string
 }
 
-export interface ExtraFsStats {
-	/** disk size (gb) */
-	d: number
-	/** disk used (gb) */
-	du: number
+export interface ExtraFsStats extends DiskCapacity {
 	/** inode total */
 	it?: number
 	/** inode used */

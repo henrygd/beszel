@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro"
 import AreaChartDefault from "@/components/charts/area-chart"
-import { decimalString, formatBytes, formatCompactCount, toFixedFloat } from "@/lib/utils"
-import type { SystemStatsRecord } from "@/types"
+import { decimalString, formatBytes, formatCompactCount, gbToBytes, toFixedFloat } from "@/lib/utils"
+import type { DiskCapacity, SystemStatsRecord } from "@/types"
 import { ChartCard, SelectAvgMax } from "../chart-card"
 import { Unit } from "@/lib/enums"
 import DiskIoSheet from "../disk-io-sheet"
@@ -9,6 +9,9 @@ import type { SystemData } from "../use-system-data"
 import { useStore } from "@nanostores/react"
 import { $userSettings } from "@/lib/stores"
 import { percentContentFormatter, percentTickFormatter, toPercent, usePercentUsage } from "./usage-percent"
+
+const diskTotal = (stats?: DiskCapacity) => stats?.disk?.[0] ?? gbToBytes(stats?.d)
+const diskUsed = (stats?: DiskCapacity) => stats?.disk?.[1] ?? gbToBytes(stats?.du)
 
 // Helpers for indexed dios/diosm access
 const dios =
@@ -30,17 +33,17 @@ const extraDiosMax =
 
 export const diskDataFns = {
 	// usage
-	usage: ({ stats }: SystemStatsRecord) => stats?.du ?? 0,
+	usage: ({ stats }: SystemStatsRecord) => diskUsed(stats) ?? 0,
 	extraUsage:
 		(name: string) =>
 		({ stats }: SystemStatsRecord) =>
-			stats?.efs?.[name]?.du ?? 0,
+			diskUsed(stats?.efs?.[name]) ?? 0,
 	// usage as a percent of each record's disk size
-	usagePercent: ({ stats }: SystemStatsRecord) => toPercent(stats?.du ?? 0, stats?.d),
+	usagePercent: ({ stats }: SystemStatsRecord) => toPercent(diskUsed(stats), diskTotal(stats)),
 	extraUsagePercent:
 		(name: string) =>
 		({ stats }: SystemStatsRecord) =>
-			toPercent(stats?.efs?.[name]?.du ?? 0, stats?.efs?.[name]?.d),
+			toPercent(diskUsed(stats?.efs?.[name]), diskTotal(stats?.efs?.[name])),
 	// inodes
 	inodesUsed: ({ stats }: SystemStatsRecord) => stats?.iu ?? 0,
 	extraInodesUsed:
@@ -135,19 +138,15 @@ export function DiskUsageChart({ systemData, extraFsName }: { systemData: System
 	const { chartData, grid, dataEmpty } = systemData
 	const percent = usePercentUsage()
 
-	let diskSize = chartData.systemStats?.at(-1)?.stats.d ?? NaN
-	if (extraFsName) {
-		diskSize = chartData.systemStats?.at(-1)?.stats.efs?.[extraFsName]?.d ?? NaN
-	}
-	// round to nearest GB
-	if (diskSize >= 100) {
-		diskSize = Math.round(diskSize)
-	}
+	const lastStats = chartData.systemStats.at(-1)?.stats
+	const capacity = extraFsName ? lastStats?.efs?.[extraFsName] : lastStats
+	// Keep the capacity exact. Only tick and tooltip labels round for display.
+	const diskSize = diskTotal(capacity) ?? NaN
 
 	const rootName = systemData.system?.info?.rdn
 	const rootLabel = rootName ?? t({ message: `Root`, context: "Root disk label" })
 	const title = extraFsName ? `${extraFsName} ${t`Usage`}` : `${rootLabel} ${t`Usage`}`
-	const description = t`Disk usage of ${{extraFsName: extraFsName ?? rootLabel.toLowerCase()}}`
+	const description = t`Disk usage of ${{ extraFsName: extraFsName ?? rootLabel.toLowerCase() }}`
 
 	return (
 		<ChartCard empty={dataEmpty} grid={grid} title={title} description={description}>
@@ -160,7 +159,7 @@ export function DiskUsageChart({ systemData, extraFsName }: { systemData: System
 					percent
 						? percentTickFormatter
 						: (val) => {
-								const { value, unit } = formatBytes(val * 1024, false, Unit.Bytes, true)
+								const { value, unit } = formatBytes(val, false, Unit.Bytes)
 								return `${toFixedFloat(value, value >= 10 ? 0 : 1)} ${unit}`
 							}
 				}
@@ -168,7 +167,7 @@ export function DiskUsageChart({ systemData, extraFsName }: { systemData: System
 					percent
 						? percentContentFormatter
 						: ({ value }) => {
-								const { value: convertedValue, unit } = formatBytes(value * 1024, false, Unit.Bytes, true)
+								const { value: convertedValue, unit } = formatBytes(value, false, Unit.Bytes)
 								return `${decimalString(convertedValue)} ${unit}`
 							}
 				}
@@ -254,8 +253,8 @@ export function DiskIOChart({ systemData, extraFsName }: { systemData: SystemDat
 
 	const rootName = systemData.system?.info?.rdn
 	const rootLabel = rootName ?? t({ message: `Root`, context: "Root disk label" })
-	const title = t`${{diskName: extraFsName ?? rootLabel}} I/O`
-	const description = t`Throughput of ${{extraFsName: extraFsName ?? rootLabel.toLowerCase()}}`
+	const title = t`${{ diskName: extraFsName ?? rootLabel }} I/O`
+	const description = t`Throughput of ${{ extraFsName: extraFsName ?? rootLabel.toLowerCase() }}`
 
 	const hasMoreIOMetrics = chartData.systemStats?.some((record) => record.stats?.dios?.at(0))
 
@@ -369,20 +368,17 @@ export function ExtraFsCharts({ systemData }: { systemData: SystemData }) {
 
 	return (
 		<div className="grid xl:grid-cols-2 gap-4">
-			{Object.keys(extraFs).sort((a, b) => a.localeCompare(b)).map((extraFsName) => {
-				let diskSize = systemStats.at(-1)?.stats.efs?.[extraFsName].d ?? NaN
-				// round to nearest GB
-				if (diskSize >= 100) {
-					diskSize = Math.round(diskSize)
-				}
-				return (
-					<div key={extraFsName} className="contents">
-						<DiskUsageChart systemData={systemData} extraFsName={extraFsName} />
-						<InodeUsageChart systemData={systemData} extraFsName={extraFsName} />
-						<DiskIOChart systemData={systemData} extraFsName={extraFsName} />
-					</div>
-				)
-			})}
+			{Object.keys(extraFs)
+				.sort((a, b) => a.localeCompare(b))
+				.map((extraFsName) => {
+					return (
+						<div key={extraFsName} className="contents">
+							<DiskUsageChart systemData={systemData} extraFsName={extraFsName} />
+							<InodeUsageChart systemData={systemData} extraFsName={extraFsName} />
+							<DiskIOChart systemData={systemData} extraFsName={extraFsName} />
+						</div>
+					)
+				})}
 		</div>
 	)
 }

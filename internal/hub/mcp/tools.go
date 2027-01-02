@@ -473,6 +473,12 @@ func systemCurrentFromStats(record *core.Record) (*systemCurrent, error) {
 				continue
 			}
 			summary := fsSummary{Total: fs.DiskTotal, Used: fs.DiskUsed}
+			if fs.DiskBytes[0] > 0 {
+				// Keep the existing GiB units without rounding small filesystems to zero.
+				const gib = 1 << 30
+				summary.Total = float64(fs.DiskBytes[0]) / gib
+				summary.Used = float64(fs.DiskBytes[1]) / gib
+			}
 			summary.ReadPs, summary.WritePs = fs.DiskReadBytes, fs.DiskWriteBytes
 			// deprecated MB/s fields from agents < 0.13.0
 			if summary.ReadPs == 0 && (fs.DiskReadPs > 0 || fs.DiskWritePs > 0) {

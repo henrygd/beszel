@@ -1050,8 +1050,11 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 		"tcp":  [3]uint32{120, 35, 190},
 		"swio": [2]uint64{4096, 0},
 		"f":    map[string]uint16{"fan1": 1200},
-		"efs":  map[string]any{"mnt/data": map[string]any{"d": 100, "du": 20, "rb": 4096, "wb": 2048}},
-		"bat":  [2]uint8{80, 1},
+		"efs": map[string]any{
+			"mnt/data": map[string]any{"d": 100, "du": 20, "rb": 4096, "wb": 2048},
+			"flash":    map[string]any{"disk": [2]uint64{2 << 20, 768 << 10}, "d": 0, "du": 0},
+		},
+		"bat": [2]uint8{80, 1},
 		// per-core usage sent by current agents (a byte slice that json/v2
 		// rejects unless it unmarshals numeric arrays itself)
 		"cpus": []uint16{50, 60},
@@ -1065,9 +1068,15 @@ func TestMcpGetSystemUpdatesAndCurrent(t *testing.T) {
 	require.Equal(t, []any{float64(4096), float64(0)}, current["swap_io_bps"])
 	require.Equal(t, map[string]any{"fan1": float64(1200)}, current["fans"])
 	require.Equal(t, map[string]any{"established": float64(120), "time_wait": float64(35), "total": float64(190)}, current["tcp_connections"])
-	filesystems := current["filesystems"].(map[string]any)["mnt/data"].(map[string]any)
-	require.Equal(t, float64(4096), filesystems["read_bps"])
-	require.Equal(t, float64(2048), filesystems["write_bps"])
+	filesystems := current["filesystems"].(map[string]any)
+	legacy := filesystems["mnt/data"].(map[string]any)
+	require.Equal(t, float64(4096), legacy["read_bps"])
+	require.Equal(t, float64(2048), legacy["write_bps"])
+	require.Equal(t, float64(100), legacy["total_gb"])
+	require.Equal(t, float64(20), legacy["used_gb"])
+	flash := filesystems["flash"].(map[string]any)
+	require.Equal(t, 2.0/1024, flash["total_gb"])
+	require.Equal(t, 0.75/1024, flash["used_gb"])
 	// battery is reported once, in the summary
 	require.NotContains(t, current, "battery")
 }
