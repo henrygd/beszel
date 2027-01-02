@@ -10,12 +10,26 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/shirou/gopsutil/v4/disk"
 	"howett.net/plist"
 )
 
 // diskutilTimeout bounds each lookup. diskutil blocks until the drive answers,
 // which took ~7s for a sleeping external HDD, so leave room for slow spin-up.
 const diskutilTimeout = 15 * time.Second
+
+// diskUsage reports usage of the whole container for APFS volumes. gopsutil
+// v4.26.11+ sets Used to the volume's own space, which for "/" is only the
+// sealed system snapshot and excludes user data (shirou/gopsutil#2229).
+func diskUsage(path string) (*disk.UsageStat, error) {
+	usage, err := disk.Usage(path)
+	if err != nil || usage.Fstype != "apfs" || usage.Total == 0 || usage.Free > usage.Total {
+		return usage, err
+	}
+	usage.Used = usage.Total - usage.Free
+	usage.UsedPercent = float64(usage.Used) / float64(usage.Total) * 100
+	return usage, nil
+}
 
 var wholeDiskPattern = regexp.MustCompile(`^disk[0-9]+`)
 
