@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix error and missing OAuth auto login when opening the hub with an expired session (#3161)
+
 - Fix containers being clickable in the web UI when `CONTAINER_DETAILS=false` (#3149)
 
 - Fix missing accessible name on saved email chip remove button (#3155)

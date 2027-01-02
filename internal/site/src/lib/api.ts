@@ -10,6 +10,11 @@ import { chartTimeData, debounce } from "./utils"
 /** PocketBase JS Client */
 export const pb = new PocketBase(basePath)
 
+// Drop an expired token: the hub rejects every request that carries one, even the login page's public ones.
+if (!pb.authStore.isValid) {
+	pb.authStore.clear()
+}
+
 export const isAdmin = () => pb.authStore.record?.role === "admin"
 export const isReadOnlyUser = () => pb.authStore.record?.role === "readonly"
 
@@ -48,7 +53,10 @@ export function logOut() {
 	$allSystemsById.set({})
 	$alerts.set({})
 	$userSettings.set({} as UserSettings)
-	sessionStorage.setItem("lo", "t") // prevent auto login on logout
+	// prevent auto login on logout, but not when the session expired
+	if (pb.authStore.isValid) {
+		sessionStorage.setItem("lo", "t")
+	}
 	pb.authStore.clear()
 	pb.realtime.unsubscribe()
 }
