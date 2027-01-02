@@ -45,12 +45,30 @@ func checkNotificationAddress(address string) error {
 	if err != nil || addr.Addr().Zone() != "" {
 		return errInternalDestination
 	}
-	ip := net.IP(addr.Addr().AsSlice())
+	target := addr.Addr()
+	switch {
+	case nat64WellKnownPrefix.Contains(target):
+		// A NAT64 gateway connects to the IPv4 address in the last 32 bits,
+		// so that is the address to check.
+		b := target.As16()
+		target = netip.AddrFrom4([4]byte(b[12:]))
+	case nat64LocalUsePrefix.Contains(target):
+		// The operator chooses where the IPv4 address sits in a local-use
+		// prefix, so it cannot be read back reliably. Treat it as internal.
+		return errInternalDestination
+	}
+	ip := net.IP(target.AsSlice())
 	if !ip.IsGlobalUnicast() || isInternalIP(ip) {
 		return errInternalDestination
 	}
 	return nil
 }
+
+// NAT64 prefixes, which a translator maps to IPv4 addresses (RFC 6052, RFC 8215).
+var (
+	nat64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
+	nat64LocalUsePrefix  = netip.MustParsePrefix("64:ff9b:1::/48")
+)
 
 func sendPublicNotification(rawURL, message string) error {
 	client := &notificationClient{Client: publicNotificationClient}
