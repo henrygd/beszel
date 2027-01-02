@@ -1200,3 +1200,13 @@ func TestAverageSystemStatsSlice_LegacyDiskFields(t *testing.T) {
 	require.Equal(t, 500.0, result.DiskTotal)
 	require.Equal(t, 125.0, result.DiskUsed)
 }
+
+func TestAverageSystemStatsSlice_MissingDiskCapacity(t *testing.T) {
+	result := records.AverageSystemStatsSlice([]system.Stats{
+		{DiskBytes: [2]uint64{4 << 20, 0}, ExtraFs: map[string]*system.FsStats{"flash": {DiskBytes: [2]uint64{2 << 20, 0}}}},
+		{}, // no reading
+		{DiskTotal: 4.0 / 1024, DiskUsed: 3.0 / 1024, ExtraFs: map[string]*system.FsStats{"flash": {DiskTotal: 2.0 / 1024, DiskUsed: 1.5 / 1024}}},
+	})
+	require.Equal(t, [2]uint64{4 << 20, 1536 << 10}, result.DiskBytes)
+	require.Equal(t, [2]uint64{2 << 20, 768 << 10}, result.ExtraFs["flash"].DiskBytes)
+}
