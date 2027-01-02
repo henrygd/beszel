@@ -1135,6 +1135,66 @@ func TestUniversalTokenEndpoint(t *testing.T) {
 			TestAppFactory:  testAppFactory,
 			AfterTestFunc:   expectNoStore,
 		},
+		{
+			Name:   "POST /universal-token - enable first of two ephemeral tokens",
+			Method: http.MethodPost,
+			URL:    path,
+			Body:   jsonReader(map[string]any{"token": "ephemeral-first", "enable": 1}),
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"active":true`},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "POST /universal-token - enable second of two ephemeral tokens",
+			Method: http.MethodPost,
+			URL:    path,
+			Body:   jsonReader(map[string]any{"token": "ephemeral-second", "enable": 1}),
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"active":true`},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "POST /universal-token - disable should remove both ephemeral tokens",
+			Method: http.MethodPost,
+			URL:    path,
+			Body:   jsonReader(map[string]any{"enable": 0}),
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"active":false`},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "POST /universal-token - first ephemeral token should be inactive",
+			Method: http.MethodPost,
+			URL:    path,
+			Body:   jsonReader(map[string]any{"token": "ephemeral-first"}),
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"active":false`},
+			TestAppFactory:  testAppFactory,
+		},
+		{
+			Name:   "POST /universal-token - second ephemeral token should be inactive",
+			Method: http.MethodPost,
+			URL:    path,
+			Body:   jsonReader(map[string]any{"token": "ephemeral-second"}),
+			Headers: map[string]string{
+				"Authorization": userToken,
+			},
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"active":false`},
+			TestAppFactory:  testAppFactory,
+		},
 	}
 
 	for _, scenario := range scenarios {
