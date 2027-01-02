@@ -48,6 +48,9 @@ import { getLogDecorations } from "@/lib/logs"
 
 const syntaxTheme = "github-dark-dimmed"
 
+/** False when the hub runs with CONTAINER_DETAILS=false, which turns off container logs and info */
+const detailsEnabled = !globalThis.BESZEL?.CONTAINER_DETAILS_DISABLED
+
 export default function ContainersTable({ systemId }: { systemId?: string }) {
 	const [data, setData] = useState<ContainerRecord[] | undefined>(undefined)
 	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
@@ -202,9 +205,11 @@ export default function ContainersTable({ systemId }: { systemId?: string }) {
 						<CardTitle className="mb-2">
 							<Trans>All Containers</Trans>
 						</CardTitle>
-						<CardDescription className="flex">
-							<Trans>Click on a container to view more information.</Trans>
-						</CardDescription>
+						{detailsEnabled && (
+							<CardDescription className="flex">
+								<Trans>Click on a container to view more information.</Trans>
+							</CardDescription>
+						)}
 					</div>
 					<div className="flex gap-2 ms-auto w-full md:w-auto">
 						<TableFilterInput value={globalFilter} onChange={table.setGlobalFilter} />
@@ -493,8 +498,8 @@ const ContainerTableRow = memo(function ContainerTableRow({
 	return (
 		<TableRow
 			data-state={row.getIsSelected() && "selected"}
-			className="cursor-pointer transition-opacity"
-			onClick={() => openSheet(row.original)}
+			className={cn("transition-opacity", detailsEnabled && "cursor-pointer")}
+			onClick={detailsEnabled ? () => openSheet(row.original) : undefined}
 		>
 			{row.getVisibleCells().map((cell, i) => (
 				<TableCell

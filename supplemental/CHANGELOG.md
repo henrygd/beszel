@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix containers being clickable in the web UI when `CONTAINER_DETAILS=false` (#3149)
+
 - Fix missing accessible name on saved email chip remove button (#3155)
 
 - Fix invalid `From` header in emails sent over SMTP when the sender name contains special characters (#3145)

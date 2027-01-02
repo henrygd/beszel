@@ -226,7 +226,7 @@ func (h *Hub) registerApiRoutes(se *core.ServeEvent) error {
 	// get live details for a Proxmox VE guest
 	apiAuth.GET("/proxmox/guest", h.getProxmoxGuest)
 	// /containers routes
-	if enabled, _ := utils.GetEnv("CONTAINER_DETAILS"); enabled != "false" {
+	if containerDetailsEnabled() {
 		// get container logs
 		apiAuth.GET("/containers/logs", h.getContainerLogs)
 		// get container info
@@ -237,6 +237,12 @@ func (h *Hub) registerApiRoutes(se *core.ServeEvent) error {
 		return err
 	}
 	return nil
+}
+
+// containerDetailsEnabled reports whether container logs and info can be viewed
+func containerDetailsEnabled() bool {
+	enabled, _ := utils.GetEnv("CONTAINER_DETAILS")
+	return enabled != "false"
 }
 
 // getInfo returns data needed by authenticated users, such as the public key and current version
