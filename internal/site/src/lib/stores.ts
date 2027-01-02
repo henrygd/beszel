@@ -37,9 +37,6 @@ export const $publicKey = atom("")
 /** New version info if an update is available, otherwise undefined */
 export const $newVersion = atom<UpdateInfo | undefined>()
 
-/** Whether container logs and info can be viewed (CONTAINER_DETAILS on the hub) */
-export const $containerDetails = atom(true)
-
 /** Chart time period used when user settings don't provide one */
 export const defaultChartTime: ChartTimes = "1h"
 

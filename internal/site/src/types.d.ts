@@ -11,6 +11,7 @@ declare global {
 		HUB_URL: string
 		OAUTH_DISABLE_POPUP: boolean
 		AUTO_LOGIN?: boolean
+		CONTAINER_DETAILS_DISABLED?: boolean
 	}
 }
 
@@ -830,7 +831,6 @@ export interface BeszelInfo {
 	key: string // public key
 	v: string // version
 	cu: boolean // check updates
-	cd: boolean // container details (logs and info) enabled
 }
 
 export interface UpdateInfo {

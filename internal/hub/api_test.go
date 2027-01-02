@@ -1398,41 +1398,6 @@ func TestCreateUserEndpointAvailability(t *testing.T) {
 	})
 }
 
-func TestContainerDetailsDisabled(t *testing.T) {
-	for _, tc := range []struct {
-		value   string
-		enabled bool
-	}{
-		{value: "", enabled: true},
-		{value: "true", enabled: true},
-		{value: "false", enabled: false},
-	} {
-		t.Run("CONTAINER_DETAILS="+tc.value, func(t *testing.T) {
-			t.Setenv("CONTAINER_DETAILS", tc.value)
-
-			hub, _ := beszelTests.NewTestHub(t.TempDir())
-			defer hub.Cleanup()
-			hub.StartHub()
-			user, err := beszelTests.CreateUser(hub, "user@test.com", "password123")
-			require.NoError(t, err)
-			token, err := user.NewAuthToken()
-			require.NoError(t, err)
-
-			// the web UI uses this to decide whether containers can be opened
-			info := beszelTests.ApiScenario{
-				Name:            "GET /info",
-				Method:          http.MethodGet,
-				URL:             "/api/beszel/info",
-				Headers:         map[string]string{"Authorization": token},
-				ExpectedStatus:  200,
-				ExpectedContent: []string{fmt.Sprintf("\"cd\":%t", tc.enabled)},
-				TestAppFactory:  func(t testing.TB) *pbTests.TestApp { return hub.TestApp },
-			}
-			info.Test(t)
-		})
-	}
-}
-
 func TestAutoLoginMiddleware(t *testing.T) {
 	var hubs []*beszelTests.TestHub
 

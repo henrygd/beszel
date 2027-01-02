@@ -248,18 +248,16 @@ func containerDetailsEnabled() bool {
 // getInfo returns data needed by authenticated users, such as the public key and current version
 func (h *Hub) getInfo(e *core.RequestEvent) error {
 	type infoResponse struct {
-		Key              string `json:"key"`
-		Version          string `json:"v"`
-		CheckUpdate      bool   `json:"cu"`
-		ContainerDetails bool   `json:"cd"`
+		Key         string `json:"key"`
+		Version     string `json:"v"`
+		CheckUpdate bool   `json:"cu"`
 	}
 	h.sshKeyMu.Lock()
 	pubKey := h.pubKey
 	h.sshKeyMu.Unlock()
 	info := infoResponse{
-		Key:              pubKey,
-		Version:          beszel.Version,
-		ContainerDetails: containerDetailsEnabled(),
+		Key:     pubKey,
+		Version: beszel.Version,
 	}
 	if optIn, _ := utils.GetEnv("CHECK_UPDATES"); optIn == "true" {
 		info.CheckUpdate = true
