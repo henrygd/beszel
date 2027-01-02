@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix daily quiet hours shifting by an hour after daylight saving time changes, when `TZ` is set on the hub (#3166)
+
 - Fix root disk usage on macOS counting only the sealed system volume (#3142)
 
 ## 0.22.0
