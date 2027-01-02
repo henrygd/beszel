@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro"
 import { XIcon } from "lucide-react"
 import * as React from "react"
 import { Badge } from "@/components/ui/badge"
@@ -36,15 +37,17 @@ const InputTags = React.forwardRef<HTMLInputElement, InputTagsProps>(
 					className
 				)}
 			>
-				{value.map((item) => (
-					<Badge key={item}>
-						{item}
+				{value.map((tag) => (
+					<Badge key={tag}>
+						{tag}
 						<Button
+							type="button"
+							aria-label={t`Remove ${tag}`}
 							variant="ghost"
 							size="icon"
 							className="ms-2 h-3 w-3"
 							onClick={() => {
-								onChange(value.filter((i) => i !== item))
+								onChange(value.filter((i) => i !== tag))
 							}}
 						>
 							<XIcon className="w-3" />

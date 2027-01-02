@@ -11,6 +11,7 @@ declare global {
 		HUB_URL: string
 		OAUTH_DISABLE_POPUP: boolean
 		AUTO_LOGIN?: boolean
+		CONTAINER_DETAILS_DISABLED?: boolean
 	}
 }
 

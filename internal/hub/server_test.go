@@ -82,3 +82,14 @@ func TestGetPublicAppInfoAutoLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestGetPublicAppInfoContainerDetails(t *testing.T) {
+	for value, disabled := range map[string]bool{"": false, "true": false, "false": true} {
+		t.Run("CONTAINER_DETAILS="+value, func(t *testing.T) {
+			// prefixed vars take precedence, so this overrides any ambient env
+			t.Setenv("BESZEL_HUB_CONTAINER_DETAILS", value)
+			info := getPublicAppInfo(&Hub{appURL: "http://localhost:8090"})
+			assert.Equal(t, disabled, info.CONTAINER_DETAILS_DISABLED)
+		})
+	}
+}
