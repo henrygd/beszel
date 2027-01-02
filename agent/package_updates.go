@@ -59,7 +59,7 @@ type packageUpdatesManager struct {
 // package database is not the host's. dataDir holds the package managers' per-user
 // caches and state, which they cannot write to their usual locations as the agent user.
 func newPackageUpdatesManager(dataDir string) *packageUpdatesManager {
-	if runtime.GOOS != "linux" || runningInContainer() {
+	if (runtime.GOOS != "linux" && runtime.GOOS != "openbsd") || runningInContainer() {
 		return nil
 	}
 	interval, enabled := packageUpdatesInterval()
@@ -147,6 +147,8 @@ func runningInContainer() bool {
 
 func detectPackageManager(dataDir string) (string, packageUpdatesCheck) {
 	switch {
+	case runtime.GOOS == "openbsd" && commandExists("syspatch"):
+		return "syspatch", newOpenBSDCheck()
 	// openSUSE's zypper-aptitude provides an apt-get wrapper around zypper, so
 	// apt also requires the apt package in dpkg's database. dpkg alone is not
 	// enough because openSUSE packages it too.
