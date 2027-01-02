@@ -1,6 +1,12 @@
 ## Unreleased
 
-- Replace concatenated chart and alert i18n strings with full translatable phrases
+- Fix chart titles and alert descriptions that could not be translated correctly in some languages (#3159)
+
+- Fix false storage pool `OFFLINE` alerts when ZFS briefly reopens a healthy pool (#3128)
+
+- Fix daily quiet hours shifting by an hour after daylight saving time changes, when `TZ` is set on the hub (#3166)
+
+- Fix root disk usage on macOS counting only the sealed system volume (#3142)
 
 ## 0.22.0
 

@@ -107,7 +107,7 @@ func PoolKernelStats() ([]PoolKernelStat, error) {
 			return nil, err
 		}
 		pools = append(pools, PoolKernelStat{
-			Name: filepath.Base(poolDir), Health: strings.ToUpper(strings.TrimSpace(string(state))),
+			Name: filepath.Base(poolDir), Health: parsePoolState(state),
 			NRead: nread, NWrite: nwrite,
 		})
 	}
@@ -115,6 +115,18 @@ func PoolKernelStats() ([]PoolKernelStat, error) {
 		return nil, ErrNoZfs
 	}
 	return pools, nil
+}
+
+// parsePoolState returns the pool health, or "" if it is unknown. Healthy pools
+// briefly report OFFLINE or TRANSITIONING while ZFS reopens or imports them, so
+// neither state means the pool has failed.
+func parsePoolState(state []byte) string {
+	switch health := strings.ToUpper(strings.TrimSpace(string(state))); health {
+	case "OFFLINE", "TRANSITIONING":
+		return ""
+	default:
+		return health
+	}
 }
 
 // readPoolCounters supports the ZFS kernel interfaces. OpenZFS 2.3+ exposes
