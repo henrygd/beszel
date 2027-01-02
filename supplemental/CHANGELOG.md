@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix missing accessible name on saved email chip remove button (#3155)
+
 - Fix invalid `From` header in emails sent over SMTP when the sender name contains special characters (#3145)
 
 - Fix false storage pool `OFFLINE` alerts when ZFS briefly reopens a healthy pool (#3128)
