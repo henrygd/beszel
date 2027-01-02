@@ -610,19 +610,36 @@ func (gm *GPUManager) startRocmSmiCollector(pollInterval time.Duration) {
 		cmdArgs: []string{"--showid", "--showtemp", "--showuse", "--showpower", "--showproductname", "--showmeminfo", "vram", "--json"},
 		parse:   gm.parseAmdData,
 	}
-	go func() {
-		failures := 0
-		for {
-			if _, err := collector.collect(); err != nil {
-				failures++
-				if failures > maxFailureRetries {
-					break
-				}
-				slog.Warn("Error collecting AMD GPU data via rocm-smi", "err", err)
+	go collector.poll(pollInterval)
+}
+
+// poll runs a tool that prints one sample and exits, once per interval. It stops after
+// more than maxFailureRetries consecutive runs without valid data. A run with valid data
+// resets the count, even if the tool exited with an error, so occasional failures over a
+// long uptime don't stop collection.
+func (c *gpuCollector) poll(interval time.Duration) {
+	sleep := c.sleep
+	if sleep == nil {
+		sleep = time.Sleep
+	}
+	consecutiveFailures := 0
+	for {
+		hasValidData, err := c.collect()
+		if hasValidData {
+			consecutiveFailures = 0
+			if err != nil {
+				slog.Debug(c.name+" exited with an error after printing valid data", "err", err)
 			}
-			time.Sleep(pollInterval)
+		} else {
+			consecutiveFailures++
+			if consecutiveFailures > maxFailureRetries {
+				slog.Warn(c.name+" found no valid GPU data, stopping", "err", err, "failures", consecutiveFailures)
+				return
+			}
+			slog.Warn("Error collecting GPU data via "+c.name, "err", err, "failures", consecutiveFailures)
 		}
-	}()
+		sleep(interval)
+	}
 }
 
 func (gm *GPUManager) collectorDefinitions(caps gpuCapabilities) map[collectorSource]collectorDefinition {
