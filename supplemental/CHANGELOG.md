@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Keep the agent binary and the systemd auto-update directory owned by root instead of the `beszel` user (#3139)
+
 - Fix containers being clickable in the web UI when `CONTAINER_DETAILS=false` (#3149)
 
 - Fix missing accessible name on saved email chip remove button (#3155)

@@ -114,22 +114,18 @@ func detectRestarter() restarter {
 	return nil
 }
 
-func getUpdateDataDir() string {
-	dataDir, err := GetDataDir()
-	if err != nil || !isSafeUpdateDataDir(dataDir) {
-		return os.TempDir()
-	}
-	return dataDir
-}
-
 // Update checks GitHub for a newer release of beszel-agent, applies it,
 // fixes SELinux context if needed, and restarts the service.
 func Update(useMirror bool) error {
 	exePath, _ := os.Executable()
 
+	dataDir, err := GetDataDir()
+	if err != nil {
+		dataDir = os.TempDir()
+	}
 	updated, err := ghupdate.Update(ghupdate.Config{
 		ArchiveExecutable: "beszel-agent",
-		DataDir:           getUpdateDataDir(),
+		DataDir:           dataDir,
 		UseMirror:         useMirror,
 	})
 	if err != nil {
