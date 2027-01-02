@@ -802,6 +802,7 @@ if [ "$UNINSTALL" = true ]; then
 
   echo "Removing the Beszel Agent data directory..."
   rm -rf /var/lib/beszel-agent
+  rm -rf /var/lib/beszel-agent-update
 
   if ! is_entware; then
     echo "Removing the dedicated user for the agent service..."
@@ -961,9 +962,9 @@ INSTALL_STEP="creating installation directories"
 if [ ! -d "$AGENT_DIR" ]; then
   echo "Creating the directory for the Beszel Agent..."
   mkdir -p "$AGENT_DIR"
-  chown "${AGENT_USER}:${AGENT_USER}" "$AGENT_DIR"
-  chmod 755 "$AGENT_DIR"
 fi
+chown 0:0 "$AGENT_DIR" || fail "Could not set directory ownership."
+chmod 755 "$AGENT_DIR" || fail "Could not set directory permissions."
 
 if [ ! -d "$BIN_DIR" ]; then
   mkdir -p "$BIN_DIR"
@@ -1054,7 +1055,7 @@ INSTALL_STEP="replacing the agent binary"
 # Stage on the destination filesystem so replacement and rollback use atomic renames.
 STAGED_BINARY=$(mktemp "$BIN_PATH.XXXXXX") || fail "Could not create a staged binary."
 cp beszel-agent "$STAGED_BINARY" || fail "Could not stage the agent binary."
-chown "${AGENT_USER}:${AGENT_USER}" "$STAGED_BINARY" || fail "Could not set binary ownership."
+chown 0:0 "$STAGED_BINARY" || fail "Could not set binary ownership."
 chmod 755 "$STAGED_BINARY" || fail "Could not set binary permissions."
 
 if [ -f "$BIN_PATH" ]; then
@@ -1597,6 +1598,9 @@ Wants=beszel-agent.service
 
 [Service]
 Type=oneshot
+Environment=DATA_DIR=/var/lib/beszel-agent-update
+StateDirectory=beszel-agent-update
+StateDirectoryMode=0700
 ExecStart=$BIN_PATH update
 EOF
 

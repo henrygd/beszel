@@ -246,4 +246,27 @@ func TestDirectoryIsWritable(t *testing.T) {
 		assert.Error(t, err)
 		assert.False(t, writable)
 	})
+
+	t.Run("does not follow pre-existing .write-test symlink", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Skipping symlink test on windows")
+		}
+
+		tempDir := t.TempDir()
+		target := filepath.Join(tempDir, "sensitive")
+		err := os.WriteFile(target, []byte("keep-content"), 0600)
+		require.NoError(t, err)
+
+		symlinkPath := filepath.Join(tempDir, ".write-test")
+		err = os.Symlink(target, symlinkPath)
+		require.NoError(t, err)
+
+		writable, err := directoryIsWritable(tempDir)
+		require.NoError(t, err)
+		assert.True(t, writable)
+
+		got, err := os.ReadFile(target)
+		require.NoError(t, err)
+		assert.Equal(t, "keep-content", string(got))
+	})
 }

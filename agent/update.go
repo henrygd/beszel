@@ -140,14 +140,6 @@ func Update(useMirror bool) error {
 		ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set executable permissions: %v", err)
 	}
 	r := detectRestarter()
-	// Entware runs as root, so its replacement binary is already root-owned.
-	if _, entware := r.(*entwareRestarter); !entware {
-		if chownPath, err := exec.LookPath("chown"); err == nil {
-			if err := exec.Command(chownPath, "beszel:beszel", exePath).Run(); err != nil {
-				ghupdate.ColorPrintf(ghupdate.ColorYellow, "Warning: failed to set file ownership: %v", err)
-			}
-		}
-	}
 
 	// Fix SELinux context if necessary
 	if err := ghupdate.HandleSELinuxContext(exePath); err != nil {
