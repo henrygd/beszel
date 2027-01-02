@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"syscall"
@@ -378,6 +379,60 @@ func TestMonitorICMPLoopback(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestMonitorICMPLinkLocalZone(t *testing.T) {
+	interfaces, err := net.Interfaces()
+	require.NoError(t, err)
+	var target string
+	for _, iface := range interfaces {
+		addrs, _ := iface.Addrs()
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if ok && iface.Flags&net.FlagUp != 0 && ipNet.IP.To4() == nil && ipNet.IP.IsLinkLocalUnicast() {
+				target = (&net.IPAddr{IP: ipNet.IP, Zone: iface.Name}).String()
+			}
+		}
+	}
+	if target == "" {
+		t.Skip("no usable IPv6 link-local address")
+	}
+	modes := map[string]icmpMethod{"raw": icmpRaw, "datagram": icmpDatagram}
+	if _, err := exec.LookPath("ping"); err == nil {
+		modes["exec"] = icmpExecFallback
+	}
+	for name, mode := range modes {
+		t.Run(name, func(t *testing.T) {
+			setICMPMode(t, &icmpV6, mode)
+			if mode != icmpExecFallback {
+				network := icmpV6.rawNetwork
+				if mode == icmpDatagram {
+					network = icmpV6.dgramNetwork
+				}
+				conn, err := icmpListen(network, icmpV6.listenAddr)
+				if err != nil {
+					t.Skip(err)
+				}
+				conn.Close()
+			}
+			responseUs, err := monitorICMP(t.Context(), target, monitor.IPVersionAuto)
+			require.NoError(t, err)
+			assert.GreaterOrEqual(t, responseUs, int64(0))
+		})
+	}
+}
+
+func setICMPMode(t *testing.T, family *icmpFamily, mode icmpMethod) {
+	t.Helper()
+	icmpModeMu.Lock()
+	previous := family.mode
+	family.mode = mode
+	icmpModeMu.Unlock()
+	t.Cleanup(func() {
+		icmpModeMu.Lock()
+		family.mode = previous
+		icmpModeMu.Unlock()
+	})
 }
 
 func TestDetectICMPMode(t *testing.T) {

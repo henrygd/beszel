@@ -104,13 +104,17 @@ func monitorICMP(ctx context.Context, target string, ipVersion uint8) (int64, er
 	mode := family.mode
 	icmpModeMu.Unlock()
 
+	// LookupIP drops the zone of link-local targets such as fe80::1%eth0.
+	_, zone, _ := strings.Cut(target, "%")
+	addr := &net.IPAddr{IP: ip, Zone: zone}
+
 	switch mode {
 	case icmpRaw:
-		return monitorICMPNative(ctx, family.rawNetwork, family, &net.IPAddr{IP: ip})
+		return monitorICMPNative(ctx, family.rawNetwork, family, addr)
 	case icmpDatagram:
-		return monitorICMPNative(ctx, family.dgramNetwork, family, &net.UDPAddr{IP: ip})
+		return monitorICMPNative(ctx, family.dgramNetwork, family, &net.UDPAddr{IP: ip, Zone: zone})
 	case icmpExecFallback:
-		return monitorICMPExec(ctx, ip.String(), family.isIPv6)
+		return monitorICMPExec(ctx, addr.String(), family.isIPv6)
 	default:
 		return -1, errors.New("unsupported ICMP mode")
 	}
